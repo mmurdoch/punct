@@ -1,0 +1,829 @@
+(function () {
+  "use strict";
+
+  const Game = window.PunctGame;
+  const Storage = window.PunctStorage;
+  const CURRENT_RECORD_KEY = "punct.standard.current-record.v1";
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const COLORS = {
+    white: { fill: "#f1ecdf", stroke: "#9e988d", punct: "#355848" },
+    black: { fill: "#363d39", stroke: "#202622", punct: "#d0a260" }
+  };
+  const PIXELS_PER_STEP = 56;
+  const elements = {
+    board: document.getElementById("board"),
+    mode: document.getElementById("game-mode"),
+    newGame: document.getElementById("new-game-top"),
+    playAgain: document.getElementById("play-again"),
+    whiteChip: document.getElementById("white-chip"),
+    blackChip: document.getElementById("black-chip"),
+    moveCount: document.getElementById("move-count"),
+    aiControl: document.getElementById("ai-control"),
+    status: document.getElementById("status-message"),
+    turnTitle: document.getElementById("turn-title"),
+    turnIndicator: document.getElementById("turn-indicator"),
+    reserveList: document.getElementById("reserve-list"),
+    reserveCount: document.getElementById("reserve-count"),
+    pieceSummary: document.getElementById("piece-summary"),
+    pieceTools: document.getElementById("piece-tools"),
+    pieceName: document.getElementById("selected-piece-name"),
+    pieceInstruction: document.getElementById("selected-piece-instruction"),
+    orientation: document.getElementById("orientation-label"),
+    confirm: document.getElementById("confirm-action"),
+    cancel: document.getElementById("cancel-action"),
+    rotateLeft: document.getElementById("rotate-left"),
+    rotateRight: document.getElementById("rotate-right"),
+    history: document.getElementById("move-history"),
+    historyCount: document.getElementById("history-count"),
+    recordStorageStatus: document.getElementById("record-storage-status"),
+    overlay: document.getElementById("board-overlay"),
+    result: document.getElementById("result-text")
+  };
+
+  let state = Game.createInitialState();
+  let gameMode = elements.mode.value;
+  let activeAction = null;
+  let history = [];
+  let currentRecord = null;
+  let storageWarning = "";
+  let recordSaveQueue = Promise.resolve();
+  let aiTimer = null;
+  let aiPaused = false;
+
+  function isGameOver() {
+    return !!state.result;
+  }
+
+  function isComputer(player) {
+    return gameMode === "ai-ai" || (gameMode === "human-ai" && player === "black");
+  }
+
+  function currentAction() {
+    if (!activeAction || !activeAction.anchor) return null;
+    return {
+      type: activeAction.type,
+      pieceId: activeAction.pieceId,
+      anchor: activeAction.anchor,
+      orientation: activeAction.orientation
+    };
+  }
+
+  function currentValidation() {
+    const action = currentAction();
+    return action ? Game.validateAction(state, action, state.turn) : null;
+  }
+
+  function orientationIsOnBoard(action, anchor, orientation) {
+    const definition = Game.getDefinition(action.pieceId);
+    return Game.translateCells(anchor, definition, orientation).every(function (cellKey) {
+      return !!Game.BOARD_BY_KEY[cellKey];
+    });
+  }
+
+  function orientationIsLegal(action, anchor, orientation) {
+    return Game.validateAction(state, {
+      type: action.type,
+      pieceId: action.pieceId,
+      anchor: { q: anchor.q, r: anchor.r },
+      orientation: orientation
+    }, state.turn).valid;
+  }
+
+  function nearestLegalOrientation(action, anchor, orientation) {
+    const candidates = [
+      orientation,
+      (orientation + 1) % 6,
+      (orientation + 5) % 6,
+      (orientation + 2) % 6,
+      (orientation + 4) % 6,
+      (orientation + 3) % 6
+    ];
+    return candidates.find(function (candidate) {
+      return orientationIsLegal(action, anchor, candidate);
+    });
+  }
+
+  function nextLegalOrientation(action, direction) {
+    if (!action.anchor) return (action.orientation + direction + 6) % 6;
+    for (let distance = 1; distance <= 6; distance += 1) {
+      const candidate = (action.orientation + direction * distance + 6 * 6) % 6;
+      if (candidate !== action.orientation &&
+          orientationIsLegal(action, action.anchor, candidate)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  function rejectedAnchorMessage(action, anchor) {
+    const onBoard = [];
+    for (let orientation = 0; orientation < 6; orientation += 1) {
+      if (orientationIsOnBoard(action, anchor, orientation)) onBoard.push(orientation);
+    }
+    if (onBoard.length === 0) {
+      return "No orientation keeps all three dots on the board from that space.";
+    }
+    const validations = onBoard.map(function (orientation) {
+      return Game.validateAction(state, {
+        type: action.type,
+        pieceId: action.pieceId,
+        anchor: { q: anchor.q, r: anchor.r },
+        orientation: orientation
+      }, state.turn);
+    });
+    if (action.type === "place") {
+      if (validations.every(function (validation) {
+        return /central hexagon/.test(validation.reason);
+      })) {
+        return "New pieces cannot be placed in the central hexagon.";
+      }
+      return "A new piece must occupy only empty spaces. Choose another space.";
+    }
+    const invalid = validations.find(function (validation) { return !validation.valid; });
+    return invalid ? invalid.reason : "That move is not legal.";
+  }
+
+  function svgElement(name, attributes) {
+    const element = document.createElementNS(SVG_NS, name);
+    Object.keys(attributes || {}).forEach(function (key) {
+      element.setAttribute(key, attributes[key]);
+    });
+    return element;
+  }
+
+  function pointFor(cellKey) {
+    const cell = Game.BOARD_BY_KEY[cellKey] || (function () {
+      const coordinates = cellKey.split(",");
+      return { q: Number(coordinates[0]), r: Number(coordinates[1]) };
+    })();
+    return {
+      x: (cell.q + cell.r / 2) * PIXELS_PER_STEP,
+      y: cell.r * Math.sqrt(3) / 2 * PIXELS_PER_STEP
+    };
+  }
+
+  function drawCellGrid() {
+    const zoneVertices = [[2.5, 0], [2.5, -2.5], [0, -2.5], [-2.5, 0], [-2.5, 2.5], [0, 2.5]];
+    const zonePath = zoneVertices.map(function (point, index) {
+      const x = (point[0] + point[1] / 2) * PIXELS_PER_STEP;
+      const y = point[1] * Math.sqrt(3) / 2 * PIXELS_PER_STEP;
+      return (index === 0 ? "M " : "L ") + x + " " + y;
+    }).join(" ") + " Z";
+    elements.board.appendChild(svgElement("path", {
+      d: zonePath,
+      class: "central-zone",
+      "aria-hidden": "true"
+    }));
+
+    const links = svgElement("g", { "aria-hidden": "true" });
+    const drawn = Object.create(null);
+    Game.BOARD.forEach(function (cell) {
+      const start = pointFor(cell.key);
+      cell.neighbors.forEach(function (neighborKey) {
+        const edgeKey = [cell.key, neighborKey].sort().join("|");
+        if (drawn[edgeKey]) return;
+        drawn[edgeKey] = true;
+        const end = pointFor(neighborKey);
+        links.appendChild(svgElement("line", {
+          x1: start.x, y1: start.y, x2: end.x, y2: end.y,
+          stroke: "#e5e0d7", "stroke-width": "1.25"
+        }));
+      });
+    });
+    elements.board.appendChild(links);
+
+    const spaces = svgElement("g", { "aria-hidden": "true" });
+    Game.BOARD.forEach(function (cell) {
+      const point = pointFor(cell.key);
+      const circle = svgElement("circle", {
+        cx: point.x, cy: point.y, r: "5.5",
+        class: "board-space" + (Game.CENTER[cell.key] ? " center-space" : "")
+      });
+      spaces.appendChild(circle);
+    });
+    elements.board.appendChild(spaces);
+  }
+
+  function cellsTouch(first, second) {
+    const a = Game.BOARD_BY_KEY[first] || parseCellKey(first);
+    const b = Game.BOARD_BY_KEY[second] || parseCellKey(second);
+    return Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r)) === 1;
+  }
+
+  function parseCellKey(cellKey) {
+    const coordinates = cellKey.split(",");
+    return { q: Number(coordinates[0]), r: Number(coordinates[1]) };
+  }
+
+  function drawPiece(piece, faded) {
+    const definition = Game.getDefinition(piece.id);
+    const group = svgElement("g", {
+      "data-piece": piece.id,
+      opacity: faded ? "0.22" : "1",
+      "aria-hidden": "true"
+    });
+    const palette = COLORS[piece.owner];
+    for (let first = 0; first < piece.cells.length; first += 1) {
+      for (let second = first + 1; second < piece.cells.length; second += 1) {
+        if (!cellsTouch(piece.cells[first], piece.cells[second])) continue;
+        const start = pointFor(piece.cells[first]);
+        const end = pointFor(piece.cells[second]);
+        group.appendChild(svgElement("line", {
+          x1: start.x, y1: start.y, x2: end.x, y2: end.y,
+          stroke: palette.fill,
+          "stroke-width": "8",
+          class: "piece-link"
+        }));
+      }
+    }
+
+    piece.cells.forEach(function (cellKey, index) {
+      const point = pointFor(cellKey);
+      group.appendChild(svgElement("circle", {
+        cx: point.x, cy: point.y, r: "10.5",
+        fill: palette.fill, stroke: palette.stroke, class: "piece-dot"
+      }));
+      if (index === definition.punctIndex) {
+        group.appendChild(svgElement("circle", {
+          cx: point.x, cy: point.y, r: "3.2",
+          fill: palette.punct, class: "piece-punct"
+        }));
+      }
+    });
+    elements.board.appendChild(group);
+  }
+
+  function drawStacks() {
+    Object.keys(state.pieces).map(function (pieceId) {
+      return state.pieces[pieceId];
+    }).sort(function (a, b) {
+      return a.level - b.level;
+    }).forEach(function (piece) {
+      drawPiece(piece, activeAction && activeAction.type === "move" && activeAction.pieceId === piece.id);
+    });
+
+    Game.BOARD.forEach(function (cell) {
+      const top = Game.getTop(state, cell.key);
+      if (!top || top.level === 0) return;
+      const point = pointFor(cell.key);
+      const label = svgElement("text", {
+        x: point.x + 7, y: point.y - 7,
+        class: "stack-label",
+        fill: top.owner === "white" ? "#4c5149" : "#f4efe4"
+      });
+      label.textContent = String(top.level + 1);
+      elements.board.appendChild(label);
+    });
+  }
+
+  function drawPreview() {
+    if (!activeAction || !activeAction.anchor) return;
+    const action = currentAction();
+    const validation = Game.validateAction(state, action, state.turn);
+    const definition = Game.getDefinition(action.pieceId);
+    const cells = Game.translateCells(action.anchor, definition, action.orientation);
+    const valid = validation.valid;
+    const group = svgElement("g", { "aria-hidden": "true" });
+    const points = cells.map(pointFor);
+    const color = valid ? "#537b62" : "#a64c3c";
+
+    for (let first = 0; first < cells.length; first += 1) {
+      for (let second = first + 1; second < cells.length; second += 1) {
+        if (!cellsTouch(cells[first], cells[second])) continue;
+        group.appendChild(svgElement("line", {
+          x1: points[first].x, y1: points[first].y,
+          x2: points[second].x, y2: points[second].y,
+          stroke: color,
+          class: "preview-link"
+        }));
+      }
+    }
+    points.forEach(function (point, index) {
+      group.appendChild(svgElement("circle", {
+        cx: point.x, cy: point.y, r: "10.5",
+        class: "preview-dot" + (valid ? "" : " invalid")
+      }));
+      if (index === definition.punctIndex) {
+        group.appendChild(svgElement("circle", {
+          cx: point.x, cy: point.y, r: "3",
+          fill: "#fff", "pointer-events": "none"
+        }));
+      }
+    });
+    elements.board.appendChild(group);
+  }
+
+  function drawHitTargets() {
+    const group = svgElement("g", { class: "hit-targets" });
+    Game.BOARD.forEach(function (cell) {
+      const point = pointFor(cell.key);
+      const hit = svgElement("circle", {
+        cx: point.x, cy: point.y, r: "18",
+        class: "board-hit",
+        "data-cell": cell.key,
+        tabindex: "0",
+        role: "gridcell",
+        "aria-label": "Space " + cell.q + ", " + cell.r
+      });
+      group.appendChild(hit);
+    });
+    elements.board.appendChild(group);
+  }
+
+  function drawBoard() {
+    elements.board.replaceChildren();
+    drawCellGrid();
+    drawStacks();
+    drawPreview();
+    drawHitTargets();
+  }
+
+  function miniPiece(definition) {
+    const group = svgElement("svg", {
+      viewBox: "-8 -8 42 24",
+      class: "mini-piece",
+      "aria-hidden": "true"
+    });
+    const cells = Game.offsetsFor(definition, 0);
+    const x = function (point) { return point[0] * 8 + point[1] * 4; };
+    const y = function (point) { return point[1] * 7; };
+    for (let first = 0; first < cells.length; first += 1) {
+      for (let second = first + 1; second < cells.length; second += 1) {
+        const dq = cells[first][0] - cells[second][0];
+        const dr = cells[first][1] - cells[second][1];
+        if (Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr)) !== 1) continue;
+        group.appendChild(svgElement("line", {
+          x1: x(cells[first]), y1: y(cells[first]),
+          x2: x(cells[second]), y2: y(cells[second])
+        }));
+      }
+    }
+    cells.forEach(function (point, index) {
+      group.appendChild(svgElement("circle", {
+        cx: x(point), cy: y(point), r: "3.5",
+        class: index === definition.punctIndex ? "mini-punct" : ""
+      }));
+    });
+    return group;
+  }
+
+  function groupInventory(player) {
+    const groups = Object.create(null);
+    state.inventory[player].forEach(function (pieceId) {
+      const definition = Game.getDefinition(pieceId);
+      const type = definition.shape + ":" + definition.punctIndex;
+      if (!groups[type]) groups[type] = { definition: definition, ids: [] };
+      groups[type].ids.push(pieceId);
+    });
+    return Object.keys(groups).map(function (key) { return groups[key]; });
+  }
+
+  function renderReserve() {
+    const humanTurn = !isGameOver() && !isComputer(state.turn);
+    const groups = groupInventory(state.turn);
+    elements.reserveList.replaceChildren();
+    groups.forEach(function (group) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "reserve-piece";
+      button.disabled = !humanTurn;
+      const chosen = activeAction && activeAction.type === "place" &&
+        Game.getDefinition(activeAction.pieceId).shape === group.definition.shape &&
+        Game.getDefinition(activeAction.pieceId).punctIndex === group.definition.punctIndex;
+      if (chosen) button.classList.add("selected");
+      button.appendChild(miniPiece(group.definition));
+      const text = document.createElement("span");
+      text.className = "reserve-piece-text";
+      const title = document.createElement("strong");
+      if (group.definition.shape === "straight") {
+        title.textContent = group.definition.punctIndex === 1
+          ? "Straight · PÜNCT middle" : "Straight · PÜNCT end";
+      } else if (group.definition.shape === "angle") {
+        title.textContent = group.definition.punctIndex === 1
+          ? "Angular · PÜNCT middle"
+          : "Angular · PÜNCT " + (group.definition.punctIndex === 0 ? "end A" : "end B");
+      } else {
+        title.textContent = "Triangular";
+      }
+      const count = document.createElement("small");
+      count.textContent = group.ids.length + " available";
+      text.appendChild(title);
+      text.appendChild(count);
+      button.appendChild(text);
+      button.addEventListener("click", function () {
+        if (!humanTurn) return;
+        activeAction = {
+          type: "place",
+          pieceId: group.ids[0],
+          anchor: null,
+          orientation: 0
+        };
+        updateStatus("Click a board space to place the PÜNCT.");
+        render();
+      });
+      elements.reserveList.appendChild(button);
+    });
+    if (groups.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "history-empty";
+      empty.textContent = "No pieces remain in reserve.";
+      elements.reserveList.appendChild(empty);
+    }
+    elements.reserveCount.textContent = String(state.inventory[state.turn].length);
+    renderPieceSummary();
+  }
+
+  function renderPieceSummary() {
+    const totals = { straight: 0, angle: 0, triangle: 0 };
+    state.inventory[state.turn].forEach(function (pieceId) {
+      totals[Game.getDefinition(pieceId).shape] += 1;
+    });
+    elements.pieceSummary.replaceChildren();
+    [
+      ["Straight", totals.straight],
+      ["Angular", totals.angle],
+      ["Triangle", totals.triangle]
+    ].forEach(function (entry) {
+      const chip = document.createElement("span");
+      chip.className = "summary-chip";
+      chip.textContent = entry[0];
+      const count = document.createElement("b");
+      count.textContent = String(entry[1]);
+      chip.appendChild(count);
+      elements.pieceSummary.appendChild(chip);
+    });
+  }
+
+  function updateStatus(message) {
+    if (message) elements.status.textContent = message;
+  }
+
+  function renderActionTools() {
+    const selected = !!activeAction;
+    const humanTurn = !isGameOver() && !isComputer(state.turn);
+    elements.pieceTools.hidden = !selected;
+    elements.cancel.disabled = !selected || !humanTurn;
+    if (!selected) {
+      elements.confirm.disabled = true;
+      return;
+    }
+
+    const definition = Game.getDefinition(activeAction.pieceId);
+    const label = definition.shape === "straight"
+      ? "Straight piece"
+      : definition.shape === "angle" ? "Angular piece" : "Triangular piece";
+    elements.pieceName.textContent = label;
+    elements.pieceInstruction.textContent = activeAction.type === "place"
+      ? (activeAction.anchor ? "Rotate if needed, then confirm placement." : "Choose the PÜNCT space on the board.")
+      : (activeAction.anchor ? "Rotate if needed, then confirm the move." : "Choose a destination along a straight line.");
+    elements.orientation.textContent = "Orientation " + (activeAction.orientation + 1) + " / 6";
+    const validation = currentValidation();
+    elements.confirm.disabled = !humanTurn || !validation || !validation.valid;
+    elements.rotateLeft.disabled = !humanTurn || nextLegalOrientation(activeAction, -1) === null;
+    elements.rotateRight.disabled = !humanTurn || nextLegalOrientation(activeAction, 1) === null;
+    if (validation && !validation.valid) updateStatus(validation.reason);
+    else if (activeAction.anchor) updateStatus(activeAction.type === "place" ? "Ready to place." : "Ready to move.");
+  }
+
+  function renderTurn() {
+    const whiteActive = state.turn === "white" && !isGameOver();
+    const blackActive = state.turn === "black" && !isGameOver();
+    elements.whiteChip.classList.toggle("active", whiteActive);
+    elements.blackChip.classList.toggle("active", blackActive);
+    elements.turnIndicator.className = "turn-indicator " + state.turn;
+    const label = state.turn === "white" ? "White" : "Black";
+    const playerType = isComputer(state.turn) ? "computer" : "player";
+    elements.turnTitle.textContent = isGameOver() ? "Game complete" : label + " to move";
+    elements.moveCount.textContent = "Move " + (Math.floor(state.moveCount / 2) + 1);
+    elements.aiControl.hidden = gameMode !== "ai-ai" || isGameOver();
+    elements.aiControl.textContent = aiPaused ? "Resume computers" : "Pause computers";
+    if (!isGameOver() && isComputer(state.turn)) {
+      updateStatus(aiPaused ? "Computer game paused." : "Computer is choosing a move…");
+    }
+    else if (!isGameOver() && !activeAction) updateStatus(label + " (" + playerType + ") — place a piece or move one already in play.");
+    elements.overlay.hidden = !isGameOver();
+    if (isGameOver()) elements.result.textContent = state.result;
+  }
+
+  function actionDescription(action) {
+    const piece = state.pieces[action.pieceId];
+    const shape = piece ? piece.shape : Game.getDefinition(action.pieceId).shape;
+    const type = shape === "straight" ? "straight" : shape === "angle" ? "angular" : "triangular";
+    const article = type === "angular" ? "an" : "a";
+    const verb = action.type === "place" ? "placed" : "moved";
+    return verb + " " + article + " " + type + " piece at (" + action.anchor.q + ", " + action.anchor.r + ")";
+  }
+
+  function renderHistory() {
+    elements.history.replaceChildren();
+    elements.historyCount.textContent = String(history.length);
+    if (!history.length) {
+      const empty = document.createElement("li");
+      empty.className = "history-empty";
+      empty.textContent = "Moves will appear here.";
+      elements.history.appendChild(empty);
+      return;
+    }
+    history.slice().reverse().forEach(function (entry, reverseIndex) {
+      const item = document.createElement("li");
+      const number = document.createElement("span");
+      number.className = "history-number";
+      number.textContent = String(history.length - reverseIndex);
+      const dot = document.createElement("span");
+      dot.className = "history-color " + entry.player;
+      const text = document.createElement("span");
+      text.textContent = entry.player[0].toUpperCase() + entry.player.slice(1) + " " + entry.text;
+      item.appendChild(number);
+      item.appendChild(dot);
+      item.appendChild(text);
+      elements.history.appendChild(item);
+    });
+  }
+
+  function persistRecords() {
+    if (!currentRecord) return;
+    const snapshot = JSON.parse(JSON.stringify(currentRecord));
+    elements.recordStorageStatus.textContent = "Saving game to the local SQLite database…";
+    recordSaveQueue = recordSaveQueue.catch(function () {}).then(function () {
+      return Storage.saveRecord(snapshot);
+    }).then(function () {
+      storageWarning = "";
+      elements.recordStorageStatus.textContent =
+        "Game saved in the local SQLite database. Browse it from Game records.";
+    }).catch(function (error) {
+      storageWarning = "Game could not be saved: " + error.message;
+      elements.recordStorageStatus.textContent = storageWarning;
+    });
+  }
+
+  function makeGameRecord() {
+    const now = new Date().toISOString();
+    return {
+      schemaVersion: 1,
+      id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10),
+      ruleset: "standard",
+      engineVersion: "2",
+      aiVersion: "connection-heuristic-1",
+      mode: gameMode,
+      players: {
+        white: isComputer("white") ? "computer" : "human",
+        black: isComputer("black") ? "computer" : "human"
+      },
+      startedAt: now,
+      endedAt: null,
+      status: "in-progress",
+      winMethod: "unfinished",
+      actions: [],
+      outcome: null
+    };
+  }
+
+  function getRecordWinMethod(outcome) {
+    if (!outcome) return "unfinished";
+    if (!outcome.winner) return "draw";
+    return outcome.score ? "central-control" : "connection";
+  }
+
+  function makeActionRecord(action, player) {
+    const validation = Game.validateAction(state, action, player);
+    if (!validation.valid) return null;
+    const existingPiece = state.pieces[action.pieceId];
+    const definition = existingPiece || Game.getDefinition(action.pieceId);
+    return {
+      ply: state.moveCount + 1,
+      player: player,
+      controller: isComputer(player) ? "computer" : "human",
+      type: action.type,
+      pieceId: action.pieceId,
+      piece: {
+        shape: definition.shape,
+        punctIndex: definition.punctIndex,
+        bridgeIndex: definition.bridgeIndex
+      },
+      from: existingPiece ? {
+        anchor: { q: existingPiece.anchor.q, r: existingPiece.anchor.r },
+        orientation: existingPiece.orientation,
+        level: existingPiece.level
+      } : null,
+      to: {
+        anchor: { q: action.anchor.q, r: action.anchor.r },
+        orientation: action.orientation,
+        level: validation.level
+      }
+    };
+  }
+
+  function saveActionRecord(actionRecord) {
+    if (!currentRecord) currentRecord = makeGameRecord();
+    currentRecord.actions.push(actionRecord);
+    if (state.result) {
+      currentRecord.status = "completed";
+      currentRecord.endedAt = new Date().toISOString();
+      currentRecord.outcome = Game.getOutcome(state);
+      currentRecord.winMethod = getRecordWinMethod(currentRecord.outcome);
+    }
+    persistRecords();
+  }
+
+  function archiveInterruptedGame() {
+    if (!currentRecord || !currentRecord.actions.length || currentRecord.status !== "in-progress") return;
+    currentRecord.status = "interrupted";
+    currentRecord.endedAt = new Date().toISOString();
+    currentRecord.winMethod = "unfinished";
+    persistRecords();
+  }
+
+  function render() {
+    renderTurn();
+    renderReserve();
+    renderActionTools();
+    renderHistory();
+    drawBoard();
+  }
+
+  function selectBoardPiece(cellKey) {
+    const top = Game.getTop(state, cellKey);
+    if (!top || top.owner !== state.turn) {
+      updateStatus("Select an uncovered piece of your color, or choose one from reserve.");
+      return;
+    }
+    const piece = state.pieces[top.id];
+    if (!Game.pieceIsMovable(state, piece)) {
+      updateStatus("That piece is covered and cannot move.");
+      return;
+    }
+    activeAction = {
+      type: "move",
+      pieceId: piece.id,
+      anchor: null,
+      orientation: piece.orientation
+    };
+    updateStatus("Click a destination along a straight line from its PÜNCT.");
+    render();
+  }
+
+  function handleBoardSpace(cellKey) {
+    if (isGameOver() || isComputer(state.turn)) return;
+    const cell = Game.BOARD_BY_KEY[cellKey];
+    if (!activeAction) {
+      selectBoardPiece(cellKey);
+      return;
+    }
+    if (activeAction.type === "move" && !Game.alignedMove(
+      state.pieces[activeAction.pieceId].anchor,
+      cell
+    )) {
+      updateStatus("The PÜNCT must move in a straight line. Choose another space.");
+      return;
+    }
+    const orientation = nearestLegalOrientation(activeAction, cell, activeAction.orientation);
+    if (orientation === undefined) {
+      updateStatus(rejectedAnchorMessage(activeAction, cell));
+      return;
+    }
+    activeAction.anchor = { q: cell.q, r: cell.r };
+    activeAction.orientation = orientation;
+    render();
+  }
+
+  function finishAction() {
+    const action = currentAction();
+    if (!action) return;
+    const player = state.turn;
+    const description = actionDescription(action);
+    const actionRecord = makeActionRecord(action, player);
+    const result = Game.applyAction(state, action, player);
+    if (!result.valid) {
+      updateStatus(result.reason);
+      render();
+      return;
+    }
+    if (actionRecord) saveActionRecord(actionRecord);
+    history.push({ player: player, text: description });
+    activeAction = null;
+    render();
+    if (!isGameOver()) scheduleComputerTurn();
+  }
+
+  function scheduleComputerTurn() {
+    if (aiTimer) window.clearTimeout(aiTimer);
+    if (isGameOver() || aiPaused || !isComputer(state.turn)) return;
+    aiTimer = window.setTimeout(function () {
+      aiTimer = null;
+      const player = state.turn;
+      const action = Game.chooseComputerAction(state, player);
+      if (!action) {
+        updateStatus("No legal action was found for the computer.");
+        render();
+        return;
+      }
+      const description = actionDescription(action);
+      const actionRecord = makeActionRecord(action, player);
+      const result = Game.applyAction(state, action, player);
+      if (!result.valid) {
+        updateStatus("Computer move failed: " + result.reason);
+        render();
+        return;
+      }
+      if (actionRecord) saveActionRecord(actionRecord);
+      history.push({ player: player, text: description });
+      activeAction = null;
+      render();
+      scheduleComputerTurn();
+    }, 350);
+  }
+
+  function newGame() {
+    archiveInterruptedGame();
+    if (aiTimer) window.clearTimeout(aiTimer);
+    aiTimer = null;
+    aiPaused = false;
+    gameMode = elements.mode.value;
+    state = Game.createInitialState();
+    currentRecord = makeGameRecord();
+    try {
+      window.sessionStorage.setItem(CURRENT_RECORD_KEY, currentRecord.id);
+    } catch (error) {
+      storageWarning = "The current game session could not be tracked: " + error.message;
+      elements.recordStorageStatus.textContent = storageWarning;
+    }
+    activeAction = null;
+    history = [];
+    updateStatus("White moves first. Place a piece outside the central hexagon.");
+    render();
+    scheduleComputerTurn();
+  }
+
+  elements.board.addEventListener("click", function (event) {
+    const target = event.target.closest("[data-cell]");
+    if (target) handleBoardSpace(target.getAttribute("data-cell"));
+  });
+
+  elements.board.addEventListener("keydown", function (event) {
+    const target = event.target.closest("[data-cell]");
+    if (target && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      handleBoardSpace(target.getAttribute("data-cell"));
+    }
+  });
+
+  elements.rotateLeft.addEventListener("click", function () {
+    if (!activeAction || isComputer(state.turn)) return;
+    const orientation = nextLegalOrientation(activeAction, -1);
+    if (orientation === null) return;
+    activeAction.orientation = orientation;
+    render();
+  });
+  elements.rotateRight.addEventListener("click", function () {
+    if (!activeAction || isComputer(state.turn)) return;
+    const orientation = nextLegalOrientation(activeAction, 1);
+    if (orientation === null) return;
+    activeAction.orientation = orientation;
+    render();
+  });
+  elements.confirm.addEventListener("click", finishAction);
+  elements.cancel.addEventListener("click", function () {
+    activeAction = null;
+    updateStatus("Choose a piece to place or move.");
+    render();
+  });
+  elements.newGame.addEventListener("click", newGame);
+  elements.playAgain.addEventListener("click", newGame);
+  elements.mode.addEventListener("change", newGame);
+  elements.aiControl.addEventListener("click", function () {
+    aiPaused = !aiPaused;
+    if (aiTimer) window.clearTimeout(aiTimer);
+    aiTimer = null;
+    render();
+    if (!aiPaused) scheduleComputerTurn();
+  });
+
+  elements.recordStorageStatus.textContent =
+    "Game records are saved in the local SQLite database.";
+  let previousRecordId = null;
+  try {
+    previousRecordId = window.sessionStorage.getItem(CURRENT_RECORD_KEY);
+  } catch (error) {
+    storageWarning = "The previous game session could not be recovered: " + error.message;
+  }
+  currentRecord = makeGameRecord();
+  try {
+    window.sessionStorage.setItem(CURRENT_RECORD_KEY, currentRecord.id);
+  } catch (error) {
+    storageWarning = "The current game session could not be tracked: " + error.message;
+  }
+  if (storageWarning) elements.recordStorageStatus.textContent = storageWarning;
+  Storage.migrateLegacyStorage().then(function () {
+    if (previousRecordId) return Storage.interruptRecord(previousRecordId);
+    return null;
+  }).then(function () {
+    if (!storageWarning) {
+      elements.recordStorageStatus.textContent =
+        "Game records are saved in the local SQLite database.";
+    }
+  }).catch(function (error) {
+    storageWarning = "Local SQLite storage is unavailable: " + error.message;
+    elements.recordStorageStatus.textContent = storageWarning;
+  });
+  render();
+})();

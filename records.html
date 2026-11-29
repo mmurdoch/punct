@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3efe8">
+  <title>PÜNCT — Game records</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="storage.js"></script>
+  <script defer src="records.js"></script>
+</head>
+<body>
+  <main class="app-shell records-page">
+    <header class="topbar">
+      <a class="brand" href="index.html" aria-label="PÜNCT game">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>PÜNCT</span>
+      </a>
+      <div class="topbar-note">Game archive</div>
+      <nav class="primary-nav" aria-label="PÜNCT pages">
+        <a href="index.html">Game</a>
+        <a href="ai-comparison.html">AI comparison</a>
+      </nav>
+    </header>
+
+    <section class="intro">
+      <div>
+        <p class="eyebrow">Local game archive</p>
+        <h1>Game records<br><em>Review every move.</em></h1>
+      </div>
+      <p class="intro-copy">Game and computer-comparison records are stored in a local SQLite database and can be reviewed from any browser on this computer.</p>
+    </section>
+
+    <section class="records-toolbar" aria-label="Game record filters">
+      <div class="records-summary" id="records-summary" aria-live="polite"></div>
+      <div class="records-filters">
+        <label class="records-filter records-search" for="record-search">
+          <span class="field-label">Search</span>
+          <input id="record-search" class="select-input" type="search" placeholder="Search result, date, AI version…">
+        </label>
+        <label class="records-filter" for="record-mode">
+          <span class="field-label">Players</span>
+          <select id="record-mode" class="select-input">
+            <option value="all">All modes</option>
+            <option value="human-human">Human vs. human</option>
+            <option value="human-ai">Human vs. computer</option>
+            <option value="ai-ai">Computer vs. computer</option>
+          </select>
+        </label>
+        <label class="records-filter" for="record-status">
+          <span class="field-label">Status</span>
+          <select id="record-status" class="select-input">
+            <option value="all">All statuses</option>
+            <option value="completed">Completed</option>
+            <option value="interrupted">Interrupted</option>
+            <option value="in-progress">In progress</option>
+          </select>
+        </label>
+        <label class="records-filter" for="record-outcome">
+          <span class="field-label">Outcome</span>
+          <select id="record-outcome" class="select-input">
+            <option value="all">Any outcome</option>
+            <option value="white">White win</option>
+            <option value="black">Black win</option>
+            <option value="draw">Draw</option>
+          </select>
+        </label>
+        <label class="records-filter" for="record-win-method">
+          <span class="field-label">Win method</span>
+          <select id="record-win-method" class="select-input">
+            <option value="all">Any method</option>
+            <option value="connection">Connection</option>
+            <option value="central-control">Central-hexagon control</option>
+            <option value="draw">Draw</option>
+            <option value="unfinished">Unfinished</option>
+          </select>
+        </label>
+        <button class="button button-quiet records-reset" id="clear-record-filters" type="button">Clear filters</button>
+      </div>
+      <p class="records-status" id="records-status" aria-live="polite"></p>
+    </section>
+
+    <section class="records-list-section" aria-labelledby="records-list-title">
+      <div class="section-title-row">
+        <h2 id="records-list-title">Saved games</h2>
+        <span class="standard-pill">STANDARD RULES</span>
+      </div>
+      <div class="record-list" id="record-list" aria-live="polite"></div>
+    </section>
+
+    <footer class="page-footer">
+      <span>Records are stored locally in SQLite</span>
+      <span>Filter by result and win method</span>
+      <span>Includes comparison games</span>
+    </footer>
+  </main>
+</body>
+</html>

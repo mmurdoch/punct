@@ -1,0 +1,384 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const Game = require("../game.js");
+const Tournament = require("../tournament.js");
+
+function place(state, player, pieceId, q, r, orientation) {
+  const result = Game.applyAction(state, {
+    type: "place",
+    pieceId: pieceId,
+    anchor: { q: q, r: r },
+    orientation: orientation || 0
+  }, player);
+  assert.equal(result.valid, true, result.reason);
+}
+
+test("board and reserves match Standard equipment", function () {
+  const state = Game.createInitialState();
+  assert.equal(Game.BOARD.length, 211);
+  assert.equal(Object.keys(Game.CENTER).length, 19);
+  assert.equal(state.inventory.white.length, 18);
+  assert.equal(state.inventory.black.length, 18);
+  assert.equal(state.turn, "white");
+});
+
+test("placement is forbidden in the central hexagon and overlapping spaces", function () {
+  const state = Game.createInitialState();
+  const pieceId = state.inventory.white[0];
+  const central = Game.validateAction(state, {
+    type: "place", pieceId: pieceId, anchor: { q: 0, r: 0 }, orientation: 0
+  }, "white");
+  assert.equal(central.valid, false);
+  assert.match(central.reason, /central hexagon/);
+
+  place(state, "white", pieceId, 5, -3, 0);
+  const nextId = state.inventory.black[0];
+  const overlap = Game.validateAction(state, {
+    type: "place", pieceId: nextId, anchor: { q: 5, r: -3 }, orientation: 0
+  }, "black");
+  assert.equal(overlap.valid, false);
+  assert.match(overlap.reason, /empty spaces/);
+});
+
+test("central placements stay forbidden while a piece may move through the center", function () {
+  const state = Game.createInitialState();
+  place(state, "white", "W-line-middle-0", 5, 0, 0);
+
+  const centralPlacement = Game.validateAction(state, {
+    type: "place",
+    pieceId: "B-line-middle-0",
+    anchor: { q: 0, r: 0 },
+    orientation: 0
+  }, "black");
+  assert.equal(centralPlacement.valid, false);
+  assert.match(centralPlacement.reason, /central hexagon/);
+
+  const move = Game.validateAction(state, {
+    type: "move",
+    pieceId: "W-line-middle-0",
+    anchor: { q: 0, r: 0 },
+    orientation: 0
+  }, "white");
+  assert.equal(move.valid, true, move.reason);
+});
+
+test("placement rotations skip orientations that enter the central hexagon", function () {
+  const state = Game.createInitialState();
+  const action = {
+    type: "place",
+    pieceId: "W-line-middle-0",
+    anchor: { q: 3, r: 0 },
+    orientation: 0
+  };
+  assert.match(Game.validateAction(state, action, "white").reason, /central hexagon/);
+  action.orientation = 1;
+  assert.equal(Game.validateAction(state, action, "white").valid, true);
+  action.orientation = 3;
+  assert.match(Game.validateAction(state, action, "white").reason, /central hexagon/);
+  action.orientation = 4;
+  assert.equal(Game.validateAction(state, action, "white").valid, true);
+});
+
+test("placements and rotations that put a dot off the board are rejected", function () {
+  const state = Game.createInitialState();
+  const placement = {
+    type: "place",
+    pieceId: "W-line-middle-0",
+    anchor: { q: 8, r: -4 },
+    orientation: 0
+  };
+  const offBoardPlacement = Game.validateAction(state, placement, "white");
+  assert.equal(offBoardPlacement.valid, false);
+  assert.match(offBoardPlacement.reason, /on the board/);
+
+  placement.orientation = 1;
+  assert.equal(Game.validateAction(state, placement, "white").valid, true);
+  assert.equal(Game.applyAction(state, placement, "white").valid, true);
+
+  const offBoardRotation = Game.validateAction(state, {
+    type: "move",
+    pieceId: "W-line-middle-0",
+    anchor: { q: 8, r: -4 },
+    orientation: 0
+  }, "white");
+  assert.equal(offBoardRotation.valid, false);
+  assert.match(offBoardRotation.reason, /on the board/);
+});
+
+test("actions cannot be applied out of turn", function () {
+  const state = Game.createInitialState();
+  const result = Game.applyAction(state, {
+    type: "place",
+    pieceId: "B-line-middle-0",
+    anchor: { q: -5, r: 3 },
+    orientation: 0
+  }, "black");
+  assert.equal(result.valid, false);
+  assert.match(result.reason, /your turn/);
+});
+
+test("the computer's opening placement avoids every central-hex space", function () {
+  const state = Game.createInitialState();
+  const action = Game.chooseComputerAction(state, "white");
+  assert.ok(action);
+  assert.equal(action.type, "place");
+  const validation = Game.validateAction(state, action, "white");
+  assert.equal(validation.valid, true, validation.reason);
+  assert.equal(validation.cells.some(function (cellKey) { return Game.CENTER[cellKey]; }), false);
+});
+
+test("seeded computer choices are repeatable", function () {
+  const first = Game.chooseComputerAction(Game.createInitialState(), "white", {
+    strategy: "connection-heuristic-2-defense",
+    random: Tournament.createRandom(12345)
+  });
+  const second = Game.chooseComputerAction(Game.createInitialState(), "white", {
+    strategy: "connection-heuristic-2-defense",
+    random: Tournament.createRandom(12345)
+  });
+  assert.deepEqual(first, second);
+});
+
+test("tournament pairs swap colors and replay deterministically", async function () {
+  const options = {
+    championId: "connection-heuristic-1",
+    challengerId: "connection-heuristic-2-defense",
+    pairs: 1,
+    seed: 9876,
+    maxPlies: 4
+  };
+  const first = await Tournament.run(options);
+  const second = await Tournament.run(options);
+  assert.deepEqual(first.matches.map(function (match) {
+    return {
+      seed: match.seed,
+      championColor: match.championColor,
+      status: match.status,
+      interruptedReason: match.interruptedReason,
+      plies: match.plies,
+      winnerId: match.winnerId,
+      result: match.result
+    };
+  }), second.matches.map(function (match) {
+    return {
+      seed: match.seed,
+      championColor: match.championColor,
+      status: match.status,
+      interruptedReason: match.interruptedReason,
+      plies: match.plies,
+      winnerId: match.winnerId,
+      result: match.result
+    };
+  }));
+  assert.deepEqual(first.matches.map(function (match) { return match.championColor; }), [
+    "white", "black"
+  ]);
+  assert.equal(first.matches.every(function (match) {
+    return match.status === "interrupted" && match.interruptedReason === "ply-limit";
+  }), true);
+  assert.equal(first.summary.interrupted, 2);
+  assert.equal(first.matches.every(function (match) {
+    return match.actions.length === 4 &&
+      match.actions[0].controller === "computer" &&
+      match.winMethod === "unfinished";
+  }), true);
+  assert.equal(first.matches.every(function (match) {
+    return typeof match.startedAt === "string" && typeof match.endedAt === "string";
+  }), true);
+  assert.equal(first.matches.every(function (match) {
+    return match.plyDurationsMs.length === match.plies &&
+      match.plyDurationsMs.every(function (duration) {
+        return Number.isFinite(duration) && duration >= 0;
+      });
+  }), true);
+});
+
+test("comparison summaries show median per-ply time and ignore games with no plies", function () {
+  const summary = Tournament.summarize([
+    { status: "completed", durationMs: 100, plies: 2, plyDurationsMs: [10, 40] },
+    { status: "completed", durationMs: 1000, plies: 2, plyDurationsMs: [20, 30] },
+    { status: "interrupted", durationMs: 50, plies: 0, plyDurationsMs: [] }
+  ], "champion", "challenger");
+  assert.equal(summary.medianPlyDurationMs, 25);
+  assert.equal(Tournament.summarize([
+    { status: "interrupted", durationMs: 50, plies: 0, plyDurationsMs: [] }
+  ], "champion", "challenger").medianPlyDurationMs, null);
+});
+
+test("tournament win methods distinguish connection and central control", async function () {
+  assert.equal(Tournament.getWinMethod({ winner: "white", score: null }), "connection");
+  assert.equal(Tournament.getWinMethod({
+    winner: "black", score: { white: 4, black: 5 }
+  }), "central-control");
+  assert.equal(Tournament.getWinMethod({ winner: null, score: { white: 4, black: 4 } }), "draw");
+  assert.equal(Tournament.getWinMethod(null), "unfinished");
+  assert.equal(Tournament.MAX_PAIRS, 1000);
+  await assert.rejects(Tournament.run({ pairs: 1001 }), /between 1 and 1000/);
+});
+
+test("comparison analysis uses color-swapped pairs and recommends more samples when unclear", function () {
+  const challenger = "connection-heuristic-2-defense";
+  const champion = "connection-heuristic-1";
+  function makeMatch(pairIndex, color, winnerId) {
+    return {
+      pairIndex: pairIndex,
+      championColor: color,
+      status: "completed",
+      winnerId: winnerId
+    };
+  }
+  const fivePairs = [];
+  for (let pairIndex = 0; pairIndex < 5; pairIndex += 1) {
+    fivePairs.push(
+      makeMatch(pairIndex, "white", challenger),
+      makeMatch(pairIndex, "black", challenger)
+    );
+  }
+  fivePairs.push(makeMatch(5, "white", challenger));
+
+  const uncertain = Tournament.analyzeComparison(fivePairs, champion, challenger);
+  assert.equal(uncertain.completedPairs, 5);
+  assert.equal(uncertain.excludedPairs, 1);
+  assert.equal(uncertain.challengerFavoredPairs, 5);
+  assert.equal(uncertain.pValue, 0.0625);
+  assert.equal(uncertain.status, "inconclusive");
+  assert.ok(uncertain.recommendedTotalPairs > uncertain.completedPairs);
+  assert.ok(uncertain.targetDecisivePairs > 100);
+
+  const sixPairs = fivePairs.slice(0, 10).concat([
+    makeMatch(5, "white", challenger),
+    makeMatch(5, "black", challenger)
+  ]);
+  const conclusive = Tournament.analyzeComparison(sixPairs, champion, challenger);
+  assert.equal(conclusive.status, "challenger-better");
+  assert.equal(conclusive.pValue, 0.03125);
+
+  const balanced = Tournament.analyzeComparison([
+    makeMatch(0, "white", challenger),
+    makeMatch(0, "black", champion)
+  ], champion, challenger);
+  assert.equal(balanced.tiedPairs, 1);
+  assert.equal(balanced.decisivePairs, 0);
+  assert.equal(balanced.pValue, null);
+
+  const championPairs = sixPairs.map(function (match) {
+    return Object.assign({}, match, { winnerId: champion });
+  });
+  assert.equal(
+    Tournament.analyzeComparison(championPairs, champion, challenger).status,
+    "champion-better"
+  );
+});
+
+test("only moves along a straight line are accepted", function () {
+  const state = Game.createInitialState();
+  const pieceId = "W-line-middle-0";
+  place(state, "white", pieceId, 5, -3, 0);
+  const invalid = Game.validateAction(state, {
+    type: "move",
+    pieceId: pieceId,
+    anchor: { q: 6, r: -2 },
+    orientation: 0
+  }, "white");
+  assert.equal(invalid.valid, false);
+  assert.match(invalid.reason, /straight line/);
+});
+
+test("a piece can jump onto a friendly piece and covers the piece beneath", function () {
+  const state = Game.createInitialState();
+  place(state, "white", "W-line-middle-0", 3, 2, 0);
+  state.turn = "white";
+  place(state, "white", "W-line-middle-1", 0, 5, 0);
+  state.turn = "white";
+
+  const action = {
+    type: "move",
+    pieceId: "W-line-middle-1",
+    anchor: { q: 3, r: 2 },
+    orientation: 0
+  };
+  const validation = Game.validateAction(state, action, "white");
+  assert.equal(validation.valid, true, validation.reason);
+  const result = Game.applyAction(state, action, "white");
+  assert.equal(result.valid, true);
+  assert.equal(state.pieces[action.pieceId].level, 1);
+  assert.equal(Game.pieceIsMovable(state, state.pieces["W-line-middle-0"]), false);
+  assert.equal(Game.getTop(state, "3,2").id, action.pieceId);
+});
+
+test("a piece cannot jump onto an opponent's piece", function () {
+  const state = Game.createInitialState();
+  state.turn = "black";
+  place(state, "black", "B-line-middle-0", 3, 2, 0);
+  place(state, "white", "W-line-middle-0", 0, 5, 0);
+  const invalid = Game.validateAction(state, {
+    type: "move",
+    pieceId: "W-line-middle-0",
+    anchor: { q: 3, r: 2 },
+    orientation: 0
+  }, "white");
+  assert.equal(invalid.valid, false);
+  assert.match(invalid.reason, /own piece/);
+});
+
+test("straight pieces can bridge a gap between equal-height supports", function () {
+  const state = Game.createInitialState();
+  place(state, "white", "W-line-end-0", -5, 4, 0);
+  state.stacks["0,4"].push({ id: "support-a", owner: "white", level: 0 });
+  state.stacks["2,4"].push({ id: "support-b", owner: "black", level: 0 });
+  const action = {
+    type: "move",
+    pieceId: "W-line-end-0",
+    anchor: { q: 0, r: 4 },
+    orientation: 0
+  };
+  const validation = Game.validateAction(state, action, "white");
+  assert.equal(validation.valid, true, validation.reason);
+  assert.equal(validation.level, 1);
+});
+
+test("a visible connection between opposite sides wins", function () {
+  const state = Game.createInitialState();
+  const starts = Game.SIDES[0][0];
+  const targets = Object.create(null);
+  Game.SIDES[0][1].forEach(function (key) { targets[key] = true; });
+  const queue = starts.slice();
+  const parents = Object.create(null);
+  starts.forEach(function (key) { parents[key] = null; });
+  let end = null;
+  for (let index = 0; index < queue.length && !end; index += 1) {
+    const key = queue[index];
+    if (targets[key]) {
+      end = key;
+      break;
+    }
+    Game.BOARD_BY_KEY[key].neighbors.forEach(function (neighbor) {
+      if (parents[neighbor] !== undefined) return;
+      parents[neighbor] = key;
+      queue.push(neighbor);
+    });
+  }
+  assert.ok(end);
+  const path = [];
+  for (let key = end; key; key = parents[key]) path.push(key);
+  path.forEach(function (key, index) {
+    state.stacks[key].push({ id: "path-" + index, owner: "white", level: 0 });
+  });
+  assert.equal(Game.getOutcome(state).winner, "white");
+});
+
+test("the space-control tiebreaker counts only central-hexagon spaces", function () {
+  const state = Game.createInitialState();
+  state.inventory.white = [];
+  state.inventory.black = [];
+  state.stacks["0,0"].push({ id: "w", owner: "white", level: 0 });
+  state.stacks["1,0"].push({ id: "b", owner: "black", level: 0 });
+  state.stacks["5,-3"].push({ id: "b-outside-1", owner: "black", level: 0 });
+  state.stacks["5,-2"].push({ id: "b-outside-2", owner: "black", level: 0 });
+  const outcome = Game.getOutcome(state);
+  assert.equal(outcome.winner, null);
+  assert.match(outcome.result, /^Draw/);
+  assert.deepEqual(outcome.score, { white: 1, black: 1 });
+});

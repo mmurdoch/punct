@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3efe8">
+  <title>PÜNCT — Abstract Strategy</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="storage.js"></script>
+  <script defer src="game.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="PÜNCT home">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>PÜNCT</span>
+      </a>
+      <div class="topbar-note">A game of connection &amp; perspective</div>
+      <nav class="primary-nav" aria-label="PÜNCT pages">
+        <a href="ai-comparison.html">AI comparison</a>
+        <a href="records.html">Game records</a>
+      </nav>
+      <button class="button button-quiet" id="new-game-top" type="button">New game</button>
+    </header>
+
+    <section class="intro">
+      <div>
+        <p class="eyebrow">GIPF project · Standard rules</p>
+        <h1>Build a path.<br><em>See the whole board.</em></h1>
+      </div>
+      <p class="intro-copy">Connect opposite sides with your visible pieces. Place, move, rotate, and stack — every level can change the shape of the game.</p>
+    </section>
+
+    <section class="game-layout" aria-label="PÜNCT game">
+      <div class="board-panel">
+        <div class="board-heading">
+          <div class="players">
+            <div class="player-chip" id="white-chip">
+              <span class="player-dot white-dot"></span>
+              <span class="player-label">White</span>
+              <span class="player-turn" aria-hidden="true"></span>
+            </div>
+            <span class="versus">vs</span>
+            <div class="player-chip" id="black-chip">
+              <span class="player-dot black-dot"></span>
+              <span class="player-label">Black</span>
+              <span class="player-turn" aria-hidden="true"></span>
+            </div>
+          </div>
+          <div class="board-heading-actions">
+            <button class="button button-quiet ai-control" id="ai-control" type="button" hidden>Pause computers</button>
+            <div class="move-count" id="move-count">Move 1</div>
+          </div>
+        </div>
+        <div class="board-wrap" id="board-wrap">
+          <svg id="board" viewBox="-480 -480 960 960" role="grid" aria-label="PÜNCT board"></svg>
+          <div class="board-overlay" id="board-overlay" hidden>
+            <div class="result-card">
+              <span class="result-kicker">Game over</span>
+              <strong id="result-text"></strong>
+              <button class="button button-primary" id="play-again" type="button">Play again</button>
+            </div>
+          </div>
+        </div>
+        <div class="board-footer">
+          <span class="board-tip"><span class="tip-icon">↗</span> Shaded center: movement allowed, placements forbidden</span>
+          <span class="board-coordinate">211 spaces</span>
+        </div>
+      </div>
+
+      <aside class="control-panel">
+        <div class="panel-section mode-section">
+          <div class="section-title-row">
+            <h2>Game setup</h2>
+            <span class="standard-pill">STANDARD</span>
+          </div>
+          <label class="field-label" for="game-mode">Players</label>
+          <select id="game-mode" class="select-input">
+            <option value="human-human">Human vs. human</option>
+            <option value="human-ai">Human vs. computer</option>
+            <option value="ai-ai">Computer vs. computer</option>
+          </select>
+        </div>
+
+        <div class="turn-card" id="turn-card">
+          <div class="turn-card-top">
+            <span class="turn-indicator" id="turn-indicator"></span>
+            <span class="turn-kicker">CURRENT TURN</span>
+          </div>
+          <strong id="turn-title">White to move</strong>
+          <p id="status-message" aria-live="polite">Place a piece or move one already in play.</p>
+        </div>
+
+        <div class="panel-section action-section">
+          <div class="section-title-row">
+            <h2>Your action</h2>
+            <button class="text-button" id="cancel-action" type="button" disabled>Cancel</button>
+          </div>
+          <p class="section-hint" id="action-hint">Choose one of your pieces, or select a piece already on the board.</p>
+
+          <div class="reserve-list" id="reserve-list" aria-label="Available pieces"></div>
+
+          <div class="piece-tools" id="piece-tools" hidden>
+            <div class="selected-piece">
+              <span class="selected-piece-icon" id="selected-piece-icon" aria-hidden="true"></span>
+              <span>
+                <strong id="selected-piece-name">Piece selected</strong>
+                <small id="selected-piece-instruction">Choose a board space.</small>
+              </span>
+            </div>
+            <div class="orientation-tools">
+              <button class="button button-icon" id="rotate-left" type="button" aria-label="Rotate piece counterclockwise">↶</button>
+              <span id="orientation-label">Orientation 1 / 6</span>
+              <button class="button button-icon" id="rotate-right" type="button" aria-label="Rotate piece clockwise">↷</button>
+            </div>
+            <div class="action-buttons">
+              <button class="button button-primary" id="confirm-action" type="button" disabled>Confirm move</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-section pieces-section">
+          <div class="section-title-row">
+            <h2>Pieces in reserve</h2>
+            <span class="reserve-count" id="reserve-count">18</span>
+          </div>
+          <p class="section-hint">Each player has 18 pieces. Covered pieces cannot be moved.</p>
+          <div class="piece-summary" id="piece-summary"></div>
+        </div>
+
+        <details class="rules-card">
+          <summary>Standard rules at a glance</summary>
+          <ul>
+            <li>Connect any pair of opposite sides with visible pieces to win.</li>
+            <li>New pieces always go on empty spaces outside the central hexagon.</li>
+            <li>Move your own uncovered pieces in a straight line; rotate around the PÜNCT.</li>
+            <li>Jump only onto your own piece. Straight and angular pieces may bridge a gap.</li>
+            <li>If all pieces are played without a connection, the player controlling more spaces in the central hexagon wins.</li>
+          </ul>
+        </details>
+
+        <div class="log-section">
+          <div class="section-title-row">
+            <h2>Move history</h2>
+            <span class="history-count" id="history-count">0</span>
+          </div>
+          <ol class="move-history" id="move-history" aria-label="Move history"></ol>
+        </div>
+
+        <p class="record-storage-note" id="record-storage-status" aria-live="polite">Game records are saved in the local SQLite database.</p>
+      </aside>
+    </section>
+
+    <footer class="page-footer">
+      <span>Standard rules only</span>
+      <span>White moves first</span>
+      <span>Made for thoughtful play</span>
+    </footer>
+  </main>
+</body>
+</html>

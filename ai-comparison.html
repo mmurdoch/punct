@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3efe8">
+  <title>PÜNCT — AI comparison</title>
+  <link rel="stylesheet" href="styles.css?v=fixed-workers-1">
+  <script defer src="game.js"></script>
+  <script defer src="tournament.js?v=ply-time-median-2"></script>
+  <script defer src="storage.js"></script>
+  <script defer src="comparison.js?v=fixed-workers-2"></script>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="index.html" aria-label="PÜNCT game">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>PÜNCT</span>
+      </a>
+      <div class="topbar-note">Champion vs. challenger</div>
+      <nav class="primary-nav" aria-label="PÜNCT pages">
+        <a href="index.html">Game</a>
+        <a href="records.html">Game records</a>
+      </nav>
+    </header>
+
+    <section class="intro">
+      <div>
+        <p class="eyebrow">Seeded tournaments</p>
+        <h1>AI comparison<br><em>Test the next challenger.</em></h1>
+      </div>
+      <p class="intro-copy">Run color-balanced matches between registered computer players. A local server runs games in parallel and saves results to SQLite.</p>
+    </section>
+
+    <section class="comparison-panel" aria-labelledby="comparison-title">
+      <div class="section-title-row">
+        <h2 id="comparison-title">Tournament setup</h2>
+        <span class="standard-pill">STANDARD RULES</span>
+      </div>
+      <div class="comparison-fields">
+        <label class="comparison-field" for="tournament-champion">
+          <span class="field-label">Champion</span>
+          <select id="tournament-champion" class="select-input"></select>
+        </label>
+        <label class="comparison-field" for="tournament-challenger">
+          <span class="field-label">Challenger</span>
+          <select id="tournament-challenger" class="select-input"></select>
+        </label>
+        <label class="comparison-field" for="tournament-pairs">
+          <span class="field-label">Color-swapped pairs</span>
+          <input id="tournament-pairs" class="select-input" type="number" min="1" max="1000" step="1" value="5">
+        </label>
+        <label class="comparison-field" for="tournament-seed">
+          <span class="field-label">Starting seed</span>
+          <span class="seed-input-row">
+            <input id="tournament-seed" class="select-input" type="number" min="0" max="4294967295" step="1" value="20261128">
+            <button class="button button-quiet" id="new-tournament-seed" type="button" aria-label="Generate a new seed" title="Generate a new seed">New seed</button>
+          </span>
+        </label>
+        <label class="comparison-field" for="tournament-workers">
+          <span class="field-label">Preferred CPU workers</span>
+          <input id="tournament-workers" class="select-input" type="number" min="1" step="1" value="10">
+          <small class="worker-setting-note" id="worker-count-note">Saved preference; defaults to 10 workers.</small>
+        </label>
+      </div>
+      <p class="section-hint">Each pair plays twice with colors swapped and the same seed. Games that reach 200 plies are reported as unfinished, not wins or draws.</p>
+      <div class="tournament-actions">
+        <button class="button button-primary" id="run-tournament" type="button">Run comparison</button>
+        <button class="button button-quiet" id="cancel-tournament" type="button" hidden>Cancel</button>
+      </div>
+      <progress id="tournament-progress" max="1" value="0" hidden></progress>
+      <p class="tournament-status" id="tournament-status" aria-live="polite">No saved comparison is available yet.</p>
+      <section class="tournament-results" id="tournament-results" aria-live="polite" aria-label="Comparison results"></section>
+    </section>
+
+    <footer class="page-footer">
+      <span>Deterministic seeded matches</span>
+      <span>Up to 1,000 color-swapped pairs</span>
+      <span>Results saved in a local SQLite database</span>
+    </footer>
+  </main>
+</body>
+</html>

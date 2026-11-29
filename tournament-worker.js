@@ -1,0 +1,51 @@
+"use strict";
+
+const { parentPort, workerData } = require("node:worker_threads");
+const { performance } = require("node:perf_hooks");
+const workerStartedAt = performance.now();
+const workerEventLoopStartedAt = performance.eventLoopUtilization();
+const Game = require("./game.js");
+globalThis.PunctGame = Game;
+const Tournament = require("./tournament.js");
+let cancelled = false;
+
+parentPort.on("message", function (message) {
+  if (message && message.type === "cancel") cancelled = true;
+});
+
+Tournament.run({
+  championId: workerData.championId,
+  challengerId: workerData.challengerId,
+  pairs: 1,
+  seed: workerData.seed,
+  maxPlies: workerData.maxPlies,
+  isCancelled: function () { return cancelled; },
+  onMatch: function (match, index) {
+    parentPort.postMessage({
+      type: "match",
+      pairIndex: workerData.pairIndex,
+      matchIndex: index - 1,
+      match: match
+    });
+  }
+}).then(function (result) {
+  const eventLoopUsage = performance.eventLoopUtilization(workerEventLoopStartedAt);
+  parentPort.postMessage({
+    type: "pair-complete",
+    pairIndex: workerData.pairIndex,
+    matches: result.matches,
+    diagnostics: {
+      workerRuntimeMs: performance.now() - workerStartedAt,
+      workerEventLoopActiveMs: eventLoopUsage.active,
+      workerEventLoopIdleMs: eventLoopUsage.idle
+    }
+  });
+  parentPort.close();
+}).catch(function (error) {
+  parentPort.postMessage({
+    type: "pair-error",
+    pairIndex: workerData.pairIndex,
+    error: error.message
+  });
+  parentPort.close();
+});

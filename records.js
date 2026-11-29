@@ -1,0 +1,238 @@
+(function () {
+  "use strict";
+
+  const Storage = window.PunctStorage;
+  const elements = {
+    search: document.getElementById("record-search"),
+    mode: document.getElementById("record-mode"),
+    statusFilter: document.getElementById("record-status"),
+    outcome: document.getElementById("record-outcome"),
+    winMethod: document.getElementById("record-win-method"),
+    clear: document.getElementById("clear-record-filters"),
+    summary: document.getElementById("records-summary"),
+    status: document.getElementById("records-status"),
+    list: document.getElementById("record-list")
+  };
+  let records = [];
+  let totalRecords = 0;
+  let loadError = "";
+  let loadSequence = 0;
+  let refreshTimer = null;
+
+  function modeName(mode) {
+    return {
+      "human-human": "Human vs. human",
+      "human-ai": "Human vs. computer",
+      "ai-ai": "Computer vs. computer"
+    }[mode] || "PÜNCT game";
+  }
+
+  function statusName(status) {
+    return {
+      completed: "Completed",
+      interrupted: "Interrupted",
+      "in-progress": "In progress"
+    }[status] || status;
+  }
+
+  function winMethodName(method) {
+    return {
+      connection: "Won by connecting opposite sides",
+      "central-control": "Won by central-hexagon control",
+      draw: "Draw",
+      unfinished: "Unfinished"
+    }[method] || "";
+  }
+
+  function outcomeName(record) {
+    if (record.status !== "completed" || !record.outcome) return statusName(record.status);
+    if (record.outcome.winner === "white") return "White wins";
+    if (record.outcome.winner === "black") return "Black wins";
+    return "Draw";
+  }
+
+  function formatDate(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  }
+
+  function createActionList(actions) {
+    const list = document.createElement("ol");
+    list.className = "record-actions";
+    actions.forEach(function (action) {
+      const item = document.createElement("li");
+      const shape = action.piece && action.piece.shape
+        ? action.piece.shape + " piece"
+        : "piece";
+      const verb = action.type === "place" ? "placed" : "moved";
+      const destination = action.to.anchor.q + ", " + action.to.anchor.r;
+      const from = action.from
+        ? " from (" + action.from.anchor.q + ", " + action.from.anchor.r + ")"
+        : "";
+      item.textContent = action.ply + ". " + action.player + " " + verb + " a " +
+        shape + from + " to (" + destination + "), orientation " +
+        (action.to.orientation + 1) + ".";
+      list.appendChild(item);
+    });
+    return list;
+  }
+
+  function createRecordCard(record) {
+    const card = document.createElement("article");
+    card.className = "game-record-card";
+    const header = document.createElement("div");
+    header.className = "game-record-header";
+    const title = document.createElement("h3");
+    title.textContent = record.source === "comparison"
+      ? "Computer comparison game"
+      : modeName(record.mode);
+    const outcome = document.createElement("span");
+    outcome.className = "record-outcome";
+    outcome.textContent = outcomeName(record);
+    header.appendChild(title);
+    header.appendChild(outcome);
+    card.appendChild(header);
+
+    const playerLabels = record.players
+      ? " · White: " + record.players.white + " · Black: " + record.players.black
+      : "";
+    const tournamentInfo = record.tournament
+      ? " · Pair " + record.tournament.pair + " · seed " + record.tournament.seed
+      : "";
+    const metadata = document.createElement("p");
+    metadata.className = "record-metadata";
+    metadata.textContent = formatDate(record.startedAt) + " · " +
+      record.actionCount + " plies · " +
+      (record.engineVersion ? "engine " + record.engineVersion : "engine version unknown") +
+      (record.aiVersion ? " · AI " + record.aiVersion : "") +
+      playerLabels + tournamentInfo;
+    card.appendChild(metadata);
+
+    const methodName = winMethodName(record.winMethod);
+    if (methodName) {
+      const method = document.createElement("p");
+      method.className = "record-win-method";
+      method.textContent = methodName;
+      card.appendChild(method);
+    }
+
+    if (record.outcome && record.outcome.result) {
+      const result = document.createElement("p");
+      result.className = "record-result";
+      result.textContent = record.outcome.result;
+      card.appendChild(result);
+    }
+
+    const details = document.createElement("details");
+    details.className = "record-moves";
+    const summary = document.createElement("summary");
+    summary.textContent = "Show " + record.actionCount + " recorded moves";
+    details.appendChild(summary);
+    let actionsRendered = false;
+    let actionsLoading = false;
+    details.addEventListener("toggle", function () {
+      if (!details.open || actionsRendered || actionsLoading) return;
+      actionsLoading = true;
+      Storage.request("/records/" + encodeURIComponent(record.id)).then(function (fullRecord) {
+        details.appendChild(createActionList(fullRecord.actions || []));
+        actionsRendered = true;
+      }).catch(function (error) {
+        const message = document.createElement("p");
+        message.className = "records-status";
+        message.textContent = "Moves could not be loaded: " + error.message;
+        details.appendChild(message);
+      }).finally(function () {
+        actionsLoading = false;
+      });
+    });
+    card.appendChild(details);
+    return card;
+  }
+
+  function render() {
+    const completed = records.filter(function (record) { return record.status === "completed"; }).length;
+    const interrupted = records.filter(function (record) { return record.status === "interrupted"; }).length;
+    elements.summary.textContent = totalRecords
+      ? totalRecords + " matching games · " + completed + " completed · " + interrupted + " interrupted"
+      : "";
+    elements.status.textContent = loadError || (totalRecords
+      ? "Showing " + records.length + " of " + totalRecords + " games."
+      : "No saved games are available yet. Play or run a comparison to create records.");
+    elements.list.replaceChildren();
+
+    if (!loadError && totalRecords && records.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "records-empty";
+      empty.textContent = "No games match these filters.";
+      elements.list.appendChild(empty);
+      return;
+    }
+    records.forEach(function (record) {
+      elements.list.appendChild(createRecordCard(record));
+    });
+  }
+
+  async function loadRecords() {
+    const sequence = ++loadSequence;
+    loadError = "";
+    elements.status.textContent = "Loading records from the local SQLite database…";
+    const params = new URLSearchParams({ limit: "10000" });
+    const filters = [
+      ["q", elements.search.value.trim()],
+      ["mode", elements.mode.value],
+      ["status", elements.statusFilter.value],
+      ["outcome", elements.outcome.value],
+      ["winMethod", elements.winMethod.value]
+    ];
+    filters.forEach(function (filter) {
+      if (filter[1] && filter[1] !== "all") params.set(filter[0], filter[1]);
+    });
+    try {
+      const result = await Storage.request("/records?" + params.toString());
+      if (sequence !== loadSequence) return;
+      records = result.records;
+      totalRecords = result.total;
+      render();
+    } catch (error) {
+      if (sequence !== loadSequence) return;
+      records = [];
+      totalRecords = 0;
+      loadError = "Game records could not be loaded: " + error.message;
+      render();
+    }
+  }
+
+  function scheduleRefresh() {
+    if (refreshTimer) window.clearTimeout(refreshTimer);
+    refreshTimer = window.setTimeout(loadRecords, 180);
+  }
+
+  [elements.search, elements.mode, elements.statusFilter, elements.outcome, elements.winMethod]
+    .forEach(function (input) {
+      input.addEventListener("input", scheduleRefresh);
+      input.addEventListener("change", scheduleRefresh);
+    });
+  elements.clear.addEventListener("click", function () {
+    elements.search.value = "";
+    elements.mode.value = "all";
+    elements.statusFilter.value = "all";
+    elements.outcome.value = "all";
+    elements.winMethod.value = "all";
+    loadRecords();
+  });
+  window.addEventListener("focus", loadRecords);
+
+  Storage.migrateLegacyStorage().then(function (migration) {
+    if (window.location.protocol === "file:") {
+      loadError = migration.imported
+        ? "Legacy records were imported. Open http://127.0.0.1:4173/ to view them."
+        : "Open http://127.0.0.1:4173/ to use the local SQLite game archive.";
+      render();
+      return;
+    }
+    return loadRecords();
+  }).catch(function (error) {
+    loadError = "Local SQLite storage is unavailable: " + error.message;
+    render();
+  });
+})();
