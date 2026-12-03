@@ -443,6 +443,17 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .comparison-analysis h3 { margin: 0 0 8px; color: var(--green); font-size: 13px; }
 .comparison-analysis p { margin: 6px 0; }
 .comparison-analysis .analysis-method { color: var(--muted); font-size: 10px; }
+.confidence-chart { margin: 14px 0 8px; padding: 10px; border: 1px solid #dfe7df; border-radius: 6px; background: #fff; }
+.confidence-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.confidence-grid { stroke: #e8eee8; stroke-width: 1; }
+.confidence-even { stroke: #91a995; stroke-dasharray: 4 4; }
+.confidence-axis-tick, .confidence-axis-label { fill: var(--muted); font: 10px "DM Mono", monospace; }
+.confidence-axis-label { font-family: inherit; }
+.confidence-band { fill: #b7d2bd; fill-opacity: .55; }
+.confidence-bound { fill: none; stroke: #477754; stroke-width: 1.5; }
+.confidence-range { stroke: #477754; stroke-opacity: .38; stroke-width: 1; }
+.confidence-score { fill: none; stroke: #1d3928; stroke-width: 1.5; }
+.confidence-chart-legend { margin-top: 6px; color: var(--muted); font-size: 10px; text-align: center; }
 
 .records-toolbar { margin-bottom: 18px; }
 .records-summary { margin-bottom: 15px; color: var(--green); font: 11px "DM Mono", monospace; }

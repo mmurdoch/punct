@@ -86,6 +86,148 @@
     return totalSeconds.toFixed(1) + "s";
   }
 
+  function renderConfidenceChart(history) {
+    if (!Array.isArray(history) || history.length === 0) return null;
+    const points = history.filter(function (point) {
+      return Number.isInteger(point.examinedPairs) && point.examinedPairs >= 0 &&
+        Number.isFinite(point.lowerBound) && Number.isFinite(point.upperBound) &&
+        point.lowerBound >= 0 && point.upperBound <= 1 &&
+        point.lowerBound <= point.upperBound;
+    });
+    if (points.length === 0) return null;
+
+    const namespace = "http://www.w3.org/2000/svg";
+    const width = 720;
+    const height = 300;
+    const left = 58;
+    const right = 18;
+    const top = 14;
+    const bottom = 48;
+    const plotWidth = width - left - right;
+    const plotHeight = height - top - bottom;
+    const maxPairs = Math.max(1, points[points.length - 1].examinedPairs);
+    const x = function (pairCount) {
+      return left + pairCount / maxPairs * plotWidth;
+    };
+    const y = function (score) {
+      return top + (1 - score) * plotHeight;
+    };
+    const makeSvgElement = function (name, attributes, text) {
+      const element = document.createElementNS(namespace, name);
+      Object.keys(attributes || {}).forEach(function (key) {
+        element.setAttribute(key, attributes[key]);
+      });
+      if (text !== undefined) element.textContent = text;
+      return element;
+    };
+    const figure = document.createElement("figure");
+    figure.className = "confidence-chart";
+    const svg = makeSvgElement("svg", {
+      viewBox: "0 0 " + width + " " + height,
+      role: "img",
+      "aria-labelledby": "confidence-chart-title confidence-chart-description"
+    });
+    svg.appendChild(makeSvgElement("title", { id: "confidence-chart-title" },
+      "95% confidence sequence by color-swapped pair"));
+    svg.appendChild(makeSvgElement("desc", { id: "confidence-chart-description" },
+      "The shaded band shows the lower and upper confidence bounds as pairs are examined in seed order. " +
+      "Each pair contains two games with colors swapped."));
+
+    [0, 0.25, 0.5, 0.75, 1].forEach(function (value) {
+      const tickY = y(value);
+      svg.appendChild(makeSvgElement("line", {
+        x1: left, y1: tickY, x2: width - right, y2: tickY,
+        class: value === 0.5 ? "confidence-grid confidence-even" : "confidence-grid"
+      }));
+      svg.appendChild(makeSvgElement("text", {
+        x: left - 9, y: tickY + 4, "text-anchor": "end", class: "confidence-axis-tick"
+      }, Math.round(value * 100) + "%"));
+    });
+
+    const xTicks = [];
+    for (let index = 0; index <= 4; index += 1) {
+      const tick = Math.round(maxPairs * index / 4);
+      if (xTicks.indexOf(tick) === -1) xTicks.push(tick);
+    }
+    xTicks.forEach(function (value) {
+      const tickX = x(value);
+      svg.appendChild(makeSvgElement("line", {
+        x1: tickX, y1: top, x2: tickX, y2: height - bottom, class: "confidence-grid"
+      }));
+      svg.appendChild(makeSvgElement("text", {
+        x: tickX, y: height - bottom + 17, "text-anchor": "middle", class: "confidence-axis-tick"
+      }, String(value)));
+    });
+
+    const upperPoints = points.map(function (point) {
+      return x(point.examinedPairs) + "," + y(point.upperBound);
+    });
+    const lowerPoints = points.slice().reverse().map(function (point) {
+      return x(point.examinedPairs) + "," + y(point.lowerBound);
+    });
+    svg.appendChild(makeSvgElement("polygon", {
+      points: upperPoints.concat(lowerPoints).join(" "),
+      class: "confidence-band"
+    }));
+    points.forEach(function (point) {
+      const interval = makeSvgElement("line", {
+        x1: x(point.examinedPairs),
+        y1: y(point.upperBound),
+        x2: x(point.examinedPairs),
+        y2: y(point.lowerBound),
+        class: "confidence-range"
+      });
+      interval.appendChild(makeSvgElement("title", {},
+        "After " + point.examinedPairs + " pair(s): " +
+        formatPercent(point.lowerBound) + " to " + formatPercent(point.upperBound)));
+      svg.appendChild(interval);
+    });
+    ["upperBound", "lowerBound"].forEach(function (bound) {
+      const path = points.map(function (point, index) {
+        return (index === 0 ? "M" : "L") + x(point.examinedPairs) + " " + y(point[bound]);
+      }).join(" ");
+      svg.appendChild(makeSvgElement("path", {
+        d: path,
+        class: "confidence-bound"
+      }));
+    });
+    const scorePoints = points.filter(function (point) {
+      return Number.isFinite(point.challengerScore);
+    });
+    if (scorePoints.length) {
+      const scorePath = scorePoints.map(function (point, index) {
+        return (index === 0 ? "M" : "L") +
+          x(point.examinedPairs) + " " + y(point.challengerScore);
+      }).join(" ");
+      svg.appendChild(makeSvgElement("path", {
+        d: scorePath,
+        class: "confidence-score"
+      }));
+    }
+
+    svg.appendChild(makeSvgElement("text", {
+      x: 16,
+      y: top + plotHeight / 2,
+      transform: "rotate(-90 16 " + (top + plotHeight / 2) + ")",
+      "text-anchor": "middle",
+      class: "confidence-axis-label"
+    }, "Challenger score"));
+    svg.appendChild(makeSvgElement("text", {
+      x: left + plotWidth / 2,
+      y: height - 7,
+      "text-anchor": "middle",
+      class: "confidence-axis-label"
+    }, "Color-swapped pairs examined"));
+
+    const legend = document.createElement("figcaption");
+    legend.className = "confidence-chart-legend";
+    legend.textContent = "Shaded band: 95% anytime-valid confidence sequence · Vertical marks: interval after each pair · " +
+      "Line: average challenger score. Each pair is two games with colors swapped; unfinished pairs are excluded from scoring.";
+    figure.appendChild(svg);
+    figure.appendChild(legend);
+    return figure;
+  }
+
   function renderLegacyAnalysis(result) {
     if (result.status !== "completed" || !result.analysis) return null;
     const analysis = result.analysis;
@@ -170,7 +312,8 @@
 
     if (analysis.challengerScore === null) {
       const noData = document.createElement("p");
-      noData.textContent = "No complete pairs are available yet, so no statistical conclusion is possible.";
+      noData.textContent = "No pairs have been analyzed in seed order yet; later pairs may already be complete. " +
+        "No statistical conclusion is possible until earlier pairs finish.";
       section.appendChild(noData);
     } else {
       const score = document.createElement("p");
@@ -179,6 +322,9 @@
         formatPercent(analysis.lowerBound) + " to " + formatPercent(analysis.upperBound) + ".";
       section.appendChild(score);
     }
+
+    const chart = renderConfidenceChart(result.sequentialHistory);
+    if (chart) section.appendChild(chart);
 
     const conclusion = document.createElement("p");
     if (analysis.status === "challenger-better") {

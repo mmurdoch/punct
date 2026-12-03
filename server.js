@@ -32,6 +32,7 @@ const STATIC_FILES = {
   "/computer-players/index.js": "computer-players/index.js",
   "/computer-players/search.js": "computer-players/search.js",
   "/computer-players/search-2.js": "computer-players/search-2.js",
+  "/computer-players/search-3.js": "computer-players/search-3.js",
   "/computer-players/shared.js": "computer-players/shared.js",
   "/game.js": "game.js",
   "/records.js": "records.js",
@@ -83,6 +84,7 @@ database.exec(`
     completed_matches INTEGER NOT NULL DEFAULT 0,
     summary_json TEXT,
     sequential_analysis_json TEXT,
+    sequential_history_json TEXT,
     performance_json TEXT,
     error_message TEXT
   );
@@ -138,6 +140,11 @@ if (!tournamentColumns.some(function (column) {
   return column.name === "sequential_analysis_json";
 })) {
   database.exec("ALTER TABLE tournaments ADD COLUMN sequential_analysis_json TEXT");
+}
+if (!tournamentColumns.some(function (column) {
+  return column.name === "sequential_history_json";
+})) {
+  database.exec("ALTER TABLE tournaments ADD COLUMN sequential_history_json TEXT");
 }
 database.prepare(`
   INSERT OR IGNORE INTO app_settings (key, value) VALUES ('worker_count', '10')
@@ -416,9 +423,24 @@ function updateSequentialAnalysis(job, stopReason) {
     excludedPairs: job.sequentialExcludedPairs,
     stopReason: stopReason || job.sequentialStopReason
   });
+  const lastHistoryPoint = job.sequentialHistory[job.sequentialHistory.length - 1];
+  if (!lastHistoryPoint ||
+      lastHistoryPoint.examinedPairs !== job.sequentialAnalysis.examinedPairs) {
+    job.sequentialHistory.push({
+      examinedPairs: job.sequentialAnalysis.examinedPairs,
+      completedPairs: job.sequentialAnalysis.completedPairs,
+      challengerScore: job.sequentialAnalysis.challengerScore,
+      lowerBound: job.sequentialAnalysis.lowerBound,
+      upperBound: job.sequentialAnalysis.upperBound
+    });
+  }
   database.prepare(
-    "UPDATE tournaments SET sequential_analysis_json = ? WHERE id = ?"
-  ).run(JSON.stringify(job.sequentialAnalysis), job.id);
+    "UPDATE tournaments SET sequential_analysis_json = ?, sequential_history_json = ? WHERE id = ?"
+  ).run(
+    JSON.stringify(job.sequentialAnalysis),
+    JSON.stringify(job.sequentialHistory),
+    job.id
+  );
 }
 
 function requestSequentialStop(job, reason) {
@@ -681,6 +703,7 @@ function createTournament(options) {
     sequentialScores: [],
     sequentialExcludedPairs: 0,
     sequentialAnalysis: null,
+    sequentialHistory: [],
     sequentialStopReason: null,
     completedMatches: 0,
     workers: new Set(),
@@ -1002,8 +1025,22 @@ function getTournament(tournamentId) {
     )),
     sequentialAnalysis: job
       ? job.sequentialAnalysis
-      : parseJson(row.sequential_analysis_json, null)
+      : parseJson(row.sequential_analysis_json, null),
+    sequentialHistory: job
+      ? job.sequentialHistory
+      : parseJson(row.sequential_history_json, [])
   };
+  if (!job && row.sequential_history_json === null && result.sequentialAnalysis) {
+    result.sequentialHistory = Tournament.buildSequentialHistory(
+      matches,
+      row.champion_id,
+      row.challenger_id,
+      result.sequentialAnalysis.examinedPairs
+    );
+    database.prepare(
+      "UPDATE tournaments SET sequential_history_json = ? WHERE id = ?"
+    ).run(JSON.stringify(result.sequentialHistory), tournamentId);
+  }
   if (!result.sequentialAnalysis && row.status === "completed") {
     const cumulative = getCumulativeAnalysis(row);
     result.analysis = cumulative.analysis;

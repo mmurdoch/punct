@@ -7,7 +7,8 @@
       require("./balanced.js"),
       require("./defensive.js"),
       require("./search.js"),
-      require("./search-2.js")
+      require("./search-2.js"),
+      require("./search-3.js")
     ]
     : Object.keys(root.PunctComputerPlayerModules || {}).map(function (id) {
       return root.PunctComputerPlayerModules[id];

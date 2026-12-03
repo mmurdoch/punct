@@ -341,6 +341,46 @@
     };
   }
 
+  function buildSequentialHistory(matches, championId, challengerId, examinedPairs) {
+    if (!Array.isArray(matches)) throw new Error("Sequential comparison matches must be an array.");
+    if (!Number.isInteger(examinedPairs) || examinedPairs < 0) {
+      throw new Error("The examined pair count must be a non-negative integer.");
+    }
+
+    const matchesByPair = new Map();
+    matches.forEach(function (match) {
+      if (!Number.isInteger(match.pairIndex) || match.pairIndex < 0) return;
+      if (!matchesByPair.has(match.pairIndex)) matchesByPair.set(match.pairIndex, []);
+      matchesByPair.get(match.pairIndex).push(match);
+    });
+
+    const scores = [];
+    let excludedPairs = 0;
+    function makePoint() {
+      const analysis = analyzeSequentialScores(scores, { excludedPairs: excludedPairs });
+      return {
+        examinedPairs: analysis.examinedPairs,
+        completedPairs: analysis.completedPairs,
+        challengerScore: analysis.challengerScore,
+        lowerBound: analysis.lowerBound,
+        upperBound: analysis.upperBound
+      };
+    }
+
+    const history = [makePoint()];
+    for (let pairIndex = 0; pairIndex < examinedPairs; pairIndex += 1) {
+      const pairScore = scoreCompletedPair(
+        matchesByPair.get(pairIndex) || [],
+        championId,
+        challengerId
+      );
+      if (pairScore === null) excludedPairs += 1;
+      else scores.push(pairScore);
+      history.push(makePoint());
+    }
+    return history;
+  }
+
   function makeActionRecord(state, action, player) {
     const validation = Game.validateAction(state, action, player);
     if (!validation.valid) throw new Error("Tournament player produced an illegal move: " + validation.reason);
@@ -477,7 +517,7 @@
 
     return {
       schemaVersion: 1,
-      engineVersion: "4",
+      engineVersion: "5",
       startedAt: startedAt,
       finishedAt: new Date().toISOString(),
       seed: seed,
@@ -501,6 +541,7 @@
     analyzeComparison: analyzeComparison,
     scoreCompletedPair: scoreCompletedPair,
     analyzeSequentialScores: analyzeSequentialScores,
+    buildSequentialHistory: buildSequentialHistory,
     summarize: summarize,
     run: run
   };

@@ -181,6 +181,18 @@ test("the three-ply challenger returns repeatable legal moves", function () {
   assert.equal(Game.validateAction(Game.createInitialState(), first, "white").valid, true);
 });
 
+test("the four-ply challenger returns repeatable legal moves", function () {
+  const player = ComputerPlayers.PLAYERS["connection-search-3"];
+  const first = player.chooseAction(Game.createInitialState(), "white", {
+    random: Tournament.createRandom(67891)
+  });
+  const second = player.chooseAction(Game.createInitialState(), "white", {
+    random: Tournament.createRandom(67891)
+  });
+  assert.deepEqual(first, second);
+  assert.equal(Game.validateAction(Game.createInitialState(), first, "white").valid, true);
+});
+
 test("the two-ply challenger takes an immediate connection win", function () {
   const state = createBlackConnectionThreatState("black");
   const action = ComputerPlayers.PLAYERS["connection-search-1"].chooseAction(state, "black", {
@@ -245,7 +257,7 @@ test("the three-ply challenger runs in seeded tournaments under a new engine ver
     seed: 24680,
     maxPlies: 1
   });
-  assert.equal(result.engineVersion, "4");
+  assert.equal(result.engineVersion, "5");
   assert.equal(result.challengerId, "connection-search-2");
   assert.equal(result.matches.length, 2);
   assert.deepEqual(result.matches.map(function (match) {
@@ -396,6 +408,19 @@ test("sequential analysis uses pair scores and an anytime-valid confidence seque
   ];
   assert.equal(Tournament.scoreCompletedPair(pair, champion, challenger), 0.5);
   assert.equal(Tournament.scoreCompletedPair(pair.slice(0, 1), champion, challenger), null);
+  const history = Tournament.buildSequentialHistory([
+    { pairIndex: 0, championColor: "white", status: "completed", winnerId: challenger },
+    { pairIndex: 0, championColor: "black", status: "completed", winnerId: challenger },
+    { pairIndex: 1, championColor: "white", status: "interrupted", winnerId: null },
+    { pairIndex: 1, championColor: "black", status: "completed", winnerId: champion },
+    { pairIndex: 2, championColor: "white", status: "completed", winnerId: champion },
+    { pairIndex: 2, championColor: "black", status: "completed", winnerId: champion }
+  ], champion, challenger, 3);
+  assert.deepEqual(history.map(function (point) { return point.examinedPairs; }), [0, 1, 2, 3]);
+  assert.equal(history[1].challengerScore, 1);
+  assert.equal(history[2].completedPairs, 1);
+  assert.equal(history[2].upperBound, history[1].upperBound);
+  assert.equal(history[3].challengerScore, 0.5);
 
   const balanced = Tournament.analyzeSequentialScores(new Array(20).fill(0.5));
   assert.equal(balanced.status, "monitoring");

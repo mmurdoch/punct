@@ -104,6 +104,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
     "index.js",
     "search.js",
     "search-2.js",
+    "search-3.js",
     "shared.js"
   ]) {
     const response = await fetch(baseUrl + "/computer-players/" + playerScript);
@@ -272,6 +273,13 @@ test("local server persists games and parallel comparison matches in SQLite", {
   assert.equal(tournament.sequentialAnalysis.excludedPairs, 2);
   assert.equal(tournament.sequentialAnalysis.status, "inconclusive");
   assert.equal(tournament.sequentialAnalysis.stopReason, "maximum-pairs");
+  assert.equal(tournament.sequentialHistory.length, 3);
+  assert.deepEqual(tournament.sequentialHistory.map(function (point) {
+    return point.examinedPairs;
+  }), [0, 1, 2]);
+  assert.deepEqual(tournament.sequentialHistory.map(function (point) {
+    return [point.lowerBound, point.upperBound];
+  }), [[0, 1], [0, 1], [0, 1]]);
   assert.equal(tournament.workerCount, 1);
   assert.equal(tournament.performanceDiagnostics.stages.length, 1);
   const stage = tournament.performanceDiagnostics.stages[0];
@@ -285,7 +293,8 @@ test("local server persists games and parallel comparison matches in SQLite", {
   assert.ok(Number.isFinite(stage.mainEventLoopUtilizationPercent));
   const persistedDatabase = new DatabaseSync(databasePath);
   const persistedDiagnostics = persistedDatabase.prepare(
-    "SELECT performance_json, sequential_analysis_json FROM tournaments WHERE id = ?"
+    "SELECT performance_json, sequential_analysis_json, sequential_history_json " +
+      "FROM tournaments WHERE id = ?"
   ).get(started.id);
   assert.ok(persistedDiagnostics.performance_json);
   assert.equal(JSON.parse(persistedDiagnostics.performance_json).stages.length, 1);
@@ -293,6 +302,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
     JSON.parse(persistedDiagnostics.sequential_analysis_json).stopReason,
     "maximum-pairs"
   );
+  assert.equal(JSON.parse(persistedDiagnostics.sequential_history_json).length, 3);
   persistedDatabase.close();
   assert.equal(tournament.matches.every(function (match) {
     return match.status === "interrupted" && match.winMethod === "unfinished";
