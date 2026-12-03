@@ -7,9 +7,15 @@
   <title>PÜNCT — AI comparison</title>
   <link rel="stylesheet" href="styles.css?v=fixed-workers-1">
   <script defer src="game.js"></script>
-  <script defer src="tournament.js?v=ply-time-median-2"></script>
+  <script defer src="computer-players/shared.js"></script>
+  <script defer src="computer-players/balanced.js"></script>
+  <script defer src="computer-players/defensive.js"></script>
+  <script defer src="computer-players/search.js"></script>
+  <script defer src="computer-players/search-2.js"></script>
+  <script defer src="computer-players/index.js"></script>
+  <script defer src="tournament.js?v=sequential-score-1"></script>
   <script defer src="storage.js"></script>
-  <script defer src="comparison.js?v=fixed-workers-2"></script>
+  <script defer src="comparison.js?v=sequential-score-1"></script>
 </head>
 <body>
   <main class="app-shell">
@@ -48,8 +54,8 @@
           <select id="tournament-challenger" class="select-input"></select>
         </label>
         <label class="comparison-field" for="tournament-pairs">
-          <span class="field-label">Color-swapped pairs</span>
-          <input id="tournament-pairs" class="select-input" type="number" min="1" max="1000" step="1" value="5">
+          <span class="field-label">Maximum color-swapped pairs</span>
+          <input id="tournament-pairs" class="select-input" type="number" min="1" max="1000" step="1" value="1000">
         </label>
         <label class="comparison-field" for="tournament-seed">
           <span class="field-label">Starting seed</span>
@@ -64,7 +70,7 @@
           <small class="worker-setting-note" id="worker-count-note">Saved preference; defaults to 10 workers.</small>
         </label>
       </div>
-      <p class="section-hint">Each pair plays twice with colors swapped and the same seed. Games that reach 200 plies are reported as unfinished, not wins or draws.</p>
+      <p class="section-hint">Each pair plays twice with colors swapped and the same seed. The comparison can stop early when its sequential confidence sequence shows an advantage; otherwise it runs to this maximum. Lower the maximum to limit runtime; a low maximum may be inconclusive. Games that reach 200 plies are reported as unfinished, not wins or draws.</p>
       <div class="tournament-actions">
         <button class="button button-primary" id="run-tournament" type="button">Run comparison</button>
         <button class="button button-quiet" id="cancel-tournament" type="button" hidden>Cancel</button>

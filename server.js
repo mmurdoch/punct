@@ -27,6 +27,12 @@ const STATIC_FILES = {
   "/records.html": "records.html",
   "/app.js": "app.js",
   "/comparison.js": "comparison.js",
+  "/computer-players/balanced.js": "computer-players/balanced.js",
+  "/computer-players/defensive.js": "computer-players/defensive.js",
+  "/computer-players/index.js": "computer-players/index.js",
+  "/computer-players/search.js": "computer-players/search.js",
+  "/computer-players/search-2.js": "computer-players/search-2.js",
+  "/computer-players/shared.js": "computer-players/shared.js",
   "/game.js": "game.js",
   "/records.js": "records.js",
   "/storage.js": "storage.js",
@@ -76,6 +82,7 @@ database.exec(`
     status TEXT NOT NULL,
     completed_matches INTEGER NOT NULL DEFAULT 0,
     summary_json TEXT,
+    sequential_analysis_json TEXT,
     performance_json TEXT,
     error_message TEXT
   );
@@ -126,6 +133,11 @@ if (!tournamentColumns.some(function (column) {
   return column.name === "performance_json";
 })) {
   database.exec("ALTER TABLE tournaments ADD COLUMN performance_json TEXT");
+}
+if (!tournamentColumns.some(function (column) {
+  return column.name === "sequential_analysis_json";
+})) {
+  database.exec("ALTER TABLE tournaments ADD COLUMN sequential_analysis_json TEXT");
 }
 database.prepare(`
   INSERT OR IGNORE INTO app_settings (key, value) VALUES ('worker_count', '10')
@@ -348,7 +360,7 @@ function runWorkerPair(job, pairIndex) {
         tournamentId: job.id,
         championId: job.championId,
         challengerId: job.challengerId,
-        seed: (job.seed + pairIndex) >>> 0,
+        seed: job.pairSeeds[pairIndex],
         pairIndex: pairIndex,
         maxPlies: job.maxPlies
       }
@@ -399,6 +411,55 @@ function runWorkerPair(job, pairIndex) {
   });
 }
 
+function updateSequentialAnalysis(job, stopReason) {
+  job.sequentialAnalysis = Tournament.analyzeSequentialScores(job.sequentialScores, {
+    excludedPairs: job.sequentialExcludedPairs,
+    stopReason: stopReason || job.sequentialStopReason
+  });
+  database.prepare(
+    "UPDATE tournaments SET sequential_analysis_json = ? WHERE id = ?"
+  ).run(JSON.stringify(job.sequentialAnalysis), job.id);
+}
+
+function requestSequentialStop(job, reason) {
+  if (job.sequentialStopReason) return;
+  job.sequentialStopReason = reason;
+  if (reason === "statistical-boundary" || reason === "boundary-conflict") {
+    job.status = "stopping";
+    database.prepare("UPDATE tournaments SET status = 'stopping' WHERE id = ?").run(job.id);
+    job.workers.forEach(function (worker) {
+      worker.postMessage({ type: "cancel" });
+    });
+  }
+  updateSequentialAnalysis(job, reason);
+}
+
+function recordSequentialPair(job, pairIndex, matches) {
+  job.sequentialPairResults.set(pairIndex, matches);
+  while (job.sequentialPairResults.has(job.nextSequentialPairIndex) &&
+      !job.sequentialStopReason) {
+    const orderedPairIndex = job.nextSequentialPairIndex;
+    const pairMatches = job.sequentialPairResults.get(orderedPairIndex);
+    job.sequentialPairResults.delete(orderedPairIndex);
+    job.nextSequentialPairIndex += 1;
+    const score = Tournament.scoreCompletedPair(
+      pairMatches,
+      job.championId,
+      job.challengerId
+    );
+    if (score === null) job.sequentialExcludedPairs += 1;
+    else job.sequentialScores.push(score);
+
+    updateSequentialAnalysis(job);
+    if (job.sequentialAnalysis.status === "challenger-better" ||
+        job.sequentialAnalysis.status === "champion-better") {
+      requestSequentialStop(job, "statistical-boundary");
+    } else if (job.sequentialAnalysis.status === "conflicting-evidence") {
+      requestSequentialStop(job, "boundary-conflict");
+    }
+  }
+}
+
 function runWorkerStage(job, workerCount, phase) {
   const startedAt = performance.now();
   const cpuStartedAt = process.cpuUsage();
@@ -411,7 +472,7 @@ function runWorkerStage(job, workerCount, phase) {
   let aiActionMs = 0;
   const plyDurationsMs = [];
   const diagnostics = {
-    phase: phase || "Fixed-count run",
+    phase: phase || "Sequential run",
     workerCount: workerCount,
     status: "running",
     pairs: 0,
@@ -469,14 +530,16 @@ function runWorkerStage(job, workerCount, phase) {
     function finishIfDone() {
       if (settled || activeWorkers > 0) return;
       const exhaustedPairs = job.nextPairIndex >= job.pairs;
-      if (!exhaustedPairs && !job.cancelRequested && !job.errorMessage) return;
+      if (!exhaustedPairs && !job.cancelRequested && !job.sequentialStopReason &&
+          !job.errorMessage) return;
       settled = true;
       updateDiagnostics();
       clearInterval(diagnosticsTimer);
       mainEventLoopDelay.disable();
       diagnostics.status = job.errorMessage
         ? "failed"
-        : job.cancelRequested ? "cancelled" : "completed";
+        : job.cancelRequested ? "cancelled"
+          : job.sequentialStopReason ? "statistically-stopped" : "completed";
       job.performanceDiagnostics.stages.push(Object.assign({}, diagnostics));
       job.performanceDiagnostics.currentStage = null;
       database.prepare("UPDATE tournaments SET performance_json = ? WHERE id = ?")
@@ -492,7 +555,8 @@ function runWorkerStage(job, workerCount, phase) {
     }
 
     function dispatch() {
-      if (!job.cancelRequested && !job.errorMessage && job.nextPairIndex < job.pairs) {
+      if (!job.cancelRequested && !job.sequentialStopReason && !job.errorMessage &&
+          job.nextPairIndex < job.pairs) {
         while (activeWorkers < workerCount && job.nextPairIndex < job.pairs) {
           const pairIndex = job.nextPairIndex;
           job.nextPairIndex += 1;
@@ -523,6 +587,7 @@ function runWorkerStage(job, workerCount, phase) {
                 aiActionMs += duration;
               });
             });
+            recordSequentialPair(job, pairIndex, pairResult.matches);
             updateDiagnostics();
             dispatch();
           }).catch(function (error) {
@@ -547,7 +612,14 @@ async function runTournamentJob(job) {
   job.status = job.cancelRequested ? "cancelling" : "running";
   database.prepare("UPDATE tournaments SET status = ? WHERE id = ?")
     .run(job.status, job.id);
-  await runWorkerStage(job, job.workerCount, "Fixed-count run");
+  await runWorkerStage(job, job.workerCount, "Sequential run");
+  if (job.errorMessage && !job.sequentialStopReason) {
+    requestSequentialStop(job, "failed");
+  } else if (job.cancelRequested && !job.sequentialStopReason) {
+    requestSequentialStop(job, "cancelled");
+  } else if (!job.sequentialStopReason) {
+    requestSequentialStop(job, "maximum-pairs");
+  }
   const status = job.errorMessage ? "failed" : job.cancelRequested ? "cancelled" : "completed";
   const finishedAt = new Date().toISOString();
   refreshTournamentSummary(job.id);
@@ -596,6 +668,7 @@ function createTournament(options) {
     challengerId: challengerId,
     pairs: pairs,
     seed: seed,
+    pairSeeds: Tournament.createPairSeeds(seed, pairs),
     maxPlies: maxPlies,
     workerCount: workerCount,
     performanceDiagnostics: {
@@ -603,6 +676,12 @@ function createTournament(options) {
       currentStage: null
     },
     nextPairIndex: 0,
+    nextSequentialPairIndex: 0,
+    sequentialPairResults: new Map(),
+    sequentialScores: [],
+    sequentialExcludedPairs: 0,
+    sequentialAnalysis: null,
+    sequentialStopReason: null,
     completedMatches: 0,
     workers: new Set(),
     cancelRequested: false,
@@ -625,6 +704,7 @@ function createTournament(options) {
     maxPlies,
     workerCount
   );
+  updateSequentialAnalysis(job);
   activeJobs.set(id, job);
   setImmediate(function () {
     runTournamentJob(job).catch(function (error) {
@@ -642,7 +722,7 @@ function createTournament(options) {
 function requestCancellation(id) {
   const job = activeJobs.get(id);
   if (!job) return false;
-  if (job.status !== "queued" && job.status !== "running") return true;
+  if (job.status !== "queued" && job.status !== "running" && job.status !== "stopping") return true;
   job.cancelRequested = true;
   job.status = "cancelling";
   database.prepare("UPDATE tournaments SET status = 'cancelling' WHERE id = ?").run(id);
@@ -777,6 +857,7 @@ function getCumulativeAnalysis(tournament) {
     FROM tournaments t JOIN tournament_matches m ON m.tournament_id = t.id
     WHERE t.status = 'completed' AND t.champion_id = ? AND t.challenger_id = ?
       AND t.engine_version = ? AND t.max_plies = ?
+      AND t.sequential_analysis_json IS NULL
     ORDER BY t.started_at, m.pair_index, m.match_index
   `).all(
     tournament.champion_id,
@@ -918,9 +999,12 @@ function getTournament(tournamentId) {
     matches: matches,
     summary: parseJson(row.summary_json, Tournament.summarize(
       summaryMatches, row.champion_id, row.challenger_id
-    ))
+    )),
+    sequentialAnalysis: job
+      ? job.sequentialAnalysis
+      : parseJson(row.sequential_analysis_json, null)
   };
-  if (row.status === "completed") {
+  if (!result.sequentialAnalysis && row.status === "completed") {
     const cumulative = getCumulativeAnalysis(row);
     result.analysis = cumulative.analysis;
     result.analysisRuns = cumulative.runs;

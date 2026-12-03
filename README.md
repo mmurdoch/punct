@@ -20,15 +20,24 @@ Older browser-local game and comparison records are imported automatically when 
 
 Choose human vs. human, human vs. computer, or computer vs. computer from **Game setup**. For a move, select a reserve piece or an uncovered piece already on the board, choose its PÜNCT space, rotate as needed, and confirm.
 
-The computer uses a lightweight connection-potential heuristic. In computer-vs-computer mode, use **Pause computers** to stop between turns. If all pieces are played without a connection, the secondary space-control tiebreaker counts only the central hexagon.
+Choose each computer-controlled side's player in **Game setup**. Human-vs-computer games let you select Black's computer; computer-vs-computer games let you choose one for each color. The default selection is the **Balanced connection heuristic**. In computer-vs-computer mode, use **Pause computers** to stop between turns. If all pieces are played without a connection, the secondary space-control tiebreaker counts only the central hexagon.
 
 ## AI comparison
 
 Open **AI comparison** to run reproducible champion/challenger matches. Each color-swapped pair uses the same seed. Up to 1,000 pairs can be run at once; unfinished games are reported separately at the 200-ply limit. Results include color-specific wins, individual-game duration, median measured AI action time per ply, total wall-clock run duration, and whether a game was won by connecting opposite sides or by central-hexagon control. The selected worker count is remembered for future comparisons.
 
+### Available computer players
+
+- **Balanced connection heuristic** (`connection-heuristic-1`): evaluates each candidate move with shortest-connection costs and central-space control. This is the default in regular play.
+- **Defensive connection heuristic** (`connection-heuristic-2-defense`): uses the same one-move evaluation with greater weight on disrupting the opponent and controlling central spaces.
+- **Two-ply connection search** (`connection-search-1`): evaluates likely moves, then searches generated opponent replies and chooses the move with the best worst-case result. It searches up to six of its highest-ranked moves, considers at most 700 generated candidates per turn, and can take longer per turn.
+- **Three-ply alpha-beta search** (`connection-search-2`): searches one move, one opponent reply, and a follow-up move using alpha-beta pruning, iterative deepening, and a transposition table. It uses narrow move widths and a fixed search-node cap; regular play also has a 1.5-second time budget. Seeded tournaments use the deterministic node cap for repeatable results.
+
+Computer players live in `computer-players/`, separate from the rules engine. Each player module exports an object with a stable `id`, a display `name`, and `chooseAction(state, player, options)`, which returns a legal action or `null`. The optional `options.random` function supplies seeded randomness for repeatable comparisons; `options.timeBudgetMs` can override the three-ply player's regular-play time budget. Shared candidate generation and position evaluation are in `computer-players/shared.js`; `computer-players/index.js` registers the players for browser play and tournaments. Keep player IDs stable for stored tournament history. Comparison results use engine version 4 so results from earlier player versions are not pooled with new runs.
+
 Expand **Performance diagnostics** in the results to compare stage wall time and process CPU use with summed AI action time, worker runtime, and server event-loop activity. Persistence timings separate match inserts from summary refresh reads, calculations, and writes. CPU figures include worker threads and are process-wide, so simultaneous comparisons share those counters; summary calculation time helps distinguish aggregation work from SQLite access.
 
-After a comparison finishes, its statistical analysis uses an exact two-sided sign test over fully completed color-swapped pairs. Inconclusive results include a sample-size estimate for 80% power to detect a 60/40 pair preference at the 5% significance level. Completed runs with the same champion/challenger, engine version, and move limit are pooled by unique seed; repeated seeds are counted once.
+New comparisons analyze each fully completed color-swapped pair in seed order using the average of the challenger’s two game scores (win 1, draw 0.5, loss 0). A 95% anytime-valid confidence sequence is updated after each pair; the run stops early if it lies entirely above or below the even score of 50%, controlling the false-positive rate at 5% within that run across both directions, assuming the randomized seed pairs are representative independent samples. This tests for any advantage, not necessarily a practically meaningful margin, and does not guarantee a particular power for a given effect size. The maximum defaults to 1,000 pairs; reaching it without crossing a boundary is reported as inconclusive, and lowering the maximum limits runtime. Pair seeds are generated deterministically from the starting seed, without reusing a seed within a run. Incomplete pairs are excluded from the sequential analysis. Older saved comparisons retain their original exact sign-test analysis and are not combined with new sequential results.
 
 ## Game records
 

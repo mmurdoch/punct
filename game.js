@@ -58,26 +58,6 @@
     ];
   });
 
-  const BOARD_INDEX_BY_KEY = Object.create(null);
-  BOARD.forEach(function (cell, index) {
-    BOARD_INDEX_BY_KEY[cell.key] = index;
-  });
-  const NEIGHBOR_INDICES = BOARD.map(function (cell) {
-    return cell.neighbors.map(function (neighborKey) {
-      return BOARD_INDEX_BY_KEY[neighborKey];
-    });
-  });
-  const SIDE_INDEX_SETS = SIDES.map(function (sides) {
-    const targets = new Uint8Array(BOARD.length);
-    sides[1].forEach(function (cellKey) {
-      targets[BOARD_INDEX_BY_KEY[cellKey]] = 1;
-    });
-    return {
-      starts: sides[0].map(function (cellKey) { return BOARD_INDEX_BY_KEY[cellKey]; }),
-      targets: targets
-    };
-  });
-
   const CENTER = Object.create(null);
   BOARD.forEach(function (cell) {
     if (Math.max(Math.abs(cell.q), Math.abs(cell.r), Math.abs(cell.q + cell.r)) <= 2) {
@@ -174,19 +154,6 @@
     });
     return stacks;
   }
-
-  const AI_STRATEGIES = {
-    "connection-heuristic-1": {
-      name: "Balanced connection heuristic",
-      opponentWeight: 1,
-      centralSpaceWeight: 0.08
-    },
-    "connection-heuristic-2-defense": {
-      name: "Defensive connection heuristic",
-      opponentWeight: 1.25,
-      centralSpaceWeight: 0.25
-    }
-  };
 
   function createInitialState() {
     const inventory = { white: [], black: [] };
@@ -498,252 +465,15 @@
     };
   }
 
-  function generateComputerCandidates(state, player, random) {
-    random = random || Math.random;
-    const candidateAnchors = Object.create(null);
-    const occupied = BOARD.filter(function (cell) {
-      return !!getTop(state, cell.key);
-    });
-    if (occupied.length === 0) {
-      const shuffled = BOARD.slice().sort(function () { return random() - 0.5; });
-      shuffled.slice(0, 30).forEach(function (cell) { candidateAnchors[cell.key] = cell; });
-    } else {
-      BOARD.forEach(function (cell) {
-        const isEdge = Math.max(Math.abs(cell.q), Math.abs(cell.r), Math.abs(cell.q + cell.r)) === 8;
-        const isNear = cell.neighbors.some(function (neighborKey) {
-          return !!getTop(state, neighborKey);
-        });
-        if (isEdge || isNear) candidateAnchors[cell.key] = cell;
-      });
-      const empty = BOARD.filter(function (cell) {
-        return !getTop(state, cell.key) && !candidateAnchors[cell.key];
-      }).sort(function () { return random() - 0.5; });
-      empty.slice(0, 20).forEach(function (cell) { candidateAnchors[cell.key] = cell; });
-    }
-
-    const actions = [];
-    const seen = Object.create(null);
-    function addIfValid(action) {
-      const validation = validateAction(state, action, player);
-      if (!validation.valid) return;
-      const actionKey = [
-        action.type, action.pieceId, action.anchor.q, action.anchor.r, action.orientation
-      ].join(":");
-      if (!seen[actionKey]) {
-        seen[actionKey] = true;
-        actions.push(action);
-      }
-    }
-
-    const inventory = state.inventory[player];
-    const representatives = [];
-    const types = Object.create(null);
-    inventory.forEach(function (pieceId) {
-      const definition = getDefinition(pieceId);
-      const type = definition.shape + ":" + definition.punctIndex;
-      if (!types[type]) {
-        types[type] = true;
-        representatives.push(pieceId);
-      }
-    });
-    Object.keys(candidateAnchors).forEach(function (anchorKey) {
-      const anchor = candidateAnchors[anchorKey];
-      representatives.forEach(function (pieceId) {
-        for (let orientation = 0; orientation < 6; orientation += 1) {
-          addIfValid({
-            type: "place",
-            pieceId: pieceId,
-            anchor: { q: anchor.q, r: anchor.r },
-            orientation: orientation
-          });
-        }
-      });
-    });
-
-    Object.keys(state.pieces).forEach(function (pieceId) {
-      const piece = state.pieces[pieceId];
-      if (piece.owner !== player || !pieceIsMovable(state, piece)) return;
-      DIRECTIONS.forEach(function (direction) {
-        for (let distance = 1; distance <= 16; distance += 1) {
-          const anchor = {
-            q: piece.anchor.q + direction[0] * distance,
-            r: piece.anchor.r + direction[1] * distance
-          };
-          if (!BOARD_BY_KEY[keyOf(anchor.q, anchor.r)]) break;
-          for (let orientation = 0; orientation < 6; orientation += 1) {
-            addIfValid({
-              type: "move",
-              pieceId: pieceId,
-              anchor: anchor,
-              orientation: orientation
-            });
-          }
-        }
-      });
-      for (let orientation = 0; orientation < 6; orientation += 1) {
-        addIfValid({
-          type: "move",
-          pieceId: pieceId,
-          anchor: { q: piece.anchor.q, r: piece.anchor.r },
-          orientation: orientation
-        });
-      }
-    });
-
-    if (actions.length > 700) {
-      const urgent = [];
-      const rest = [];
-      actions.forEach(function (action) {
-        const piece = state.pieces[action.pieceId];
-        const coversOpponent = action.type === "move" && piece && translateCells(
-          action.anchor, getDefinition(action.pieceId), action.orientation
-        ).some(function (cellKey) { return visibleOwner(state, cellKey) === (player === "white" ? "black" : "white"); });
-        if (coversOpponent) urgent.push(action);
-        else rest.push(action);
-      });
-      actions.length = 0;
-      actions.push.apply(actions, urgent.slice(0, 200));
-      const slots = Math.max(0, 700 - actions.length);
-      if (rest.length > slots) {
-        for (let index = 0; index < slots; index += 1) {
-          actions.push(rest[Math.floor(index * rest.length / slots)]);
-        }
-      } else {
-        actions.push.apply(actions, rest);
-      }
-    }
-    return actions;
-  }
-
-  function shortestConnectionCost(owners, player, sides) {
-    const distances = new Float64Array(BOARD.length);
-    distances.fill(Infinity);
-    const visited = new Uint8Array(BOARD.length);
-    const heapNodes = [];
-    const heapCosts = [];
-    function push(nodeIndex, cost) {
-      let index = heapNodes.length;
-      heapNodes.push(nodeIndex);
-      heapCosts.push(cost);
-      while (index > 0) {
-        const parent = Math.floor((index - 1) / 2);
-        if (heapCosts[parent] <= cost) break;
-        heapNodes[index] = heapNodes[parent];
-        heapCosts[index] = heapCosts[parent];
-        index = parent;
-      }
-      heapNodes[index] = nodeIndex;
-      heapCosts[index] = cost;
-    }
-    function pop() {
-      const firstNode = heapNodes[0];
-      const firstCost = heapCosts[0];
-      const lastNode = heapNodes.pop();
-      const lastCost = heapCosts.pop();
-      if (heapNodes.length) {
-        let index = 0;
-        while (true) {
-          const left = index * 2 + 1;
-          const right = left + 1;
-          if (left >= heapNodes.length) break;
-          const child = right < heapNodes.length && heapCosts[right] < heapCosts[left] ? right : left;
-          if (heapCosts[child] >= lastCost) break;
-          heapNodes[index] = heapNodes[child];
-          heapCosts[index] = heapCosts[child];
-          index = child;
-        }
-        heapNodes[index] = lastNode;
-        heapCosts[index] = lastCost;
-      }
-      return firstCost * BOARD.length + firstNode;
-    }
-    sides.starts.forEach(function (nodeIndex) {
-      distances[nodeIndex] = 0;
-      push(nodeIndex, 0);
-    });
-    while (heapNodes.length) {
-      const packedNode = pop();
-      const nodeIndex = packedNode % BOARD.length;
-      const nodeCost = (packedNode - nodeIndex) / BOARD.length;
-      if (visited[nodeIndex] || nodeCost !== distances[nodeIndex]) continue;
-      if (sides.targets[nodeIndex]) return nodeCost;
-      visited[nodeIndex] = 1;
-      const neighbors = NEIGHBOR_INDICES[nodeIndex];
-      for (let index = 0; index < neighbors.length; index += 1) {
-        const neighborIndex = neighbors[index];
-        if (visited[neighborIndex]) continue;
-        const owner = owners[neighborIndex];
-        const cost = owner === player ? 0 : owner ? 3 : 1;
-        const next = nodeCost + cost;
-        if (next < distances[neighborIndex]) {
-          distances[neighborIndex] = next;
-          push(neighborIndex, next);
-        }
-      }
-    }
-    return 40;
-  }
-
-  function evaluate(state, player, strategy) {
-    const opponent = player === "white" ? "black" : "white";
-    const playerCode = player === "white" ? 1 : 2;
-    const opponentCode = opponent === "white" ? 1 : 2;
-    const owners = new Uint8Array(BOARD.length);
-    let whiteSpaces = 0;
-    let blackSpaces = 0;
-    BOARD.forEach(function (cell, index) {
-      const owner = visibleOwner(state, cell.key);
-      if (owner === "white") owners[index] = 1;
-      else if (owner === "black") owners[index] = 2;
-      if (!CENTER[cell.key]) return;
-      if (owner === "white") whiteSpaces += 1;
-      else if (owner === "black") blackSpaces += 1;
-    });
-    const ownCost = SIDE_INDEX_SETS.reduce(function (sum, sides) {
-      return sum + shortestConnectionCost(owners, playerCode, sides);
-    }, 0);
-    const opponentCost = SIDE_INDEX_SETS.reduce(function (sum, sides) {
-      return sum + shortestConnectionCost(owners, opponentCode, sides);
-    }, 0);
-    const spaceDifference = player === "white"
-      ? whiteSpaces - blackSpaces
-      : blackSpaces - whiteSpaces;
-    return (opponentCost * strategy.opponentWeight - ownCost) * 10 +
-      spaceDifference * strategy.centralSpaceWeight;
-  }
-
   function chooseComputerAction(state, player, options) {
-    options = options || {};
-    const strategyId = options.strategy || "connection-heuristic-1";
-    const strategy = AI_STRATEGIES[strategyId];
-    if (!strategy) throw new Error("Unknown computer strategy: " + strategyId);
-    const random = options.random || Math.random;
-    const candidates = generateComputerCandidates(state, player, random);
-    if (candidates.length === 0) return null;
-    let bestAction = candidates[0];
-    let bestScore = -Infinity;
-    candidates.forEach(function (action) {
-      const trial = cloneState(state);
-      const applied = applyAction(trial, action, player);
-      if (!applied.valid) return;
-      let score;
-      if (trial.winner === player) {
-        score = 100000;
-      } else if (trial.winner === opponentOf(player)) {
-        score = -100000;
-      } else {
-        score = evaluate(trial, player, strategy) + random() * 0.4;
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        bestAction = action;
-      }
-    });
-    return bestAction;
-  }
-
-  function opponentOf(player) {
-    return player === "white" ? "black" : "white";
+    const computerPlayers = root.PunctComputerPlayers ||
+      (typeof module !== "undefined" && module.exports
+        ? require("./computer-players/index.js")
+        : null);
+    if (!computerPlayers) {
+      throw new Error("Load computer-player modules before choosing a computer move.");
+    }
+    return computerPlayers.chooseAction(state, player, options);
   }
 
   function describePiece(definition) {
@@ -763,7 +493,6 @@
     DIRECTIONS: DIRECTIONS,
     SIDES: SIDES,
     DEFINITIONS: DEFINITIONS,
-    AI_STRATEGIES: AI_STRATEGIES,
     describePiece: describePiece,
     getDefinition: getDefinition,
     getTop: getTop,

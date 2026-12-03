@@ -8,6 +8,12 @@
   <link rel="stylesheet" href="styles.css">
   <script defer src="storage.js"></script>
   <script defer src="game.js"></script>
+  <script defer src="computer-players/shared.js"></script>
+  <script defer src="computer-players/balanced.js"></script>
+  <script defer src="computer-players/defensive.js"></script>
+  <script defer src="computer-players/search.js"></script>
+  <script defer src="computer-players/search-2.js"></script>
+  <script defer src="computer-players/index.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -82,6 +88,17 @@
             <option value="human-ai">Human vs. computer</option>
             <option value="ai-ai">Computer vs. computer</option>
           </select>
+          <div class="computer-player-fields">
+            <label id="white-computer-player-field" class="computer-player-field" hidden>
+              <span class="field-label">White computer player</span>
+              <select id="white-computer-player" class="select-input"></select>
+            </label>
+            <label id="black-computer-player-field" class="computer-player-field" hidden>
+              <span class="field-label">Black computer player</span>
+              <select id="black-computer-player" class="select-input"></select>
+            </label>
+          </div>
+          <p class="setup-note">Changing the mode or a computer player starts a new game.</p>
         </div>
 
         <div class="turn-card" id="turn-card">

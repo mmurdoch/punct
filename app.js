@@ -2,6 +2,7 @@
   "use strict";
 
   const Game = window.PunctGame;
+  const ComputerPlayers = window.PunctComputerPlayers;
   const Storage = window.PunctStorage;
   const CURRENT_RECORD_KEY = "punct.standard.current-record.v1";
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -13,6 +14,10 @@
   const elements = {
     board: document.getElementById("board"),
     mode: document.getElementById("game-mode"),
+    whiteComputerPlayerField: document.getElementById("white-computer-player-field"),
+    blackComputerPlayerField: document.getElementById("black-computer-player-field"),
+    whiteComputerPlayer: document.getElementById("white-computer-player"),
+    blackComputerPlayer: document.getElementById("black-computer-player"),
     newGame: document.getElementById("new-game-top"),
     playAgain: document.getElementById("play-again"),
     whiteChip: document.getElementById("white-chip"),
@@ -56,6 +61,33 @@
 
   function isComputer(player) {
     return gameMode === "ai-ai" || (gameMode === "human-ai" && player === "black");
+  }
+
+  function computerPlayerId(player) {
+    return player === "white"
+      ? elements.whiteComputerPlayer.value
+      : elements.blackComputerPlayer.value;
+  }
+
+  function computerPlayer(player) {
+    return ComputerPlayers.PLAYERS[computerPlayerId(player)];
+  }
+
+  function populateComputerPlayerSelects() {
+    const players = Object.keys(ComputerPlayers.PLAYERS).map(function (id) {
+      return ComputerPlayers.PLAYERS[id];
+    }).sort(function (left, right) {
+      return left.name.localeCompare(right.name);
+    });
+    [elements.whiteComputerPlayer, elements.blackComputerPlayer].forEach(function (select) {
+      players.forEach(function (player) {
+        const option = document.createElement("option");
+        option.value = player.id;
+        option.textContent = player.name;
+        select.appendChild(option);
+      });
+      select.value = ComputerPlayers.DEFAULT_PLAYER_ID;
+    });
   }
 
   function currentAction() {
@@ -497,6 +529,8 @@
     elements.moveCount.textContent = "Move " + (Math.floor(state.moveCount / 2) + 1);
     elements.aiControl.hidden = gameMode !== "ai-ai" || isGameOver();
     elements.aiControl.textContent = aiPaused ? "Resume computers" : "Pause computers";
+    elements.whiteComputerPlayerField.hidden = !isComputer("white");
+    elements.blackComputerPlayerField.hidden = !isComputer("black");
     if (!isGameOver() && isComputer(state.turn)) {
       updateStatus(aiPaused ? "Computer game paused." : "Computer is choosing a move…");
     }
@@ -558,16 +592,19 @@
 
   function makeGameRecord() {
     const now = new Date().toISOString();
+    const computerIds = ["white", "black"].filter(isComputer).map(function (player) {
+      return player + ":" + computerPlayerId(player);
+    });
     return {
       schemaVersion: 1,
       id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10),
       ruleset: "standard",
       engineVersion: "2",
-      aiVersion: "connection-heuristic-1",
+      aiVersion: computerIds.length ? computerIds.join(", ") : null,
       mode: gameMode,
       players: {
-        white: isComputer("white") ? "computer" : "human",
-        black: isComputer("black") ? "computer" : "human"
+        white: isComputer("white") ? "computer (" + computerPlayer("white").name + ")" : "human",
+        black: isComputer("black") ? "computer (" + computerPlayer("black").name + ")" : "human"
       },
       startedAt: now,
       endedAt: null,
@@ -711,7 +748,9 @@
     aiTimer = window.setTimeout(function () {
       aiTimer = null;
       const player = state.turn;
-      const action = Game.chooseComputerAction(state, player);
+      const action = Game.chooseComputerAction(state, player, {
+        playerId: computerPlayerId(player)
+      });
       if (!action) {
         updateStatus("No legal action was found for the computer.");
         render();
@@ -790,6 +829,8 @@
   elements.newGame.addEventListener("click", newGame);
   elements.playAgain.addEventListener("click", newGame);
   elements.mode.addEventListener("change", newGame);
+  elements.whiteComputerPlayer.addEventListener("change", newGame);
+  elements.blackComputerPlayer.addEventListener("change", newGame);
   elements.aiControl.addEventListener("click", function () {
     aiPaused = !aiPaused;
     if (aiTimer) window.clearTimeout(aiTimer);
@@ -800,6 +841,7 @@
 
   elements.recordStorageStatus.textContent =
     "Game records are saved in the local SQLite database.";
+  populateComputerPlayerSelects();
   let previousRecordId = null;
   try {
     previousRecordId = window.sessionStorage.getItem(CURRENT_RECORD_KEY);

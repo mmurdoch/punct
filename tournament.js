@@ -1,21 +1,18 @@
 (function (root) {
   "use strict";
 
-  const Game = root.PunctGame;
+  const Game = root.PunctGame || (typeof module !== "undefined" && module.exports
+    ? require("./game.js")
+    : null);
+  const ComputerPlayers = root.PunctComputerPlayers || (typeof module !== "undefined" && module.exports
+    ? require("./computer-players/index.js")
+    : null);
   const MAX_PAIRS = 1000;
   const DEFAULT_MAX_PLIES = 200;
-  const PLAYERS = {
-    "connection-heuristic-1": {
-      id: "connection-heuristic-1",
-      name: Game.AI_STRATEGIES["connection-heuristic-1"].name,
-      strategy: "connection-heuristic-1"
-    },
-    "connection-heuristic-2-defense": {
-      id: "connection-heuristic-2-defense",
-      name: Game.AI_STRATEGIES["connection-heuristic-2-defense"].name,
-      strategy: "connection-heuristic-2-defense"
-    }
-  };
+  const SEQUENTIAL_ALPHA = 0.05;
+  const SEQUENTIAL_LAMBDAS = [0.1, 0.2, 0.4, 0.8];
+  if (!ComputerPlayers) throw new Error("Load computer-player modules before the tournament.");
+  const PLAYERS = ComputerPlayers.PLAYERS;
 
   function createRandom(seed) {
     let value = seed >>> 0;
@@ -213,6 +210,137 @@
     };
   }
 
+  function createPairSeeds(seed, pairs) {
+    if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
+      throw new Error("The seed must be an integer from 0 to 4294967295.");
+    }
+    if (!Number.isInteger(pairs) || pairs < 1 || pairs > MAX_PAIRS) {
+      throw new Error("Choose between 1 and " + MAX_PAIRS + " color-swapped pairs.");
+    }
+    const random = createRandom(seed);
+    const seeds = [];
+    const used = new Set();
+    while (seeds.length < pairs) {
+      const pairSeed = Math.floor(random() * 4294967296) >>> 0;
+      if (used.has(pairSeed)) continue;
+      used.add(pairSeed);
+      seeds.push(pairSeed);
+    }
+    return seeds;
+  }
+
+  function scoreCompletedPair(matches, championId, challengerId) {
+    if (!Array.isArray(matches) || matches.length !== 2) return null;
+    const byColor = Object.create(null);
+    matches.forEach(function (match) {
+      if (!match || (match.championColor !== "white" && match.championColor !== "black")) {
+        return;
+      }
+      byColor[match.championColor] = match;
+    });
+    if (!byColor.white || !byColor.black ||
+        byColor.white.status !== "completed" ||
+        byColor.black.status !== "completed") return null;
+
+    let challengerPoints = 0;
+    [byColor.white, byColor.black].forEach(function (match) {
+      if (match.winnerId === challengerId) challengerPoints += 1;
+      else if (match.winnerId === championId || match.winnerId === null ||
+          match.winnerId === undefined) {
+        if (match.winnerId === null || match.winnerId === undefined) challengerPoints += 0.5;
+      } else {
+        throw new Error("A completed comparison game has an unknown winner.");
+      }
+    });
+    return challengerPoints / 2;
+  }
+
+  function logMixtureEvidence(total, count, nullMean, direction) {
+    // Hoeffding's lemma makes each fixed-lambda term a valid supermartingale.
+    const terms = SEQUENTIAL_LAMBDAS.map(function (lambda) {
+      return lambda * direction * (total - count * nullMean) -
+        count * lambda * lambda / 8;
+    });
+    const maximum = Math.max.apply(null, terms);
+    return maximum + Math.log(terms.reduce(function (sum, term) {
+      return sum + Math.exp(term - maximum);
+    }, 0) / terms.length);
+  }
+
+  function findSequentialLowerBound(total, count, logThreshold) {
+    if (logMixtureEvidence(total, count, 0, 1) < logThreshold) return 0;
+    if (logMixtureEvidence(total, count, 1, 1) >= logThreshold) return 1;
+    let low = 0;
+    let high = 1;
+    for (let iteration = 0; iteration < 52; iteration += 1) {
+      const middle = (low + high) / 2;
+      if (logMixtureEvidence(total, count, middle, 1) >= logThreshold) low = middle;
+      else high = middle;
+    }
+    return low;
+  }
+
+  function findSequentialUpperBound(total, count, logThreshold) {
+    if (logMixtureEvidence(total, count, 1, -1) < logThreshold) return 1;
+    if (logMixtureEvidence(total, count, 0, -1) >= logThreshold) return 0;
+    let low = 0;
+    let high = 1;
+    for (let iteration = 0; iteration < 52; iteration += 1) {
+      const middle = (low + high) / 2;
+      if (logMixtureEvidence(total, count, middle, -1) >= logThreshold) high = middle;
+      else low = middle;
+    }
+    return high;
+  }
+
+  function analyzeSequentialScores(scores, options) {
+    options = options || {};
+    if (!Array.isArray(scores)) throw new Error("Sequential comparison scores must be an array.");
+    scores.forEach(function (score) {
+      if (!Number.isFinite(score) || score < 0 || score > 1) {
+        throw new Error("Sequential pair scores must be between 0 and 1.");
+      }
+    });
+    const excludedPairs = options.excludedPairs || 0;
+    if (!Number.isInteger(excludedPairs) || excludedPairs < 0) {
+      throw new Error("The excluded pair count must be a non-negative integer.");
+    }
+
+    const count = scores.length;
+    const total = scores.reduce(function (sum, score) { return sum + score; }, 0);
+    const averageScore = count ? total / count : null;
+    const logThreshold = Math.log(2 / SEQUENTIAL_ALPHA);
+    const challengerEvidence = count
+      ? logMixtureEvidence(total, count, 0.5, 1)
+      : -Infinity;
+    const championEvidence = count
+      ? logMixtureEvidence(total, count, 0.5, -1)
+      : -Infinity;
+    const challengerCrossed = challengerEvidence >= logThreshold;
+    const championCrossed = championEvidence >= logThreshold;
+    const lowerBound = count ? findSequentialLowerBound(total, count, logThreshold) : 0;
+    const upperBound = count ? findSequentialUpperBound(total, count, logThreshold) : 1;
+    let status = "monitoring";
+    if (challengerCrossed && championCrossed) status = "conflicting-evidence";
+    else if (challengerCrossed) status = "challenger-better";
+    else if (championCrossed) status = "champion-better";
+    else if (options.stopReason) status = "inconclusive";
+
+    return {
+      method: "bounded-pair-score-confidence-sequence-v1",
+      alpha: SEQUENTIAL_ALPHA,
+      confidenceLevel: 1 - SEQUENTIAL_ALPHA,
+      completedPairs: count,
+      examinedPairs: count + excludedPairs,
+      excludedPairs: excludedPairs,
+      challengerScore: averageScore,
+      lowerBound: lowerBound,
+      upperBound: upperBound,
+      status: status,
+      stopReason: options.stopReason || null
+    };
+  }
+
   function makeActionRecord(state, action, player) {
     const validation = Game.validateAction(state, action, player);
     if (!validation.valid) throw new Error("Tournament player produced an illegal move: " + validation.reason);
@@ -266,8 +394,7 @@
       }
       const player = state.turn;
       const plyStartedAt = performance.now();
-      const action = Game.chooseComputerAction(state, player, {
-        strategy: players[player].strategy,
+      const action = players[player].chooseAction(state, player, {
         random: random
       });
       if (!action) throw new Error(players[player].name + " found no legal move.");
@@ -350,7 +477,7 @@
 
     return {
       schemaVersion: 1,
-      engineVersion: "2",
+      engineVersion: "4",
       startedAt: startedAt,
       finishedAt: new Date().toISOString(),
       seed: seed,
@@ -369,8 +496,11 @@
     MAX_PAIRS: MAX_PAIRS,
     DEFAULT_MAX_PLIES: DEFAULT_MAX_PLIES,
     createRandom: createRandom,
+    createPairSeeds: createPairSeeds,
     getWinMethod: getWinMethod,
     analyzeComparison: analyzeComparison,
+    scoreCompletedPair: scoreCompletedPair,
+    analyzeSequentialScores: analyzeSequentialScores,
     summarize: summarize,
     run: run
   };

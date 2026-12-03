@@ -3,7 +3,14 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const Game = require("../game.js");
+const ComputerPlayers = require("../computer-players/index.js");
+const ComputerPlayerShared = require("../computer-players/shared.js");
 const Tournament = require("../tournament.js");
+
+const oneSpaceFromConnectionPath = [
+  "-8,7", "-7,7", "-6,7", "-5,6", "-4,5", "-3,4", "-2,3", "-1,2",
+  "0,1", "1,0", "2,-1", "3,-2", "4,-3", "5,-4", "6,-5", "7,-6", "8,-7"
+];
 
 function place(state, player, pieceId, q, r, orientation) {
   const result = Game.applyAction(state, {
@@ -13,6 +20,15 @@ function place(state, player, pieceId, q, r, orientation) {
     orientation: orientation || 0
   }, player);
   assert.equal(result.valid, true, result.reason);
+}
+
+function createBlackConnectionThreatState(playerToMove) {
+  const state = Game.createInitialState();
+  state.turn = playerToMove;
+  oneSpaceFromConnectionPath.slice(1).forEach(function (cellKey, index) {
+    state.stacks[cellKey].push({ id: "black-path-" + index, owner: "black", level: 0 });
+  });
+  return state;
 }
 
 test("board and reserves match Standard equipment", function () {
@@ -139,6 +155,102 @@ test("seeded computer choices are repeatable", function () {
     random: Tournament.createRandom(12345)
   });
   assert.deepEqual(first, second);
+});
+
+test("the two-ply challenger returns repeatable legal moves", function () {
+  const player = ComputerPlayers.PLAYERS["connection-search-1"];
+  const first = player.chooseAction(Game.createInitialState(), "white", {
+    random: Tournament.createRandom(54321)
+  });
+  const second = player.chooseAction(Game.createInitialState(), "white", {
+    random: Tournament.createRandom(54321)
+  });
+  assert.deepEqual(first, second);
+  assert.equal(Game.validateAction(Game.createInitialState(), first, "white").valid, true);
+});
+
+test("the three-ply challenger returns repeatable legal moves", function () {
+  const player = ComputerPlayers.PLAYERS["connection-search-2"];
+  const first = player.chooseAction(Game.createInitialState(), "white", {
+    random: Tournament.createRandom(67890)
+  });
+  const second = player.chooseAction(Game.createInitialState(), "white", {
+    random: Tournament.createRandom(67890)
+  });
+  assert.deepEqual(first, second);
+  assert.equal(Game.validateAction(Game.createInitialState(), first, "white").valid, true);
+});
+
+test("the two-ply challenger takes an immediate connection win", function () {
+  const state = createBlackConnectionThreatState("black");
+  const action = ComputerPlayers.PLAYERS["connection-search-1"].chooseAction(state, "black", {
+    random: Tournament.createRandom(123)
+  });
+  const result = Game.applyAction(state, action, "black");
+  assert.equal(result.valid, true, result.reason);
+  assert.equal(state.winner, "black");
+});
+
+test("the three-ply challenger takes and blocks immediate connection wins", function () {
+  const player = ComputerPlayers.PLAYERS["connection-search-2"];
+  const winningState = createBlackConnectionThreatState("black");
+  const winningAction = player.chooseAction(winningState, "black", {
+    random: Tournament.createRandom(123)
+  });
+  assert.equal(Game.applyAction(winningState, winningAction, "black").valid, true);
+  assert.equal(winningState.winner, "black");
+
+  const blockingState = createBlackConnectionThreatState("white");
+  const blockingAction = player.chooseAction(blockingState, "white", {
+    random: Tournament.createRandom(1)
+  });
+  assert.equal(Game.applyAction(blockingState, blockingAction, "white").valid, true);
+  const blackCanWin = ComputerPlayerShared.generateCandidates(
+    blockingState,
+    "black",
+    Tournament.createRandom(789)
+  ).some(function (reply) {
+    const trial = Game.cloneState(blockingState);
+    const result = Game.applyAction(trial, reply, "black");
+    return result.valid && trial.winner === "black";
+  });
+  assert.equal(blackCanWin, false);
+});
+
+test("the two-ply challenger blocks an immediate connection win", function () {
+  const state = createBlackConnectionThreatState("white");
+  const action = ComputerPlayers.PLAYERS["connection-search-1"].chooseAction(state, "white", {
+    random: Tournament.createRandom(1)
+  });
+  const result = Game.applyAction(state, action, "white");
+  assert.equal(result.valid, true, result.reason);
+
+  const blackWinningReplies = ComputerPlayerShared.generateCandidates(
+    state,
+    "black",
+    Tournament.createRandom(789)
+  ).filter(function (reply) {
+    const trial = Game.cloneState(state);
+    const applied = Game.applyAction(trial, reply, "black");
+    return applied.valid && trial.winner === "black";
+  });
+  assert.equal(blackWinningReplies.length, 0);
+});
+
+test("the three-ply challenger runs in seeded tournaments under a new engine version", async function () {
+  const result = await Tournament.run({
+    championId: "connection-heuristic-1",
+    challengerId: "connection-search-2",
+    pairs: 1,
+    seed: 24680,
+    maxPlies: 1
+  });
+  assert.equal(result.engineVersion, "4");
+  assert.equal(result.challengerId, "connection-search-2");
+  assert.equal(result.matches.length, 2);
+  assert.deepEqual(result.matches.map(function (match) {
+    return match.championColor;
+  }).sort(), ["black", "white"]);
 });
 
 test("tournament pairs swap colors and replay deterministically", async function () {
@@ -270,6 +382,43 @@ test("comparison analysis uses color-swapped pairs and recommends more samples w
     Tournament.analyzeComparison(championPairs, champion, challenger).status,
     "champion-better"
   );
+});
+
+test("sequential analysis uses pair scores and an anytime-valid confidence sequence", function () {
+  const challenger = "connection-heuristic-2-defense";
+  const champion = "connection-heuristic-1";
+  const firstSeedList = Tournament.createPairSeeds(12345, 50);
+  assert.deepEqual(Tournament.createPairSeeds(12345, 50), firstSeedList);
+  assert.equal(new Set(firstSeedList).size, firstSeedList.length);
+  const pair = [
+    { championColor: "white", status: "completed", winnerId: challenger },
+    { championColor: "black", status: "completed", winnerId: champion }
+  ];
+  assert.equal(Tournament.scoreCompletedPair(pair, champion, challenger), 0.5);
+  assert.equal(Tournament.scoreCompletedPair(pair.slice(0, 1), champion, challenger), null);
+
+  const balanced = Tournament.analyzeSequentialScores(new Array(20).fill(0.5));
+  assert.equal(balanced.status, "monitoring");
+  assert.ok(balanced.lowerBound <= 0.5);
+  assert.ok(balanced.upperBound >= 0.5);
+  assert.equal(balanced.challengerScore, 0.5);
+
+  const challengerWins = Tournament.analyzeSequentialScores(new Array(100).fill(1));
+  assert.equal(challengerWins.status, "challenger-better");
+  assert.ok(challengerWins.lowerBound > 0.5);
+
+  const championWins = Tournament.analyzeSequentialScores(new Array(100).fill(0));
+  assert.equal(championWins.status, "champion-better");
+  assert.ok(championWins.upperBound < 0.5);
+
+  const capped = Tournament.analyzeSequentialScores(new Array(20).fill(0.5), {
+    stopReason: "maximum-pairs"
+  });
+  assert.equal(capped.status, "inconclusive");
+  assert.equal(capped.stopReason, "maximum-pairs");
+  assert.throws(function () {
+    Tournament.analyzeSequentialScores([1.1]);
+  }, /between 0 and 1/);
 });
 
 test("only moves along a straight line are accepted", function () {

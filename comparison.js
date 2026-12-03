@@ -86,7 +86,7 @@
     return totalSeconds.toFixed(1) + "s";
   }
 
-  function renderAnalysis(result) {
+  function renderLegacyAnalysis(result) {
     if (result.status !== "completed" || !result.analysis) return null;
     const analysis = result.analysis;
     const section = document.createElement("section");
@@ -152,6 +152,62 @@
     method.textContent = "Method: exact two-sided sign test on completed color-swapped pairs. Each game scores 1 for a win, 0.5 for a draw, and 0 for a loss; pairs with equal combined scores are tied.";
     section.appendChild(method);
     return section;
+  }
+
+  function renderSequentialAnalysis(result) {
+    const analysis = result.sequentialAnalysis;
+    const section = document.createElement("section");
+    section.className = "comparison-analysis";
+    const title = document.createElement("h3");
+    title.textContent = "Sequential statistical analysis";
+    section.appendChild(title);
+
+    const sample = document.createElement("p");
+    sample.textContent = analysis.completedPairs + " completed color-swapped pairs analyzed; " +
+      analysis.excludedPairs + " pairs excluded because a game was unfinished. " +
+      analysis.examinedPairs + " pairs examined in seed order.";
+    section.appendChild(sample);
+
+    if (analysis.challengerScore === null) {
+      const noData = document.createElement("p");
+      noData.textContent = "No complete pairs are available yet, so no statistical conclusion is possible.";
+      section.appendChild(noData);
+    } else {
+      const score = document.createElement("p");
+      score.textContent = "Average challenger score: " + formatPercent(analysis.challengerScore) +
+        " (50% is even). 95% anytime-valid confidence sequence: " +
+        formatPercent(analysis.lowerBound) + " to " + formatPercent(analysis.upperBound) + ".";
+      section.appendChild(score);
+    }
+
+    const conclusion = document.createElement("p");
+    if (analysis.status === "challenger-better") {
+      conclusion.textContent = "The sequential boundary was crossed: evidence favors the challenger.";
+    } else if (analysis.status === "champion-better") {
+      conclusion.textContent = "The sequential boundary was crossed: evidence favors the champion.";
+    } else if (analysis.status === "conflicting-evidence") {
+      conclusion.textContent = "The two confidence-sequence boundaries conflicted. No winner is declared.";
+    } else if (result.status === "completed" && analysis.stopReason === "maximum-pairs") {
+      conclusion.textContent = "The maximum number of pairs was reached without crossing a boundary; the result is inconclusive.";
+    } else if (result.status === "cancelled" || result.status === "interrupted" ||
+        result.status === "failed") {
+      conclusion.textContent = "The comparison ended before a boundary was crossed; the result is inconclusive.";
+    } else {
+      conclusion.textContent = "Monitoring results after each completed color-swapped pair.";
+    }
+    section.appendChild(conclusion);
+
+    const method = document.createElement("p");
+    method.className = "analysis-method";
+    method.textContent = "Method: a 95% anytime-valid confidence sequence for bounded pair scores, checked in seed order after each pair. The two directions share a 5% false-positive budget within this run, assuming randomized completed pairs are representative independent samples. This tests for any advantage over 50%, not necessarily a practically meaningful margin. Each pair score is the average of the two game scores (win 1, draw 0.5, loss 0); pairs with an unfinished game are excluded.";
+    section.appendChild(method);
+    return section;
+  }
+
+  function renderAnalysis(result) {
+    return result.sequentialAnalysis
+      ? renderSequentialAnalysis(result)
+      : renderLegacyAnalysis(result);
   }
 
   function formatDiagnosticMilliseconds(value) {
@@ -328,8 +384,16 @@
       activeTournamentId = null;
       setRunning(false);
       elements.status.textContent = result.status === "completed"
-        ? "Comparison complete; matches are saved in the local SQLite database. " +
-          "Worker count: " + result.workerCount + "."
+        ? result.sequentialAnalysis &&
+          result.sequentialAnalysis.stopReason === "statistical-boundary"
+          ? "Comparison stopped early after crossing a sequential boundary; matches are saved. " +
+            "Worker count: " + result.workerCount + "."
+          : result.sequentialAnalysis &&
+            result.sequentialAnalysis.stopReason === "maximum-pairs"
+            ? "Maximum pairs reached; matches are saved. " +
+              "Worker count: " + result.workerCount + "."
+            : "Comparison complete; matches are saved in the local SQLite database. " +
+              "Worker count: " + result.workerCount + "."
         : result.status === "cancelled"
           ? "Comparison cancelled; completed matches are saved."
           : result.status === "failed"
@@ -337,9 +401,12 @@
             : "Comparison was interrupted; completed matches are saved.";
       return false;
     }
-    elements.status.textContent = "Completed " + result.matches.length + " of " +
-      (result.pairs * 2) + " games" +
-      (result.status === "cancelling" ? " · cancelling…" : "…");
+    elements.status.textContent = result.sequentialAnalysis &&
+      result.sequentialAnalysis.stopReason === "statistical-boundary"
+      ? "Sequential boundary crossed; stopping remaining workers…"
+      : "Completed " + result.matches.length + " of " +
+        (result.pairs * 2) + " games" +
+        (result.status === "cancelling" ? " · cancelling…" : "…");
     return true;
   }
 

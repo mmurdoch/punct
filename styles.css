@@ -296,6 +296,10 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
   color: var(--ink);
   font-size: 11px;
 }
+.computer-player-fields { display: grid; gap: 10px; margin-top: 12px; }
+.computer-player-field { display: block; min-width: 0; }
+.computer-player-field[hidden] { display: none; }
+.setup-note { margin: 9px 0 0; color: var(--muted); font-size: 9px; line-height: 1.4; }
 .tournament-actions { display: flex; align-items: center; gap: 8px; }
 .tournament-actions .button { min-height: 34px; padding: 8px 10px; font-size: 10px; }
 .tournament-status { margin: 9px 0 0; color: var(--muted); font-size: 9px; line-height: 1.5; }
