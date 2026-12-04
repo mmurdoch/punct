@@ -7,8 +7,8 @@
   const CURRENT_RECORD_KEY = "punct.standard.current-record.v1";
   const SVG_NS = "http://www.w3.org/2000/svg";
   const COLORS = {
-    white: { fill: "#f1ecdf", stroke: "#9e988d", punct: "#355848" },
-    black: { fill: "#363d39", stroke: "#202622", punct: "#d0a260" }
+    white: { fill: "#eeeae0", strokeDark: "#77786f", punct: "#355848", pattern: "punct-white-stone" },
+    black: { fill: "#292e2b", strokeDark: "#090c0a", punct: "#d1a65f", pattern: "punct-black-stone" }
   };
   const PIXELS_PER_STEP = 56;
   const elements = {
@@ -28,8 +28,10 @@
     turnTitle: document.getElementById("turn-title"),
     turnIndicator: document.getElementById("turn-indicator"),
     reserveList: document.getElementById("reserve-list"),
-    reserveCount: document.getElementById("reserve-count"),
-    pieceSummary: document.getElementById("piece-summary"),
+    opponentReserveList: document.getElementById("opponent-reserve-list"),
+    opponentReserveCount: document.getElementById("opponent-reserve-count"),
+    opponentReservePlayer: document.getElementById("opponent-reserve-player"),
+    opponentReserveDot: document.getElementById("opponent-reserve-dot"),
     pieceTools: document.getElementById("piece-tools"),
     pieceName: document.getElementById("selected-piece-name"),
     pieceInstruction: document.getElementById("selected-piece-instruction"),
@@ -195,6 +197,45 @@
   }
 
   function drawCellGrid() {
+    const defs = svgElement("defs");
+    [
+      {
+        id: "punct-white-stone",
+        base: "#efede4",
+        speckles: ["#aaa99f", "#c0bdb1", "#ffffff", "#96978f", "#d7d3c7"]
+      },
+      {
+        id: "punct-black-stone",
+        base: "#2b302d",
+        speckles: ["#111512", "#4a504b", "#171c19", "#626963", "#080a09"]
+      }
+    ].forEach(function (stone) {
+      const pattern = svgElement("pattern", {
+        id: stone.id,
+        width: "24",
+        height: "24",
+        patternUnits: "userSpaceOnUse"
+      });
+      pattern.appendChild(svgElement("rect", {
+        width: "24", height: "24", fill: stone.base
+      }));
+      const flecks = [
+        [3, 4, 1.2], [9, 2, 0.8], [16, 5, 1.1], [21, 3, 0.7],
+        [6, 10, 0.9], [13, 8, 0.6], [19, 12, 1.2], [23, 18, 0.8],
+        [2, 17, 1.0], [8, 15, 0.7], [12, 21, 1.1], [17, 18, 0.6],
+        [21, 23, 1.0], [4, 22, 0.7]
+      ];
+      flecks.forEach(function (fleck, index) {
+        pattern.appendChild(svgElement("circle", {
+          cx: fleck[0], cy: fleck[1], r: fleck[2],
+          fill: stone.speckles[index % stone.speckles.length],
+          opacity: "0.78"
+        }));
+      });
+      defs.appendChild(pattern);
+    });
+    elements.board.appendChild(defs);
+
     const zoneVertices = [[2.5, 0], [2.5, -2.5], [0, -2.5], [-2.5, 0], [-2.5, 2.5], [0, 2.5]];
     const zonePath = zoneVertices.map(function (point, index) {
       const x = (point[0] + point[1] / 2) * PIXELS_PER_STEP;
@@ -218,7 +259,7 @@
         const end = pointFor(neighborKey);
         links.appendChild(svgElement("line", {
           x1: start.x, y1: start.y, x2: end.x, y2: end.y,
-          stroke: "#e5e0d7", "stroke-width": "1.25"
+          stroke: "#5a7861", "stroke-width": "1.15", opacity: "0.78"
         }));
       });
     });
@@ -247,41 +288,67 @@
     return { q: Number(coordinates[0]), r: Number(coordinates[1]) };
   }
 
+  function piecePath(points, shape) {
+    return "M " + points.map(function (point) {
+      return point.x + " " + point.y;
+    }).join(" L ") + (shape === "triangle" ? " Z" : "");
+  }
+
+  function drawPieceShape(group, cells, shape, punctIndex, palette, outline) {
+    const points = cells.map(pointFor);
+    const path = piecePath(points, shape);
+    const triangle = shape === "triangle";
+    const fill = triangle ? "url(#" + palette.pattern + ")" : "none";
+
+    if (outline) {
+      group.appendChild(svgElement("path", {
+        d: path,
+        fill: "none",
+        stroke: outline,
+        "stroke-width": "45",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        class: "piece-outline"
+      }));
+    }
+    group.appendChild(svgElement("path", {
+      d: path,
+      fill: fill,
+      stroke: palette.strokeDark,
+      "stroke-width": "39",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      class: "piece-base"
+    }));
+    group.appendChild(svgElement("path", {
+      d: path,
+      fill: fill,
+      stroke: "url(#" + palette.pattern + ")",
+      "stroke-width": "35",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      class: "piece-surface"
+    }));
+
+    const punct = points[punctIndex];
+    group.appendChild(svgElement("circle", {
+      cx: punct.x, cy: punct.y, r: "4",
+      fill: palette.punct,
+      stroke: palette.strokeDark,
+      "stroke-width": "0.8",
+      class: "piece-punct"
+    }));
+  }
+
   function drawPiece(piece, faded) {
     const definition = Game.getDefinition(piece.id);
     const group = svgElement("g", {
       "data-piece": piece.id,
       opacity: faded ? "0.22" : "1",
-      "aria-hidden": "true"
+      "aria-hidden": "true",
+      class: "physical-piece " + piece.owner + "-piece"
     });
-    const palette = COLORS[piece.owner];
-    for (let first = 0; first < piece.cells.length; first += 1) {
-      for (let second = first + 1; second < piece.cells.length; second += 1) {
-        if (!cellsTouch(piece.cells[first], piece.cells[second])) continue;
-        const start = pointFor(piece.cells[first]);
-        const end = pointFor(piece.cells[second]);
-        group.appendChild(svgElement("line", {
-          x1: start.x, y1: start.y, x2: end.x, y2: end.y,
-          stroke: palette.fill,
-          "stroke-width": "8",
-          class: "piece-link"
-        }));
-      }
-    }
-
-    piece.cells.forEach(function (cellKey, index) {
-      const point = pointFor(cellKey);
-      group.appendChild(svgElement("circle", {
-        cx: point.x, cy: point.y, r: "10.5",
-        fill: palette.fill, stroke: palette.stroke, class: "piece-dot"
-      }));
-      if (index === definition.punctIndex) {
-        group.appendChild(svgElement("circle", {
-          cx: point.x, cy: point.y, r: "3.2",
-          fill: palette.punct, class: "piece-punct"
-        }));
-      }
-    });
+    drawPieceShape(group, piece.cells, definition.shape, definition.punctIndex, COLORS[piece.owner], null);
     elements.board.appendChild(group);
   }
 
@@ -315,33 +382,13 @@
     const definition = Game.getDefinition(action.pieceId);
     const cells = Game.translateCells(action.anchor, definition, action.orientation);
     const valid = validation.valid;
-    const group = svgElement("g", { "aria-hidden": "true" });
-    const points = cells.map(pointFor);
-    const color = valid ? "#537b62" : "#a64c3c";
-
-    for (let first = 0; first < cells.length; first += 1) {
-      for (let second = first + 1; second < cells.length; second += 1) {
-        if (!cellsTouch(cells[first], cells[second])) continue;
-        group.appendChild(svgElement("line", {
-          x1: points[first].x, y1: points[first].y,
-          x2: points[second].x, y2: points[second].y,
-          stroke: color,
-          class: "preview-link"
-        }));
-      }
-    }
-    points.forEach(function (point, index) {
-      group.appendChild(svgElement("circle", {
-        cx: point.x, cy: point.y, r: "10.5",
-        class: "preview-dot" + (valid ? "" : " invalid")
-      }));
-      if (index === definition.punctIndex) {
-        group.appendChild(svgElement("circle", {
-          cx: point.x, cy: point.y, r: "3",
-          fill: "#fff", "pointer-events": "none"
-        }));
-      }
+    const group = svgElement("g", {
+      "aria-hidden": "true",
+      class: "piece-preview physical-piece"
     });
+    const owner = action.pieceId.charAt(0) === "W" ? "white" : "black";
+    const outline = valid ? "#214f35" : "#a64c3c";
+    drawPieceShape(group, cells, definition.shape, definition.punctIndex, COLORS[owner], outline);
     elements.board.appendChild(group);
   }
 
@@ -370,37 +417,76 @@
     drawHitTargets();
   }
 
-  function miniPiece(definition) {
+  function miniPiece(definition, owner) {
     const group = svgElement("svg", {
       viewBox: "-8 -8 42 24",
-      class: "mini-piece",
+      class: "mini-piece " + owner + "-mini",
       "aria-hidden": "true"
     });
+    const palette = COLORS[owner];
+    const defs = svgElement("defs");
+    const patternId = "mini-" + owner + "-stone";
+    const pattern = svgElement("pattern", {
+      id: patternId, width: "8", height: "8", patternUnits: "userSpaceOnUse"
+    });
+    pattern.appendChild(svgElement("rect", {
+      width: "8", height: "8", fill: palette.fill
+    }));
+    [
+      [1, 2, 0.5], [5, 1, 0.35], [7, 5, 0.55],
+      [2, 7, 0.4], [5, 6, 0.3]
+    ].forEach(function (fleck, index) {
+      pattern.appendChild(svgElement("circle", {
+        cx: fleck[0], cy: fleck[1], r: fleck[2],
+        fill: owner === "white"
+          ? ["#a6a79e", "#c8c5ba", "#96988f"][index % 3]
+          : ["#111512", "#5b625d", "#171c19"][index % 3],
+        opacity: "0.85"
+      }));
+    });
+    defs.appendChild(pattern);
+    group.appendChild(defs);
     const cells = Game.offsetsFor(definition, 0);
     const x = function (point) { return point[0] * 8 + point[1] * 4; };
     const y = function (point) { return point[1] * 7; };
-    for (let first = 0; first < cells.length; first += 1) {
-      for (let second = first + 1; second < cells.length; second += 1) {
-        const dq = cells[first][0] - cells[second][0];
-        const dr = cells[first][1] - cells[second][1];
-        if (Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr)) !== 1) continue;
-        group.appendChild(svgElement("line", {
-          x1: x(cells[first]), y1: y(cells[first]),
-          x2: x(cells[second]), y2: y(cells[second])
-        }));
-      }
-    }
-    cells.forEach(function (point, index) {
-      group.appendChild(svgElement("circle", {
-        cx: x(point), cy: y(point), r: "3.5",
-        class: index === definition.punctIndex ? "mini-punct" : ""
-      }));
+    const points = cells.map(function (point) {
+      return { x: x(point), y: y(point) };
     });
+    const shapePath = piecePath(points, definition.shape);
+    const shapeFill = definition.shape === "triangle" ? "url(#" + patternId + ")" : "none";
+    group.appendChild(svgElement("path", {
+      d: shapePath,
+      fill: shapeFill,
+      stroke: palette.strokeDark,
+      "stroke-width": "11",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round"
+    }));
+    group.appendChild(svgElement("path", {
+      d: shapePath,
+      fill: shapeFill,
+      stroke: "url(#" + patternId + ")",
+      "stroke-width": "9",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round"
+    }));
+    const punct = points[definition.punctIndex];
+    group.appendChild(svgElement("circle", {
+      cx: punct.x, cy: punct.y, r: "1.35",
+      fill: palette.punct,
+      class: "mini-punct-center"
+    }));
     return group;
   }
 
-  function groupInventory(player) {
+  function groupInventory(player, includeEmpty) {
     const groups = Object.create(null);
+    if (includeEmpty) {
+      Game.DEFINITIONS.forEach(function (definition) {
+        const type = definition.shape + ":" + definition.punctIndex;
+        if (!groups[type]) groups[type] = { definition: definition, ids: [] };
+      });
+    }
     state.inventory[player].forEach(function (pieceId) {
       const definition = Game.getDefinition(pieceId);
       const type = definition.shape + ":" + definition.punctIndex;
@@ -408,6 +494,19 @@
       groups[type].ids.push(pieceId);
     });
     return Object.keys(groups).map(function (key) { return groups[key]; });
+  }
+
+  function pieceGroupLabel(definition) {
+    if (definition.shape === "straight") {
+      return definition.punctIndex === 1
+        ? "Straight · PÜNCT middle" : "Straight · PÜNCT end";
+    }
+    if (definition.shape === "angle") {
+      return definition.punctIndex === 1
+        ? "Angular · PÜNCT middle"
+        : "Angular · PÜNCT " + (definition.punctIndex === 0 ? "end A" : "end B");
+    }
+    return "Triangular";
   }
 
   function renderReserve() {
@@ -423,20 +522,11 @@
         Game.getDefinition(activeAction.pieceId).shape === group.definition.shape &&
         Game.getDefinition(activeAction.pieceId).punctIndex === group.definition.punctIndex;
       if (chosen) button.classList.add("selected");
-      button.appendChild(miniPiece(group.definition));
+      button.appendChild(miniPiece(group.definition, state.turn));
       const text = document.createElement("span");
       text.className = "reserve-piece-text";
       const title = document.createElement("strong");
-      if (group.definition.shape === "straight") {
-        title.textContent = group.definition.punctIndex === 1
-          ? "Straight · PÜNCT middle" : "Straight · PÜNCT end";
-      } else if (group.definition.shape === "angle") {
-        title.textContent = group.definition.punctIndex === 1
-          ? "Angular · PÜNCT middle"
-          : "Angular · PÜNCT " + (group.definition.punctIndex === 0 ? "end A" : "end B");
-      } else {
-        title.textContent = "Triangular";
-      }
+      title.textContent = pieceGroupLabel(group.definition);
       const count = document.createElement("small");
       count.textContent = group.ids.length + " available";
       text.appendChild(title);
@@ -461,28 +551,33 @@
       empty.textContent = "No pieces remain in reserve.";
       elements.reserveList.appendChild(empty);
     }
-    elements.reserveCount.textContent = String(state.inventory[state.turn].length);
-    renderPieceSummary();
   }
 
-  function renderPieceSummary() {
-    const totals = { straight: 0, angle: 0, triangle: 0 };
-    state.inventory[state.turn].forEach(function (pieceId) {
-      totals[Game.getDefinition(pieceId).shape] += 1;
-    });
-    elements.pieceSummary.replaceChildren();
-    [
-      ["Straight", totals.straight],
-      ["Angular", totals.angle],
-      ["Triangle", totals.triangle]
-    ].forEach(function (entry) {
-      const chip = document.createElement("span");
-      chip.className = "summary-chip";
-      chip.textContent = entry[0];
-      const count = document.createElement("b");
-      count.textContent = String(entry[1]);
-      chip.appendChild(count);
-      elements.pieceSummary.appendChild(chip);
+  function renderOpponentReserve() {
+    const player = state.turn === "white" ? "black" : "white";
+    const groups = groupInventory(player, true);
+    elements.opponentReservePlayer.textContent = player === "white" ? "White" : "Black";
+    elements.opponentReserveDot.className = "player-dot " + player + "-dot";
+    elements.opponentReserveCount.textContent = String(state.inventory[player].length);
+    elements.opponentReserveList.replaceChildren();
+
+    groups.forEach(function (group) {
+      const item = document.createElement("div");
+      item.className = "reserve-piece opponent-reserve-piece";
+      item.setAttribute("role", "listitem");
+      if (group.ids.length === 0) item.classList.add("empty");
+      item.appendChild(miniPiece(group.definition, player));
+
+      const text = document.createElement("span");
+      text.className = "reserve-piece-text";
+      const title = document.createElement("strong");
+      title.textContent = pieceGroupLabel(group.definition);
+      const count = document.createElement("small");
+      count.textContent = group.ids.length + " remaining";
+      text.appendChild(title);
+      text.appendChild(count);
+      item.appendChild(text);
+      elements.opponentReserveList.appendChild(item);
     });
   }
 
@@ -673,6 +768,7 @@
   function render() {
     renderTurn();
     renderReserve();
+    renderOpponentReserve();
     renderActionTools();
     renderHistory();
     drawBoard();

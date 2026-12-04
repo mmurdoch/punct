@@ -139,13 +139,16 @@
           </div>
         </div>
 
-        <div class="panel-section pieces-section">
+        <div class="panel-section pieces-section opponent-pieces-section">
           <div class="section-title-row">
-            <h2>Pieces in reserve</h2>
-            <span class="reserve-count" id="reserve-count">18</span>
+            <h2>Opponent's reserve</h2>
+            <div class="reserve-heading-meta">
+              <span class="player-dot" id="opponent-reserve-dot" aria-hidden="true"></span>
+              <span id="opponent-reserve-player">Black</span>
+              <span class="reserve-count" id="opponent-reserve-count">18</span>
+            </div>
           </div>
-          <p class="section-hint">Each player has 18 pieces. Covered pieces cannot be moved.</p>
-          <div class="piece-summary" id="piece-summary"></div>
+          <div class="reserve-list opponent-reserve-list" id="opponent-reserve-list" role="list" aria-label="Opponent's pieces remaining"></div>
         </div>
 
         <details class="rules-card">

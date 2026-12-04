@@ -200,7 +200,9 @@ h1 em { color: var(--green); font-weight: 500; }
   overflow: hidden;
   border-radius: 9px;
   background:
-    radial-gradient(ellipse at 50% 46%, rgb(255 255 255 / 85%), rgb(245 242 235 / 65%) 68%, transparent 100%);
+    radial-gradient(circle at 20% 30%, rgb(255 255 255 / 7%) 0 1px, transparent 1.5px),
+    radial-gradient(ellipse at 50% 46%, #86a58a 0%, #73977a 72%, #668a70 100%);
+  background-size: 9px 9px, auto;
 }
 
 #board {
@@ -212,29 +214,35 @@ h1 em { color: var(--green); font-weight: 500; }
 }
 
 .central-zone {
-  fill: #f0e5d0;
-  fill-opacity: .56;
-  stroke: #c4a16d;
+  fill: #607b64;
+  fill-opacity: .24;
+  stroke: #b1c0a7;
   stroke-dasharray: 5 5;
   stroke-width: 2;
 }
-.board-space { fill: #d9d4ca; transition: fill .12s ease; }
-.board-space.center-space { fill: #d4b989; stroke: #a8844e; stroke-width: 1.5; }
-.board-space:hover { fill: #bdb8ad; }
+.board-space { fill: #98ad99; stroke: #d0dbc8; stroke-width: .55; transition: fill .12s ease; }
+.board-space.center-space { fill: #b0b999; stroke: #d4daba; stroke-width: 1.5; }
+.board-space:hover { fill: #bcc8b4; }
 .board-hit { fill: transparent; cursor: pointer; }
 .board-hit:focus-visible { stroke: var(--ochre); stroke-width: 2; outline: none; }
 .piece-link { stroke-linecap: round; stroke-linejoin: round; }
 .piece-dot { stroke-width: 2; }
 .piece-punct { pointer-events: none; }
+.physical-piece {
+  filter: drop-shadow(0 3px 2px rgb(51 47 38 / 22%));
+  transform-origin: center;
+}
+.piece-link {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.piece-punct, .piece-outline { pointer-events: none; }
 .stack-label {
   font: 500 9px "DM Mono", monospace;
   text-anchor: middle;
   dominant-baseline: central;
   pointer-events: none;
 }
-.preview-link { stroke: var(--green); stroke-width: 7; stroke-linecap: round; opacity: .4; }
-.preview-dot { fill: var(--green); opacity: .5; stroke: #fff; stroke-width: 2; }
-.preview-dot.invalid { fill: #a64c3c; }
 .side-label {
   fill: #a09a8e;
   font: 500 9px "DM Mono", monospace;
@@ -358,9 +366,9 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .reserve-piece.selected { border-color: var(--green); background: var(--green-soft); }
 .reserve-piece:disabled { opacity: .4; cursor: not-allowed; }
 .mini-piece { width: 29px; height: 21px; flex: 0 0 29px; overflow: visible; }
-.mini-piece line { stroke: #77786f; stroke-width: 3; stroke-linecap: round; }
-.mini-piece circle { fill: #d8d1c5; stroke: #77786f; stroke-width: 1; }
-.mini-piece .mini-punct { fill: var(--ochre); stroke: var(--ochre); }
+.mini-piece line { stroke-linecap: round; stroke-linejoin: round; }
+.mini-piece circle { filter: drop-shadow(0 1px 1px rgb(45 43 36 / 20%)); }
+.mini-piece.black-mini circle { filter: drop-shadow(0 1px 1px rgb(20 24 21 / 28%)); }
 .reserve-piece-text { min-width: 0; flex: 1; }
 .reserve-piece-text strong { display: block; overflow: hidden; color: #454740; font-size: 9px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .reserve-piece-text small { display: block; margin-top: 2px; color: var(--muted); font: 9px "DM Mono", monospace; }
@@ -391,9 +399,10 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .pieces-section .section-title-row { margin-bottom: 6px; }
 .pieces-section .section-hint { margin: 0 0 11px; }
 .reserve-count { padding: 4px 7px; border-radius: 9px; background: var(--paper); color: var(--ink); }
-.piece-summary { display: flex; flex-wrap: wrap; gap: 5px; }
-.summary-chip { padding: 5px 7px; border: 1px solid var(--line); border-radius: 4px; color: #77766f; font-size: 9px; }
-.summary-chip b { margin-left: 4px; color: var(--ink); font: 500 9px "DM Mono", monospace; }
+.reserve-heading-meta { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10px; }
+.opponent-pieces-section { padding-top: 17px; }
+.opponent-reserve-piece { cursor: default; background: #fbfaf7; }
+.opponent-reserve-piece.empty { opacity: .48; }
 
 .rules-card { padding: 15px 0; border-bottom: 1px solid var(--line); }
 .rules-card summary { cursor: pointer; font-size: 11px; font-weight: 600; }
