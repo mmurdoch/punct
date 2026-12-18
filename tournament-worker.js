@@ -16,6 +16,8 @@ parentPort.on("message", function (message) {
 Tournament.run({
   championId: workerData.championId,
   challengerId: workerData.challengerId,
+  championOptions: workerData.championOptions,
+  challengerOptions: workerData.challengerOptions,
   pairs: 1,
   seed: workerData.seed,
   maxPlies: workerData.maxPlies,

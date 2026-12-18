@@ -17,7 +17,10 @@
   const ROOT_WIDTH = 6;
   const weights = {
     opponentWeight: 1.25,
-    centralSpaceWeight: 0.25
+    centralSpaceWeight: 0.25,
+    ownConnectionWeight: 1,
+    mobilityWeight: 0,
+    stackingWeight: 0
   };
 
   function chooseAction(state, player, options) {

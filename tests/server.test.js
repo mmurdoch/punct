@@ -98,10 +98,15 @@ test("local server persists games and parallel comparison matches in SQLite", {
   const healthResponse = await fetch(baseUrl + "/api/health");
   assert.equal(healthResponse.status, 200);
   assert.equal((await healthResponse.json()).ok, true);
+  const neuralModelResponse = await fetch(baseUrl + "/api/neural-model");
+  assert.equal(neuralModelResponse.status, 200);
+  const neuralModel = await neuralModelResponse.json();
+  assert.equal(neuralModel.model.hiddenWeights[2][1], 1.2358717805473134);
   for (const playerScript of [
     "balanced.js",
     "defensive.js",
     "index.js",
+    "neural.js",
     "search.js",
     "search-2.js",
     "search-3.js",
@@ -134,6 +139,117 @@ test("local server persists games and parallel comparison matches in SQLite", {
     body: JSON.stringify({ workerCount: workerSettings.maxWorkerCount + 1 })
   });
   assert.equal(invalidWorkerSettingsResponse.status, 400);
+  const invalidTuningResponse = await fetch(baseUrl + "/api/tuning", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      playerId: "connection-search-1",
+      trials: 1,
+      pairs: 1,
+      seed: 1
+    })
+  });
+  assert.equal(invalidTuningResponse.status, 400);
+  const startedTuningResponse = await fetch(baseUrl + "/api/tuning", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      playerId: "connection-heuristic-1",
+      trials: 100,
+      pairs: 50,
+      seed: 1
+    })
+  });
+  assert.equal(startedTuningResponse.status, 202);
+  const startedTuning = await startedTuningResponse.json();
+  const duplicateTuningResponse = await fetch(baseUrl + "/api/tuning", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      playerId: "connection-heuristic-1",
+      trials: 1,
+      pairs: 1,
+      seed: 2
+    })
+  });
+  assert.equal(duplicateTuningResponse.status, 400);
+  const cancelledTuningResponse = await fetch(
+    baseUrl + "/api/tuning/" + startedTuning.id,
+    { method: "DELETE" }
+  );
+  assert.equal(cancelledTuningResponse.status, 202);
+  let tuning;
+  const tuningDeadline = Date.now() + 15000;
+  while (Date.now() < tuningDeadline) {
+    const response = await fetch(baseUrl + "/api/tuning/" + startedTuning.id);
+    tuning = await response.json();
+    if (["completed", "cancelled", "failed"].includes(tuning.status)) break;
+    await new Promise(function (resolve) { setTimeout(resolve, 50); });
+  }
+  assert.equal(tuning.status, "cancelled", tuning.error || "Tuning did not cancel.");
+  assert.equal(tuning.result.cancelled, true);
+  const neuralTuningResponse = await fetch(baseUrl + "/api/tuning", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      playerId: "connection-neural-1",
+      trials: 1,
+      pairs: 1,
+      seed: 3,
+      maxPlies: 1
+    })
+  });
+  assert.equal(neuralTuningResponse.status, 202);
+  const neuralTuningJob = await neuralTuningResponse.json();
+  let neuralTuning;
+  const neuralTuningDeadline = Date.now() + 30000;
+  while (Date.now() < neuralTuningDeadline) {
+    const response = await fetch(baseUrl + "/api/tuning/" + neuralTuningJob.id);
+    neuralTuning = await response.json();
+    if (["completed", "cancelled", "failed"].includes(neuralTuning.status)) break;
+    await new Promise(function (resolve) { setTimeout(resolve, 50); });
+  }
+  assert.equal(neuralTuning.status, "completed", neuralTuning.error || "Neural tuning did not complete.");
+  assert.equal(neuralTuning.result.modelSaved, false);
+  assert.equal(neuralTuning.result.modelAutoUpdated, false);
+  const savedNeuralModelResponse = await fetch(baseUrl + "/api/neural-model");
+  assert.deepEqual(
+    (await savedNeuralModelResponse.json()).model,
+    neuralTuning.result.baselineModel
+  );
+  const continuousTuningResponse = await fetch(baseUrl + "/api/tuning", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      playerId: "connection-neural-1",
+      trials: null,
+      pairs: 1,
+      seed: 5,
+      maxPlies: 1
+    })
+  });
+  assert.equal(continuousTuningResponse.status, 202);
+  const continuousTuningJob = await continuousTuningResponse.json();
+  const continuousTuningCancelResponse = await fetch(
+    baseUrl + "/api/tuning/" + continuousTuningJob.id,
+    { method: "DELETE" }
+  );
+  assert.equal(continuousTuningCancelResponse.status, 202);
+  let continuousTuning;
+  const continuousTuningDeadline = Date.now() + 30000;
+  while (Date.now() < continuousTuningDeadline) {
+    const response = await fetch(baseUrl + "/api/tuning/" + continuousTuningJob.id);
+    continuousTuning = await response.json();
+    if (["completed", "cancelled", "failed"].includes(continuousTuning.status)) break;
+    await new Promise(function (resolve) { setTimeout(resolve, 50); });
+  }
+  assert.equal(
+    continuousTuning.status,
+    "cancelled",
+    continuousTuning.error || "Continuous tuning did not stop after cancellation."
+  );
+  assert.equal(continuousTuning.options.trials, null);
+  assert.equal(continuousTuning.result.cancelled, true);
   const foreignRequest = await fetch(baseUrl + "/api/records", {
     headers: { Origin: "http://example.invalid" }
   });
@@ -320,4 +436,34 @@ test("local server persists games and parallel comparison matches in SQLite", {
   assert.equal(fullRecord.actions.length, 1);
   assert.equal(fullRecord.source, undefined);
   assert.equal(fullRecord.winMethod, "unfinished");
+
+  const neuralTournamentResponse = await fetch(baseUrl + "/api/tournaments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      championId: "connection-heuristic-1",
+      challengerId: "connection-neural-1",
+      pairs: 1,
+      seed: 4,
+      maxPlies: 1,
+      workerCount: 1
+    })
+  });
+  assert.equal(neuralTournamentResponse.status, 202);
+  const neuralTournamentJob = await neuralTournamentResponse.json();
+  let neuralTournament;
+  const neuralTournamentDeadline = Date.now() + 30000;
+  while (Date.now() < neuralTournamentDeadline) {
+    const response = await fetch(baseUrl + "/api/tournaments/" + neuralTournamentJob.id);
+    neuralTournament = await response.json();
+    if (["completed", "cancelled", "interrupted", "failed"].includes(neuralTournament.status)) {
+      break;
+    }
+    await new Promise(function (resolve) { setTimeout(resolve, 50); });
+  }
+  assert.equal(
+    neuralTournament.status,
+    "completed",
+    neuralTournament.error || "Comparison with the persisted neural model did not complete."
+  );
 });

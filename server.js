@@ -10,6 +10,8 @@ const { Worker } = require("node:worker_threads");
 const Game = require("./game.js");
 globalThis.PunctGame = Game;
 const Tournament = require("./tournament.js");
+const WeightTuner = require("./tune-weights.js");
+const NeuralPlayer = require("./computer-players/neural.js");
 const { DatabaseSync } = require("node:sqlite");
 
 const ROOT = __dirname;
@@ -30,6 +32,7 @@ const STATIC_FILES = {
   "/computer-players/balanced.js": "computer-players/balanced.js",
   "/computer-players/defensive.js": "computer-players/defensive.js",
   "/computer-players/index.js": "computer-players/index.js",
+  "/computer-players/neural.js": "computer-players/neural.js",
   "/computer-players/search.js": "computer-players/search.js",
   "/computer-players/search-2.js": "computer-players/search-2.js",
   "/computer-players/search-3.js": "computer-players/search-3.js",
@@ -162,6 +165,7 @@ database.prepare(`
 `).run(new Date().toISOString());
 
 const activeJobs = new Map();
+const activeTuningJobs = new Map();
 const insertGameRecord = database.prepare(`
   INSERT INTO game_records (
     id, mode, status, started_at, ended_at, winner, win_method, engine_version,
@@ -260,6 +264,23 @@ function savePreferredWorkerCount(count) {
     INSERT INTO app_settings (key, value) VALUES ('worker_count', ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `).run(String(count));
+}
+
+function getNeuralModel() {
+  const setting = database.prepare(
+    "SELECT value FROM app_settings WHERE key = 'neural_model'"
+  ).get();
+  return setting
+    ? NeuralPlayer.validateModel(JSON.parse(setting.value))
+    : NeuralPlayer.createInitialModel();
+}
+
+function saveNeuralModel(model) {
+  const validatedModel = NeuralPlayer.validateModel(model);
+  database.prepare(`
+    INSERT INTO app_settings (key, value) VALUES ('neural_model', ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+  `).run(JSON.stringify(validatedModel));
 }
 
 function refreshTournamentSummary(tournamentId) {
@@ -367,6 +388,8 @@ function runWorkerPair(job, pairIndex) {
         tournamentId: job.id,
         championId: job.championId,
         challengerId: job.challengerId,
+        championOptions: job.championOptions,
+        challengerOptions: job.challengerOptions,
         seed: job.pairSeeds[pairIndex],
         pairIndex: pairIndex,
         maxPlies: job.maxPlies
@@ -684,6 +707,10 @@ function createTournament(options) {
   const workerCount = options.workerCount === undefined
     ? getPreferredWorkerCount() : options.workerCount;
   if (options.workerCount !== undefined) savePreferredWorkerCount(workerCount);
+  const neuralModel = championId === "connection-neural-1" ||
+    challengerId === "connection-neural-1"
+    ? getNeuralModel()
+    : null;
   const job = {
     id: id,
     championId: championId,
@@ -693,6 +720,12 @@ function createTournament(options) {
     pairSeeds: Tournament.createPairSeeds(seed, pairs),
     maxPlies: maxPlies,
     workerCount: workerCount,
+    championOptions: championId === "connection-neural-1"
+      ? { model: neuralModel }
+      : {},
+    challengerOptions: challengerId === "connection-neural-1"
+      ? { model: neuralModel }
+      : {},
     performanceDiagnostics: {
       stages: [],
       currentStage: null
@@ -752,6 +785,119 @@ function requestCancellation(id) {
   job.workers.forEach(function (worker) {
     worker.postMessage({ type: "cancel" });
   });
+  return true;
+}
+
+function getTuningJob(id) {
+  const job = activeTuningJobs.get(id);
+  if (!job) return null;
+  return {
+    id: job.id,
+    status: job.status,
+    options: job.options,
+    progress: job.progress,
+    result: job.result,
+    error: job.error
+  };
+}
+
+function createTuningJob(options) {
+  const normalized = WeightTuner.normalizeOptions(options);
+  const completedJobs = Array.from(activeTuningJobs.values()).filter(function (job) {
+    return ["completed", "cancelled", "failed"].includes(job.status);
+  }).sort(function (left, right) {
+    return left.createdAt - right.createdAt;
+  });
+  while (completedJobs.length >= 20) {
+    const expired = completedJobs.shift();
+    activeTuningJobs.delete(expired.id);
+  }
+  const hasActiveTuning = Array.from(activeTuningJobs.values()).some(function (job) {
+    return ["queued", "running", "cancelling"].includes(job.status);
+  });
+  if (hasActiveTuning) throw new Error("A weight-tuning job is already running.");
+
+  const id = crypto.randomUUID();
+  const job = {
+    id: id,
+    createdAt: Date.now(),
+    options: normalized,
+    status: "queued",
+    progress: {
+      phase: "queued",
+      completedTrials: 0,
+      totalTrials: normalized.trials,
+      currentCandidate: null,
+      latestResult: null
+    },
+    result: null,
+    error: null,
+    modelAutoUpdated: false,
+    modelSaved: false,
+    persistenceFailed: false,
+    cancelRequested: false,
+    worker: null
+  };
+  const worker = new Worker(path.join(ROOT, "tuning-worker.js"), {
+    workerData: normalized.playerId === "connection-neural-1"
+      ? Object.assign({}, normalized, { baselineModel: getNeuralModel() })
+      : normalized
+  });
+  job.worker = worker;
+  job.status = "running";
+  activeTuningJobs.set(id, job);
+  worker.on("message", function (message) {
+    if (message.type === "progress") {
+      job.progress = message.progress;
+    } else if (message.type === "improvement") {
+      try {
+        saveNeuralModel(message.improvement.model);
+        job.modelSaved = true;
+        job.modelAutoUpdated = true;
+      } catch (error) {
+        job.error = "Improved neural model could not be saved: " + error.message;
+        job.persistenceFailed = true;
+        job.status = "cancelling";
+        worker.postMessage({ type: "cancel" });
+      }
+    } else if (message.type === "complete") {
+      job.result = message.result;
+      message.result.modelAutoUpdated = job.modelAutoUpdated;
+      message.result.modelSaved = job.modelSaved;
+      job.status = job.persistenceFailed
+        ? "failed"
+        : message.result.cancelled ? "cancelled" : "completed";
+      job.worker = null;
+    } else if (message.type === "error") {
+      job.error = message.error || "Weight tuning failed.";
+      job.status = "failed";
+      job.worker = null;
+    }
+  });
+  worker.on("error", function (error) {
+    job.error = error.message;
+    job.status = "failed";
+    job.worker = null;
+  });
+  worker.on("exit", function (code) {
+    if (job.status === "running" || job.status === "cancelling") {
+      job.error = "Tuning worker exited unexpectedly (code " + code + ").";
+      job.status = "failed";
+      job.worker = null;
+    }
+  });
+  return job;
+}
+
+function requestTuningCancellation(id) {
+  const job = activeTuningJobs.get(id);
+  if (!job) return false;
+  if (job.status !== "queued" && job.status !== "running" && job.status !== "cancelling") {
+    return true;
+  }
+  job.cancelRequested = true;
+  job.status = "cancelling";
+  if (job.worker) job.worker.postMessage({ type: "cancel" });
   return true;
 }
 
@@ -1203,6 +1349,10 @@ function readJson(request) {
 
 async function handleApi(request, response, url) {
   const pathname = url.pathname;
+  if (request.method === "GET" && pathname === "/api/neural-model") {
+    sendJson(response, 200, { model: getNeuralModel() });
+    return;
+  }
   if (request.method === "GET" && pathname === "/api/settings/worker-count") {
     sendJson(response, 200, {
       workerCount: getPreferredWorkerCount(),
@@ -1296,6 +1446,37 @@ async function handleApi(request, response, url) {
     sendJson(response, 200, { tournaments: rows.map(function (row) {
       return getTournament(row.id);
     }) });
+    return;
+  }
+  if (request.method === "POST" && pathname === "/api/tuning") {
+    const body = await readJson(request);
+    const job = createTuningJob(body);
+    sendJson(response, 202, {
+      id: job.id,
+      status: job.status,
+      options: job.options
+    });
+    return;
+  }
+  if (request.method === "GET" && pathname.startsWith("/api/tuning/")) {
+    const id = decodeURIComponent(pathname.slice("/api/tuning/".length));
+    const job = getTuningJob(id);
+    if (!job) {
+      sendJson(response, 404, { error: "Weight-tuning job not found." });
+      return;
+    }
+    sendJson(response, 200, job);
+    return;
+  }
+  if (request.method === "DELETE" && pathname.startsWith("/api/tuning/")) {
+    const id = decodeURIComponent(pathname.slice("/api/tuning/".length));
+    const job = activeTuningJobs.get(id);
+    if (!job) {
+      sendJson(response, 404, { error: "Weight-tuning job not found." });
+      return;
+    }
+    requestTuningCancellation(id);
+    sendJson(response, 202, { id: id, status: job.status });
     return;
   }
   if (request.method === "POST" && pathname === "/api/tournaments") {

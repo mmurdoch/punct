@@ -16,7 +16,10 @@
 
   const weights = {
     opponentWeight: 1.25,
-    centralSpaceWeight: 0.25
+    centralSpaceWeight: 0.25,
+    ownConnectionWeight: 1,
+    mobilityWeight: 0,
+    stackingWeight: 0
   };
 
   return {
@@ -24,7 +27,12 @@
     name: "Defensive connection heuristic",
     chooseAction: function (state, player, options) {
       options = options || {};
-      return Shared.chooseGreedy(state, player, weights, options.random);
+      return Shared.chooseGreedy(
+        state,
+        player,
+        Shared.resolveWeights(options, weights),
+        options.random
+      );
     }
   };
 });

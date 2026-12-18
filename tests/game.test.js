@@ -145,6 +145,44 @@ test("the computer's opening placement avoids every central-hex space", function
   assert.equal(validation.cells.some(function (cellKey) { return Game.CENTER[cellKey]; }), false);
 });
 
+test("the neural computer player returns reproducible legal moves", function () {
+  const state = Game.createInitialState();
+  const player = ComputerPlayers.PLAYERS["connection-neural-1"];
+  const first = player.chooseAction(state, "white", {
+    random: Tournament.createRandom(12345)
+  });
+  const second = player.chooseAction(state, "white", {
+    random: Tournament.createRandom(12345)
+  });
+  assert.deepEqual(first, second);
+  assert.equal(Game.validateAction(state, first, "white").valid, true);
+});
+
+test("the initial neural model uses the supplied optimized parameters", function () {
+  const player = ComputerPlayers.PLAYERS["connection-neural-1"];
+  const model = player.createInitialModel();
+  assert.equal(model.hiddenWeights[0][2], -0.06710278391838075);
+  assert.equal(model.hiddenWeights[1][0], -0.851369401672855);
+  assert.equal(model.hiddenWeights[2][1], 1.2358717805473134);
+  assert.equal(model.hiddenWeights[2][3], -0.20426242244429887);
+  assert.equal(model.hiddenWeights[7][1], -0.04729002313688398);
+  assert.equal(model.hiddenWeights[11][0], 0.1568849451839924);
+  assert.equal(model.hiddenBiases[6], -0.03522689510136843);
+  assert.equal(model.hiddenBiases[8], 0.059070306736975914);
+  assert.equal(model.outputWeights[2], -348.19758711382747);
+  assert.equal(model.outputWeights[5], -1.4438087723289137);
+  assert.equal(model.outputWeights[8], -0.012022699834778905);
+});
+
+test("the neural player honors model overrides and rejects malformed models", function () {
+  const player = ComputerPlayers.PLAYERS["connection-neural-1"];
+  const model = player.createInitialModel();
+  model.hiddenWeights[0][0] = NaN;
+  assert.throws(function () {
+    player.chooseAction(Game.createInitialState(), "white", { model: model });
+  }, /finite/);
+});
+
 test("seeded computer choices are repeatable", function () {
   const first = Game.chooseComputerAction(Game.createInitialState(), "white", {
     strategy: "connection-heuristic-2-defense",

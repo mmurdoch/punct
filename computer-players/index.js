@@ -6,6 +6,7 @@
     ? [
       require("./balanced.js"),
       require("./defensive.js"),
+      require("./neural.js"),
       require("./search.js"),
       require("./search-2.js"),
       require("./search-3.js")
@@ -18,6 +19,17 @@
   implementations.forEach(function (player) {
     players[player.id] = player;
   });
+  const neuralPlayer = players["connection-neural-1"];
+  if (neuralPlayer) {
+    players["connection-neural-baseline"] = {
+      id: "connection-neural-baseline",
+      name: "Neural evaluator baseline",
+      hidden: true,
+      chooseAction: function (state, player, options) {
+        return neuralPlayer.chooseAction(state, player, options);
+      }
+    };
+  }
 
   const api = {
     DEFAULT_PLAYER_ID: "connection-heuristic-1",

@@ -30,11 +30,26 @@ Open **AI comparison** to run reproducible champion/challenger matches. Each col
 
 - **Balanced connection heuristic** (`connection-heuristic-1`): evaluates each candidate move with shortest-connection costs and central-space control. This is the default in regular play.
 - **Defensive connection heuristic** (`connection-heuristic-2-defense`): uses the same one-move evaluation with greater weight on disrupting the opponent and controlling central spaces.
+- **Neural connection evaluator** (`connection-neural-1`): scores candidate positions with a small 5-input, 12-unit ReLU network, initialized with the current best tuned parameters.
 - **Two-ply connection search** (`connection-search-1`): evaluates likely moves, then searches generated opponent replies and chooses the move with the best worst-case result. It searches up to six of its highest-ranked moves, considers at most 700 generated candidates per turn, and can take longer per turn.
 - **Three-ply alpha-beta search** (`connection-search-2`): searches one move, one opponent reply, and a follow-up move using alpha-beta pruning, iterative deepening, and a transposition table. It uses narrow move widths and a fixed search-node cap; regular play also has a 1.5-second time budget. Seeded tournaments use the deterministic node cap for repeatable results.
 - **Four-ply alpha-beta search** (`connection-search-3`): searches one move, an opponent reply, and two more alternating moves using the same pruning and transposition-table approach. It searches its two highest-ranked root moves, uses narrow move widths, a 24-node cap, and a 1.5-second regular-play time budget. Seeded tournaments use the deterministic node cap for repeatable results.
 
 Computer players live in `computer-players/`, separate from the rules engine. Each player module exports an object with a stable `id`, a display `name`, and `chooseAction(state, player, options)`, which returns a legal action or `null`. The optional `options.random` function supplies seeded randomness for repeatable comparisons; `options.timeBudgetMs` can override the search-based players' regular-play time budget. Shared candidate generation and position evaluation are in `computer-players/shared.js`; `computer-players/index.js` registers the players for browser play and tournaments. Keep player IDs stable for stored tournament history. Comparison results use engine version 5 so results from earlier player versions are not pooled with new runs.
+
+### Heuristic weight tuning
+
+Open **AI comparison → Player tuning** to start a background tuning job for the Balanced or Defensive greedy connection heuristic, or the Neural connection evaluator. Heuristic tuning searches opponent connection cost, own connection cost, and central-space control; exposed-piece mobility and elevated stack control remain at zero. Every neural candidate, starting with the first, is a parameter mutation of the current best model and plays against a frozen copy of that model in color-swapped matches. Leave **Candidate settings** blank for continuous neural tuning, and cancel when ready to stop. A candidate scoring above 50% is immediately saved in SQLite as the new active model and becomes the baseline for subsequent candidates. The tuning panel updates after each game with candidate parameter changes and current win/draw/loss totals. The best model JSON is shown in the results. Tuning is available from the local server, not from `file://`; a job runs on one worker and its results are held in memory rather than saved with tournament records.
+
+`ownConnectionWeight` adjusts the value of the evaluator's own-route cost directly. The command-line tuner remains available: `node tune-weights.js` searches heuristic weights or neural model parameters, evaluating candidates in seeded color-swapped matches. Wins score 1, draws 0.5, and losses 0. It reports candidates but does not update defaults automatically. Use `--player connection-heuristic-1`, `--player connection-heuristic-2-defense`, or `--player connection-neural-1`, plus `--trials`, `--pairs`, and `--seed` to control the run.
+
+`--max-plies` can raise or lower the per-game move limit (up to 200). For tuning scores only, games that reach the ply limit without a result count as draws and are identified in the report. Save the full command-line report with `--output`, for example:
+
+```sh
+node tune-weights.js --player connection-heuristic-1 --trials 12 --pairs 4 --seed 12345 --output data/weight-tuning.json
+```
+
+Treat the selected weights as a candidate, not a proven improvement: compare finalists on fresh seeds with more pairs before updating the balanced heuristic's defaults. Both greedy heuristic players accept an optional `weights` object, and the tournament runner accepts `championOptions` and `challengerOptions` for reproducible evaluation.
 
 Expand **Performance diagnostics** in the results to compare stage wall time and process CPU use with summed AI action time, worker runtime, and server event-loop activity. Persistence timings separate match inserts from summary refresh reads, calculations, and writes. CPU figures include worker threads and are process-wide, so simultaneous comparisons share those counters; summary calculation time helps distinguish aggregation work from SQLite access.
 

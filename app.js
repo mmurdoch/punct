@@ -4,6 +4,7 @@
   const Game = window.PunctGame;
   const ComputerPlayers = window.PunctComputerPlayers;
   const Storage = window.PunctStorage;
+  const NeuralPlayer = ComputerPlayers.PLAYERS["connection-neural-1"];
   const CURRENT_RECORD_KEY = "punct.standard.current-record.v1";
   const SVG_NS = "http://www.w3.org/2000/svg";
   const COLORS = {
@@ -78,6 +79,8 @@
   function populateComputerPlayerSelects() {
     const players = Object.keys(ComputerPlayers.PLAYERS).map(function (id) {
       return ComputerPlayers.PLAYERS[id];
+    }).filter(function (player) {
+      return !player.hidden;
     }).sort(function (left, right) {
       return left.name.localeCompare(right.name);
     });
@@ -841,11 +844,24 @@
   function scheduleComputerTurn() {
     if (aiTimer) window.clearTimeout(aiTimer);
     if (isGameOver() || aiPaused || !isComputer(state.turn)) return;
-    aiTimer = window.setTimeout(function () {
+    aiTimer = window.setTimeout(async function () {
       aiTimer = null;
+      const currentState = state;
       const player = state.turn;
+      const playerId = computerPlayerId(player);
+      if (playerId === NeuralPlayer.id) {
+        try {
+          const response = await Storage.request("/neural-model");
+          NeuralPlayer.setDefaultModel(response.model);
+        } catch (error) {
+          updateStatus("Neural model could not be loaded: " + error.message);
+          render();
+          return;
+        }
+      }
+      if (state !== currentState || state.turn !== player || aiPaused) return;
       const action = Game.chooseComputerAction(state, player, {
-        playerId: computerPlayerId(player)
+        playerId: playerId
       });
       if (!action) {
         updateStatus("No legal action was found for the computer.");

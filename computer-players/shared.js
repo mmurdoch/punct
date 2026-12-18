@@ -32,6 +32,13 @@
       targets: targets
     };
   });
+  const DEFAULT_EVALUATION_WEIGHTS = {
+    opponentWeight: 1,
+    centralSpaceWeight: 0.08,
+    ownConnectionWeight: 1,
+    mobilityWeight: 0,
+    stackingWeight: 0
+  };
 
   function opponentOf(player) {
     return player === "white" ? "black" : "white";
@@ -227,17 +234,22 @@
     return 40;
   }
 
-  function evaluatePosition(state, player, weights) {
+  function extractPositionFeatures(state, player) {
     const opponent = opponentOf(player);
     const playerCode = player === "white" ? 1 : 2;
     const opponentCode = opponent === "white" ? 1 : 2;
     const owners = new Uint8Array(Game.BOARD.length);
     let whiteSpaces = 0;
     let blackSpaces = 0;
+    let stackingDifference = 0;
     Game.BOARD.forEach(function (cell, index) {
-      const owner = Game.visibleOwner(state, cell.key);
+      const top = Game.getTop(state, cell.key);
+      const owner = top ? top.owner : null;
       if (owner === "white") owners[index] = 1;
       else if (owner === "black") owners[index] = 2;
+      if (top) {
+        stackingDifference += (owner === player ? 1 : -1) * top.level;
+      }
       if (!Game.CENTER[cell.key]) return;
       if (owner === "white") whiteSpaces += 1;
       else if (owner === "black") blackSpaces += 1;
@@ -251,25 +263,62 @@
     const spaceDifference = player === "white"
       ? whiteSpaces - blackSpaces
       : blackSpaces - whiteSpaces;
-    return (opponentCost * weights.opponentWeight - ownCost) * 10 +
-      spaceDifference * weights.centralSpaceWeight;
+    let mobilityDifference = 0;
+    Object.keys(state.pieces).forEach(function (pieceId) {
+      const piece = state.pieces[pieceId];
+      if (!Game.pieceIsMovable(state, piece)) return;
+      mobilityDifference += piece.owner === player ? 1 : -1;
+    });
+    return {
+      opponentConnection: opponentCost / 40,
+      ownConnection: ownCost / 40,
+      centralSpace: spaceDifference / 19,
+      mobility: mobilityDifference / 18,
+      stacking: stackingDifference / 324
+    };
   }
 
-  function rankActions(state, actor, perspective, weights, random) {
+  function evaluateFeatures(features, weights) {
+    weights = weights || DEFAULT_EVALUATION_WEIGHTS;
+    const ownConnectionWeight = weights.ownConnectionWeight === undefined
+      ? DEFAULT_EVALUATION_WEIGHTS.ownConnectionWeight
+      : weights.ownConnectionWeight;
+    const mobilityWeight = weights.mobilityWeight === undefined
+      ? DEFAULT_EVALUATION_WEIGHTS.mobilityWeight
+      : weights.mobilityWeight;
+    const stackingWeight = weights.stackingWeight === undefined
+      ? DEFAULT_EVALUATION_WEIGHTS.stackingWeight
+      : weights.stackingWeight;
+    return features.opponentConnection * 400 * weights.opponentWeight -
+      features.ownConnection * 400 * ownConnectionWeight +
+      features.centralSpace * 19 * weights.centralSpaceWeight +
+      features.mobility * 18 * mobilityWeight +
+      features.stacking * 324 * stackingWeight;
+  }
+
+  function evaluatePosition(state, player, weights) {
+    return evaluateFeatures(extractPositionFeatures(state, player), weights);
+  }
+
+  function rankActions(state, actor, perspective, weights, random, includeFeatures) {
     random = random || Math.random;
     return generateCandidates(state, actor, random).map(function (action) {
       const trial = Game.cloneState(state);
       const applied = Game.applyAction(trial, action, actor);
       if (!applied.valid) return null;
       let score;
+      let features = null;
       if (trial.winner === perspective) {
         score = 100000;
       } else if (trial.winner === opponentOf(perspective)) {
         score = -100000;
       } else {
-        score = evaluatePosition(trial, perspective, weights) + random() * 0.4;
+        features = extractPositionFeatures(trial, perspective);
+        score = evaluateFeatures(features, weights) + random() * 0.4;
       }
-      return { action: action, score: score, state: trial };
+      const rankedAction = { action: action, score: score, state: trial };
+      if (includeFeatures) rankedAction.features = features;
+      return rankedAction;
     }).filter(Boolean).sort(function (left, right) {
       return right.score - left.score;
     });
@@ -280,10 +329,31 @@
     return actions.length ? actions[0].action : null;
   }
 
+  function resolveWeights(options, defaults) {
+    const weights = options && options.weights;
+    defaults = defaults || DEFAULT_EVALUATION_WEIGHTS;
+    if (!weights) return defaults;
+    if (typeof weights !== "object") {
+      throw new Error("Heuristic weights must be an object of finite numbers.");
+    }
+    const resolved = {};
+    Object.keys(defaults).forEach(function (name) {
+      const value = weights[name];
+      if (value !== undefined && !Number.isFinite(value)) {
+        throw new Error("Heuristic weights must be an object of finite numbers.");
+      }
+      resolved[name] = value === undefined ? defaults[name] : value;
+    });
+    return resolved;
+  }
+
   return {
     evaluatePosition: evaluatePosition,
+    extractPositionFeatures: extractPositionFeatures,
+    evaluateFeatures: evaluateFeatures,
     generateCandidates: generateCandidates,
     chooseGreedy: chooseGreedy,
-    rankActions: rankActions
+    rankActions: rankActions,
+    resolveWeights: resolveWeights
   };
 });

@@ -15,16 +15,29 @@
     cancel: document.getElementById("cancel-tournament"),
     progress: document.getElementById("tournament-progress"),
     status: document.getElementById("tournament-status"),
-    results: document.getElementById("tournament-results")
+    results: document.getElementById("tournament-results"),
+    tuningPlayer: document.getElementById("tuning-player"),
+    tuningTrials: document.getElementById("tuning-trials"),
+    tuningPairs: document.getElementById("tuning-pairs"),
+    tuningSeed: document.getElementById("tuning-seed"),
+    tuningRun: document.getElementById("run-tuning"),
+    tuningCancel: document.getElementById("cancel-tuning"),
+    tuningProgress: document.getElementById("tuning-progress"),
+    tuningStatus: document.getElementById("tuning-status"),
+    tuningResults: document.getElementById("tuning-results")
   };
   let running = false;
+  let tuningRunning = false;
   let workerSettingsAvailable = true;
   let activeTournamentId = null;
+  let activeTuningId = null;
   let pollTimer = null;
+  let tuningPollTimer = null;
 
   function populatePlayers() {
     Object.keys(Tournament.PLAYERS).forEach(function (playerId) {
       const player = Tournament.PLAYERS[playerId];
+      if (player.hidden) return;
       [elements.champion, elements.challenger].forEach(function (select) {
         const option = document.createElement("option");
         option.value = playerId;
@@ -38,19 +51,36 @@
 
   function setRunning(value) {
     running = value;
-    elements.run.disabled = value;
-    elements.cancel.hidden = !value;
+    updateBusyState();
+  }
+
+  function setTuningRunning(value) {
+    tuningRunning = value;
+    updateBusyState();
+  }
+
+  function updateBusyState() {
+    const busy = running || tuningRunning;
+    elements.run.disabled = busy;
+    elements.cancel.hidden = !running;
+    elements.tuningRun.disabled = busy;
+    elements.tuningCancel.hidden = !tuningRunning || !activeTuningId;
     [
       elements.champion,
       elements.challenger,
       elements.pairs,
       elements.seed,
       elements.workers,
-      elements.newSeed
+      elements.newSeed,
+      elements.tuningPlayer,
+      elements.tuningTrials,
+      elements.tuningPairs,
+      elements.tuningSeed
     ].forEach(function (input) {
-      input.disabled = value;
+      input.disabled = busy;
     });
-    elements.progress.hidden = !value;
+    elements.progress.hidden = !running;
+    elements.tuningProgress.hidden = !tuningRunning;
   }
 
   function winMethodName(method) {
@@ -630,8 +660,251 @@
     }
   }
 
+  function renderTuningResult(result, progress) {
+    elements.tuningResults.replaceChildren();
+    function baselineName(index) {
+      return Number.isInteger(index) ? "candidate " + (index + 1) : "starting model";
+    }
+    const completedCandidates = result
+      ? result.candidates
+      : progress && progress.candidates || [];
+    const currentCandidate = progress && progress.currentCandidate;
+    if (result && !result.candidates.length && !currentCandidate) {
+      const empty = document.createElement("p");
+      empty.textContent = "No complete candidate finished before tuning stopped.";
+      elements.tuningResults.appendChild(empty);
+      return;
+    }
+
+    if (result) {
+      const summary = document.createElement("section");
+      summary.className = "comparison-analysis";
+      const heading = document.createElement("h3");
+      heading.textContent = result.best
+        ? "Best candidate · " + formatPercent(result.best.score.value)
+        : "No best candidate available";
+      summary.appendChild(heading);
+      if (result.best) {
+        const weights = document.createElement("pre");
+        weights.className = "tuning-best-weights";
+        weights.textContent = result.best.model
+          ? "Neural model (options.model):\n" + JSON.stringify(result.best.model, null, 2)
+          : JSON.stringify(result.best.weights, null, 2);
+        summary.appendChild(weights);
+        const score = document.createElement("p");
+        score.textContent = result.best.score.wins + " wins, " +
+          result.best.score.draws + " draws, " +
+          result.best.score.losses + " losses across " +
+          result.best.score.games + " games (" +
+          result.best.score.unfinished + " unfinished counted as draws).";
+        summary.appendChild(score);
+      }
+      const note = document.createElement("p");
+      note.className = "analysis-method";
+      note.textContent = result.modelAutoUpdated
+        ? "The best neural model beat the previous best and was saved as the new active model. " +
+          "Validate it on fresh seeds before drawing conclusions."
+        : "Exploratory score against the baseline settings; not an independent validation. " +
+          "No model was automatically changed.";
+      summary.appendChild(note);
+      elements.tuningResults.appendChild(summary);
+    }
+
+    if (!completedCandidates.length && !currentCandidate) return;
+    const table = document.createElement("table");
+    const header = document.createElement("tr");
+    ["Candidate", "Changed parameters", "Games", "Wins", "Draws", "Losses", "Score", "Outcome"]
+      .forEach(function (label) {
+        const cell = document.createElement("th");
+        cell.textContent = label;
+        header.appendChild(cell);
+      });
+    table.appendChild(header);
+
+    function addCandidateRow(candidate, inProgress) {
+      const row = document.createElement("tr");
+      if (inProgress) row.className = "tuning-candidate-in-progress";
+      const parameters = document.createElement("div");
+      if (candidate.changedParameters && candidate.changedParameters.length) {
+        const list = document.createElement("ul");
+        candidate.changedParameters.forEach(function (parameter) {
+          const item = document.createElement("li");
+          item.textContent = parameter.name + ": " +
+            Number(parameter.before).toPrecision(5) + " → " +
+            Number(parameter.after).toPrecision(5);
+          list.appendChild(item);
+        });
+        parameters.appendChild(list);
+      } else {
+        parameters.textContent = "Unchanged baseline";
+      }
+      const score = candidate.score;
+      const games = inProgress ? candidate.completedGames : score.games;
+      const values = [
+        inProgress
+          ? "Candidate " + (candidate.index + 1) + " (running)"
+          : "Candidate " + (candidate.index + 1),
+        null,
+        games + (inProgress ? "/" + candidate.totalGames : ""),
+        score.wins,
+        score.draws,
+        score.losses,
+        games ? formatPercent(score.value) : "—",
+        inProgress
+          ? "Testing vs " + baselineName(candidate.baselineCandidateIndex)
+          : candidate.promoted ? "New baseline" : "Not promoted"
+      ];
+      values.forEach(function (value, index) {
+        const cell = document.createElement("td");
+        if (index === 1) cell.appendChild(parameters);
+        else cell.textContent = String(value);
+        row.appendChild(cell);
+      });
+      table.appendChild(row);
+    }
+
+    completedCandidates.forEach(function (candidate) {
+      addCandidateRow(candidate, false);
+    });
+    if (currentCandidate) addCandidateRow(currentCandidate, true);
+    const candidateList = document.createElement("div");
+    candidateList.className = "tuning-candidate-list";
+    candidateList.appendChild(table);
+    elements.tuningResults.appendChild(candidateList);
+    candidateList.scrollTop = candidateList.scrollHeight;
+  }
+
+  function showTuning(job) {
+    const progress = job.progress || {};
+    const total = progress.totalTrials === undefined
+      ? job.options.trials
+      : progress.totalTrials;
+    const completed = progress.completedTrials || 0;
+    const currentCandidate = progress.currentCandidate;
+    const candidateFraction = currentCandidate && currentCandidate.totalGames
+      ? currentCandidate.completedGames / currentCandidate.totalGames
+      : 0;
+    const isContinuous = total === null;
+    elements.tuningProgress.max = isContinuous ? 1 : Math.max(1, total);
+    elements.tuningProgress.value = isContinuous
+      ? candidateFraction
+      : Math.min(total, completed + candidateFraction);
+    renderTuningResult(job.result, progress);
+
+    if (["completed", "cancelled", "failed"].includes(job.status)) {
+      activeTuningId = null;
+      window.sessionStorage.removeItem("punct.activeTuningId");
+      setTuningRunning(false);
+      elements.tuningStatus.textContent = job.status === "completed"
+        ? job.result && job.result.modelAutoUpdated
+          ? "Tuning complete; the improved neural model was automatically saved and activated."
+          : job.options.playerId === "connection-neural-1"
+            ? "Tuning complete; no candidate beat the previous best neural model, so it remains unchanged."
+            : "Tuning complete; review the candidate settings below."
+        : job.status === "cancelled"
+          ? "Tuning cancelled; completed candidates are shown below."
+          : "Tuning failed: " + (job.error || "see the server log.");
+      return false;
+    }
+
+    const candidateText = currentCandidate
+      ? " · candidate " + (currentCandidate.index + 1) + " vs baseline " +
+        (Number.isInteger(currentCandidate.baselineCandidateIndex)
+          ? "candidate " + (currentCandidate.baselineCandidateIndex + 1)
+          : "starting model") + ", game " +
+        currentCandidate.completedGames + " of " + currentCandidate.totalGames +
+        " (" + currentCandidate.score.wins + " wins, " +
+        currentCandidate.score.draws + " draws, " +
+        currentCandidate.score.losses + " losses)"
+      : "";
+    elements.tuningStatus.textContent = (isContinuous
+      ? "Completed " + completed + " candidates"
+      : "Completed " + completed + " of " + total + " candidate settings") +
+      " · active baseline: " + (Number.isInteger(progress.baselineCandidateIndex)
+        ? "candidate " + (progress.baselineCandidateIndex + 1)
+        : "starting model") +
+      candidateText +
+      (job.status === "cancelling" ? " · cancelling…" : "…");
+    return true;
+  }
+
+  async function pollTuning() {
+    if (!activeTuningId) return;
+    try {
+      const job = await Storage.request("/tuning/" + encodeURIComponent(activeTuningId));
+      if (showTuning(job)) tuningPollTimer = window.setTimeout(pollTuning, 500);
+    } catch (error) {
+      elements.tuningStatus.textContent = "Could not read tuning progress: " + error.message;
+      activeTuningId = null;
+      window.sessionStorage.removeItem("punct.activeTuningId");
+      setTuningRunning(false);
+    }
+  }
+
+  async function startTuning() {
+    if (running || tuningRunning) return;
+    const isNeural = elements.tuningPlayer.value === "connection-neural-1";
+    const trialsValue = elements.tuningTrials.value.trim();
+    const trials = trialsValue ? Number(trialsValue) : null;
+    const pairs = Number(elements.tuningPairs.value);
+    const seed = Number(elements.tuningSeed.value);
+    if (trials === null && !isNeural) {
+      elements.tuningStatus.textContent =
+        "Enter 1 to 100 candidate settings for heuristic tuning.";
+      return;
+    }
+    if (trials !== null && (!Number.isInteger(trials) || trials < 1 || trials > 100)) {
+      elements.tuningStatus.textContent = "Choose 1 to 100 candidate settings.";
+      return;
+    }
+    if (!Number.isInteger(pairs) || pairs < 1 || pairs > 50) {
+      elements.tuningStatus.textContent = "Choose 1 to 50 color-swapped pairs per candidate.";
+      return;
+    }
+    if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
+      elements.tuningStatus.textContent = "Choose a seed from 0 to 4294967295.";
+      return;
+    }
+
+    setTuningRunning(true);
+    elements.tuningStatus.textContent = "Starting tuning…";
+    elements.tuningResults.replaceChildren();
+    try {
+      const job = await Storage.request("/tuning", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerId: elements.tuningPlayer.value,
+          trials: trials,
+          pairs: pairs,
+          seed: seed
+        })
+      });
+      activeTuningId = job.id;
+      window.sessionStorage.setItem("punct.activeTuningId", activeTuningId);
+      updateBusyState();
+      pollTuning();
+    } catch (error) {
+      elements.tuningStatus.textContent = "Tuning could not start: " + error.message;
+      setTuningRunning(false);
+    }
+  }
+
+  async function cancelTuning() {
+    if (!activeTuningId) return;
+    elements.tuningStatus.textContent =
+      "Cancellation requested; the current computer decision will finish first…";
+    try {
+      await Storage.request("/tuning/" + encodeURIComponent(activeTuningId), {
+        method: "DELETE"
+      });
+    } catch (error) {
+      elements.tuningStatus.textContent = "Could not cancel tuning: " + error.message;
+    }
+  }
+
   async function startComparison() {
-    if (running) return;
+    if (running || tuningRunning) return;
     if (!await saveWorkerPreference()) return;
     setRunning(true);
     elements.status.textContent = "Starting parallel comparison…";
@@ -669,6 +942,8 @@
   }
 
   elements.run.addEventListener("click", startComparison);
+  elements.tuningRun.addEventListener("click", startTuning);
+  elements.tuningCancel.addEventListener("click", cancelTuning);
   elements.workers.addEventListener("change", saveWorkerPreference);
   elements.cancel.addEventListener("click", cancelComparison);
   elements.newSeed.addEventListener("click", function () {
@@ -683,6 +958,12 @@
   });
 
   populatePlayers();
+  const savedTuningId = window.sessionStorage.getItem("punct.activeTuningId");
+  if (savedTuningId) {
+    activeTuningId = savedTuningId;
+    setTuningRunning(true);
+    pollTuning();
+  }
   const settingsLoad = window.location.protocol === "file:"
     ? Promise.resolve().then(function () {
       workerSettingsAvailable = false;

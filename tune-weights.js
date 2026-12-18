@@ -1,0 +1,474 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const Tournament = require("./tournament.js");
+const NeuralPlayer = require("./computer-players/neural.js");
+
+const DEFAULT_WEIGHTS = {
+  "connection-heuristic-1": {
+    opponentWeight: 1,
+    centralSpaceWeight: 0.08,
+    ownConnectionWeight: 1,
+    mobilityWeight: 0,
+    stackingWeight: 0
+  },
+  "connection-heuristic-2-defense": {
+    opponentWeight: 1.25,
+    centralSpaceWeight: 0.25,
+    ownConnectionWeight: 1,
+    mobilityWeight: 0,
+    stackingWeight: 0
+  }
+};
+const MAX_TRIALS = 100;
+const MAX_PAIRS = 50;
+const NEURAL_PLAYER_ID = "connection-neural-1";
+const NEURAL_INPUT_NAMES = [
+  "opponentConnection",
+  "ownConnection",
+  "centralSpace",
+  "mobility",
+  "stacking"
+];
+
+function parseInteger(value, name, minimum, maximum) {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < minimum || parsed > maximum) {
+    throw new Error(name + " must be an integer from " + minimum + " to " + maximum + ".");
+  }
+  return parsed;
+}
+
+function parseArgs(args) {
+  const options = {
+    playerId: "connection-heuristic-1",
+    trials: 8,
+    pairs: 2,
+    seed: 1,
+    maxPlies: Tournament.DEFAULT_MAX_PLIES,
+    output: null
+  };
+  const limits = {
+    "--trials": ["trials", 1, MAX_TRIALS],
+    "--pairs": ["pairs", 1, MAX_PAIRS],
+    "--seed": ["seed", 0, 4294967295],
+    "--max-plies": ["maxPlies", 1, Tournament.DEFAULT_MAX_PLIES]
+  };
+  for (let index = 0; index < args.length; index += 1) {
+    const name = args[index];
+    if (name === "--player") {
+      if (!args[index + 1]) throw new Error("--player requires a player id.");
+      options.playerId = args[index + 1];
+      index += 1;
+    } else if (name === "--output") {
+      if (!args[index + 1]) throw new Error("--output requires a file path.");
+      options.output = args[index + 1];
+      index += 1;
+    } else if (limits[name]) {
+      if (!args[index + 1]) throw new Error(name + " requires a value.");
+      const limit = limits[name];
+      options[limit[0]] = parseInteger(args[index + 1], name, limit[1], limit[2]);
+      index += 1;
+    } else {
+      throw new Error("Unknown option: " + name);
+    }
+  }
+  return options;
+}
+
+function normalizeOptions(options) {
+  options = options || {};
+  const playerId = options.playerId || "connection-heuristic-1";
+  if (playerId !== NEURAL_PLAYER_ID &&
+      !Object.prototype.hasOwnProperty.call(DEFAULT_WEIGHTS, playerId)) {
+    throw new Error("Choose a connection heuristic or the neural evaluator to tune.");
+  }
+  const trials = options.trials === undefined ? 8 : options.trials;
+  const pairs = options.pairs === undefined ? 2 : options.pairs;
+  const seed = options.seed === undefined ? 1 : options.seed;
+  const maxPlies = options.maxPlies === undefined
+    ? Tournament.DEFAULT_MAX_PLIES
+    : options.maxPlies;
+  if (trials === null && playerId !== NEURAL_PLAYER_ID) {
+    throw new Error("Continuous tuning is only available for the neural evaluator.");
+  }
+  if (trials !== null &&
+      (!Number.isInteger(trials) || trials < 1 || trials > MAX_TRIALS)) {
+    throw new Error("trials must be an integer from 1 to " + MAX_TRIALS + ".");
+  }
+  if (!Number.isInteger(pairs) || pairs < 1 || pairs > MAX_PAIRS) {
+    throw new Error("pairs must be an integer from 1 to " + MAX_PAIRS + ".");
+  }
+  if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
+    throw new Error("seed must be an integer from 0 to 4294967295.");
+  }
+  if (!Number.isInteger(maxPlies) || maxPlies < 1 ||
+      maxPlies > Tournament.DEFAULT_MAX_PLIES) {
+    throw new Error("maxPlies must be an integer from 1 to " +
+      Tournament.DEFAULT_MAX_PLIES + ".");
+  }
+  return {
+    playerId: playerId,
+    trials: trials,
+    pairs: pairs,
+    seed: seed,
+    maxPlies: maxPlies
+  };
+}
+
+function createCandidates(trials, seed, baselineWeights) {
+  baselineWeights = baselineWeights || DEFAULT_WEIGHTS["connection-heuristic-1"];
+  const random = Tournament.createRandom((seed ^ 0x9E3779B9) >>> 0);
+  const candidates = [Object.assign({}, baselineWeights)];
+  const seen = Object.create(null);
+  seen[
+    baselineWeights.opponentWeight + ":" +
+    baselineWeights.centralSpaceWeight + ":" +
+    baselineWeights.ownConnectionWeight
+  ] = true;
+  while (candidates.length < trials) {
+    const candidate = {
+      opponentWeight: random() * 3,
+      centralSpaceWeight: random(),
+      ownConnectionWeight: random() * 3,
+      mobilityWeight: baselineWeights.mobilityWeight,
+      stackingWeight: baselineWeights.stackingWeight
+    };
+    const key = candidate.opponentWeight.toFixed(8) + ":" +
+      candidate.centralSpaceWeight.toFixed(8) + ":" +
+      candidate.ownConnectionWeight.toFixed(8);
+    if (seen[key]) continue;
+    seen[key] = true;
+    candidates.push(candidate);
+  }
+  return candidates;
+}
+
+function changedWeights(candidate, baseline) {
+  return Object.keys(candidate).filter(function (name) {
+    return candidate[name] !== baseline[name];
+  }).map(function (name) {
+    return {
+      name: name,
+      before: baseline[name],
+      after: candidate[name]
+    };
+  });
+}
+
+function copyModel(model) {
+  return {
+    hiddenWeights: model.hiddenWeights.map(function (weights) { return weights.slice(); }),
+    hiddenBiases: model.hiddenBiases.slice(),
+    outputWeights: model.outputWeights.slice(),
+    outputBias: model.outputBias
+  };
+}
+
+function createNeuralCandidates(trials, seed, baselineModel) {
+  baselineModel = baselineModel || NeuralPlayer.createInitialModel();
+  const generator = createNeuralCandidateGenerator(seed);
+  const candidates = [];
+  while (candidates.length < trials) {
+    candidates.push(generator.next(baselineModel));
+  }
+  return candidates;
+}
+
+function createNeuralCandidateGenerator(seed) {
+  const random = Tournament.createRandom((seed ^ 0x85EBCA6B) >>> 0);
+  const locations = [];
+  for (let unit = 0; unit < 12; unit += 1) {
+    for (let input = 0; input < 5; input += 1) {
+      locations.push({ group: "hiddenWeights", unit: unit, index: input });
+    }
+    locations.push({ group: "hiddenBiases", unit: unit });
+    locations.push({ group: "outputWeights", unit: unit });
+  }
+  return {
+    next: function (baselineModel) {
+      const model = copyModel(baselineModel);
+      const availableLocations = locations.slice();
+      const mutationCount = Math.min(6, availableLocations.length);
+      const candidateChanges = [];
+      for (let mutation = 0; mutation < mutationCount; mutation += 1) {
+        const location = availableLocations.splice(
+          Math.floor(random() * availableLocations.length),
+          1
+        )[0];
+        const values = location.group === "hiddenWeights"
+          ? model.hiddenWeights[location.unit]
+          : location.group === "hiddenBiases"
+            ? model.hiddenBiases
+            : model.outputWeights;
+        const index = location.group === "hiddenWeights" ? location.index : location.unit;
+        const originalValue = values[index];
+        const scale = Math.max(0.1, Math.abs(originalValue) * 0.25);
+        const offset = random() * 2 - 1;
+        const changedValue = originalValue + offset * scale;
+        values[index] = changedValue === originalValue
+          ? originalValue + (offset < 0 ? -scale : scale)
+          : changedValue;
+        candidateChanges.push({
+          name: location.group === "hiddenWeights"
+            ? "hiddenWeights[" + location.unit + "][" + location.index + "] (" +
+              NEURAL_INPUT_NAMES[location.index] + ")"
+            : location.group + "[" + location.unit + "]",
+          before: originalValue,
+          after: values[index]
+        });
+      }
+      return {
+        model: model,
+        mutations: mutationCount,
+        changedParameters: candidateChanges
+      };
+    }
+  };
+}
+
+function scoreMatches(matches, challengerId) {
+  const score = {
+    wins: 0,
+    draws: 0,
+    losses: 0,
+    unfinished: 0,
+    points: 0,
+    games: 0,
+    value: 0
+  };
+  matches.forEach(function (match) {
+    score.games += 1;
+    if (match.status !== "completed") {
+      score.unfinished += 1;
+      score.draws += 1;
+      score.points += 0.5;
+      return;
+    }
+    if (match.winnerId === challengerId) {
+      score.wins += 1;
+      score.points += 1;
+    } else if (match.winnerId) {
+      score.losses += 1;
+    } else {
+      score.draws += 1;
+      score.points += 0.5;
+    }
+  });
+  if (!score.games) throw new Error("No tuning games were available to score.");
+  score.value = score.points / score.games;
+  return score;
+}
+
+async function tune(options) {
+  const settings = normalizeOptions(options);
+  const isNeural = settings.playerId === NEURAL_PLAYER_ID;
+  const baselineWeights = isNeural ? null : DEFAULT_WEIGHTS[settings.playerId];
+  const baselineModel = isNeural
+    ? NeuralPlayer.validateModel(options && options.baselineModel ||
+      NeuralPlayer.createInitialModel())
+    : null;
+  let currentBaselineModel = isNeural ? copyModel(baselineModel) : null;
+  let baselineCandidateIndex = null;
+  const championId = isNeural ? "connection-neural-baseline" : settings.playerId;
+  const challengerId = isNeural
+    ? NEURAL_PLAYER_ID
+    : settings.playerId === "connection-heuristic-1"
+      ? "connection-heuristic-2-defense"
+      : "connection-heuristic-1";
+  const isCancelled = options && options.isCancelled || function () { return false; };
+  const onProgress = options && options.onProgress || function () {};
+  const neuralCandidateGenerator = isNeural
+    ? createNeuralCandidateGenerator(settings.seed)
+    : null;
+  const candidates = isNeural
+    ? null
+    : createCandidates(settings.trials, settings.seed, baselineWeights).map(function (weights) {
+      return {
+        weights: weights,
+        changedParameters: changedWeights(weights, baselineWeights)
+      };
+    });
+  const results = [];
+  let best = null;
+  function progressCandidates() {
+    return results.map(function (result) {
+      return {
+        index: result.index,
+        baselineCandidateIndex: result.baselineCandidateIndex,
+        mutations: result.mutations || 0,
+        changedParameters: result.changedParameters,
+        score: result.score,
+        promoted: result.promoted
+      };
+    });
+  }
+
+  let totalCompletedCandidates = 0;
+  let index = 0;
+  while (!isCancelled() && (settings.trials === null || index < settings.trials)) {
+    const candidate = isNeural
+      ? neuralCandidateGenerator.next(currentBaselineModel)
+      : candidates[index];
+    const candidateOptions = isNeural
+      ? { model: candidate.model }
+      : { weights: candidate.weights };
+    const candidateMatches = [];
+    const currentCandidateProgress = function () {
+      return {
+        index: index,
+        baselineCandidateIndex: baselineCandidateIndex,
+        mutations: candidate.mutations || 0,
+        changedParameters: candidate.changedParameters,
+        completedGames: candidateMatches.length,
+        totalGames: settings.pairs * 2,
+        score: candidateMatches.length
+          ? scoreMatches(candidateMatches, challengerId)
+          : {
+            wins: 0,
+            draws: 0,
+            losses: 0,
+            unfinished: 0,
+            points: 0,
+            games: 0,
+            value: 0
+          }
+      };
+    };
+    onProgress({
+      phase: "evaluating",
+      completedTrials: index,
+      totalTrials: settings.trials,
+      baselineCandidateIndex: baselineCandidateIndex,
+      currentCandidate: currentCandidateProgress(),
+      candidates: progressCandidates()
+    });
+    const tournament = await Tournament.run({
+      championId: championId,
+      challengerId: challengerId,
+      championOptions: isNeural
+        ? { model: copyModel(currentBaselineModel) }
+        : { weights: baselineWeights },
+      challengerOptions: candidateOptions,
+      pairs: settings.pairs,
+      seed: settings.seed,
+      maxPlies: settings.maxPlies,
+      isCancelled: isCancelled,
+      onMatch: function (match) {
+        candidateMatches.push(match);
+        onProgress({
+          phase: "evaluating",
+          completedTrials: index,
+          totalTrials: settings.trials,
+          baselineCandidateIndex: baselineCandidateIndex,
+          currentCandidate: currentCandidateProgress(),
+          candidates: progressCandidates()
+        });
+      }
+    });
+    if (tournament.cancelled ||
+        tournament.matches.length !== settings.pairs * 2) {
+      if (isCancelled()) break;
+      throw new Error("A tuning evaluation ended before all color-swapped games completed.");
+    }
+    const score = scoreMatches(tournament.matches, challengerId);
+    const result = {
+      index: index,
+      baselineCandidateIndex: baselineCandidateIndex,
+      score: score,
+      changedParameters: candidate.changedParameters,
+      promoted: false
+    };
+    if (isNeural) {
+      result.model = candidate.model;
+      result.mutations = candidate.mutations;
+    }
+    else result.weights = candidate.weights;
+    if (isNeural) {
+      if (score.value > 0.5) {
+        result.promoted = true;
+        best = result;
+        currentBaselineModel = copyModel(candidate.model);
+        baselineCandidateIndex = index;
+        if (typeof options.onImprovement === "function") {
+          options.onImprovement({
+            playerId: settings.playerId,
+            candidateIndex: index,
+            score: score,
+            model: copyModel(currentBaselineModel)
+          });
+        }
+      }
+      if (!best || (!best.promoted && score.value > best.score.value)) best = result;
+    } else if (!best || score.value > best.score.value) {
+      best = result;
+    }
+    results.push(result);
+    if (results.length > 100) results.shift();
+    totalCompletedCandidates += 1;
+    onProgress({
+      phase: "evaluating",
+      completedTrials: totalCompletedCandidates,
+      totalTrials: settings.trials,
+      baselineCandidateIndex: baselineCandidateIndex,
+      currentCandidate: null,
+      candidates: progressCandidates(),
+      latestResult: result
+    });
+    index += 1;
+  }
+
+  const result = {
+    playerId: settings.playerId,
+    opponentId: championId,
+    opponentName: isNeural ? "Neural evaluator baseline" : Tournament.PLAYERS[championId].name,
+    seed: settings.seed,
+    pairsPerCandidate: settings.pairs,
+    gamesPerCandidate: settings.pairs * 2,
+    maxPlies: settings.maxPlies,
+    cancelled: isCancelled(),
+    completedTrials: totalCompletedCandidates,
+    best: best,
+    candidates: results
+  };
+  if (isNeural) result.baselineModel = baselineModel;
+  else result.baselineWeights = baselineWeights;
+  return result;
+}
+
+async function main(args) {
+  const options = parseArgs(args);
+  const result = await tune(options);
+  const serialized = JSON.stringify(result, null, 2) + "\n";
+  if (options.output) {
+    const outputPath = path.resolve(options.output);
+    fs.writeFileSync(outputPath, serialized, "utf8");
+    console.log("Saved tuning results to " + outputPath);
+    console.log("Best candidate: " + JSON.stringify(
+      result.best.model || result.best.weights
+    ));
+    console.log("Score: " + result.best.score.wins + " wins, " +
+      result.best.score.draws + " draws, " + result.best.score.losses + " losses (" +
+      result.best.score.unfinished + " unfinished game(s) counted as draws).");
+  } else {
+    process.stdout.write(serialized);
+  }
+}
+
+if (require.main === module) {
+  main(process.argv.slice(2)).catch(function (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = {
+  DEFAULT_WEIGHTS: DEFAULT_WEIGHTS,
+  parseArgs: parseArgs,
+  normalizeOptions: normalizeOptions,
+  createCandidates: createCandidates,
+  createNeuralCandidates: createNeuralCandidates,
+  scoreMatches: scoreMatches,
+  tune: tune
+};

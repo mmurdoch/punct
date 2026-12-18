@@ -5,18 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f3efe8">
   <title>PÜNCT — AI comparison</title>
-  <link rel="stylesheet" href="styles.css?v=confidence-chart-1">
+  <link rel="stylesheet" href="styles.css?v=weight-tuning-1">
   <script defer src="game.js"></script>
   <script defer src="computer-players/shared.js"></script>
   <script defer src="computer-players/balanced.js"></script>
   <script defer src="computer-players/defensive.js"></script>
+  <script defer src="computer-players/neural.js"></script>
   <script defer src="computer-players/search.js"></script>
   <script defer src="computer-players/search-2.js"></script>
   <script defer src="computer-players/search-3.js"></script>
   <script defer src="computer-players/index.js"></script>
   <script defer src="tournament.js?v=sequential-score-1"></script>
   <script defer src="storage.js"></script>
-  <script defer src="comparison.js?v=confidence-chart-1"></script>
+  <script defer src="comparison.js?v=weight-tuning-1"></script>
 </head>
 <body>
   <main class="app-shell">
@@ -81,10 +82,48 @@
       <section class="tournament-results" id="tournament-results" aria-live="polite" aria-label="Comparison results"></section>
     </section>
 
+    <section class="comparison-panel tuning-panel" aria-labelledby="tuning-title">
+      <div class="section-title-row">
+        <h2 id="tuning-title">Player tuning</h2>
+        <span class="standard-pill">EXPERIMENTAL</span>
+      </div>
+      <p class="section-hint">Search heuristic weights or neural-network parameters by playing seeded matches against the player's current baseline. Each neural candidate plays color-swapped matches against the active best neural model, held fixed throughout that tuning run. This runs on one server worker; a candidate is saved as the new active model only if it beats that baseline.</p>
+      <div class="comparison-fields">
+        <label class="comparison-field" for="tuning-player">
+          <span class="field-label">Computer player</span>
+          <select id="tuning-player" class="select-input">
+            <option value="connection-heuristic-1">Balanced connection heuristic</option>
+            <option value="connection-heuristic-2-defense">Defensive connection heuristic</option>
+            <option value="connection-neural-1">Neural connection evaluator</option>
+          </select>
+        </label>
+        <label class="comparison-field" for="tuning-trials">
+          <span class="field-label">Candidate settings</span>
+          <input id="tuning-trials" class="select-input" type="number" min="1" max="100" step="1" value="" placeholder="Optional for neural tuning">
+          <small class="field-hint">For neural tuning, leave blank to continue until cancelled. Better candidates become the new baseline immediately. Heuristic tuning requires 1–100 candidates.</small>
+        </label>
+        <label class="comparison-field" for="tuning-pairs">
+          <span class="field-label">Color-swapped pairs per candidate</span>
+          <input id="tuning-pairs" class="select-input" type="number" min="1" max="50" step="1" value="2">
+        </label>
+        <label class="comparison-field" for="tuning-seed">
+          <span class="field-label">Starting seed</span>
+          <input id="tuning-seed" class="select-input" type="number" min="0" max="4294967295" step="1" value="20261128">
+        </label>
+      </div>
+      <div class="tournament-actions">
+        <button class="button button-primary" id="run-tuning" type="button">Start tuning</button>
+        <button class="button button-quiet" id="cancel-tuning" type="button" hidden>Cancel tuning</button>
+      </div>
+      <progress id="tuning-progress" max="1" value="0" hidden></progress>
+      <p class="tournament-status" id="tuning-status" aria-live="polite">No tuning has been run yet.</p>
+      <section class="tuning-results" id="tuning-results" aria-live="polite" aria-label="Weight tuning results"></section>
+    </section>
+
     <footer class="page-footer">
       <span>Deterministic seeded matches</span>
       <span>Up to 1,000 color-swapped pairs</span>
-      <span>Results saved in a local SQLite database</span>
+      <span>Comparison results saved in SQLite · tuning candidates shown for review</span>
     </footer>
   </main>
 </body>

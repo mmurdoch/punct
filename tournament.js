@@ -416,10 +416,22 @@
     return outcome.score ? "central-control" : "connection";
   }
 
-  async function playMatch(championId, challengerId, championColor, seed, maxPlies, isCancelled) {
+  async function playMatch(
+    championId,
+    challengerId,
+    championColor,
+    seed,
+    maxPlies,
+    isCancelled,
+    championOptions,
+    challengerOptions
+  ) {
     const players = championColor === "white"
       ? { white: PLAYERS[championId], black: PLAYERS[challengerId] }
       : { white: PLAYERS[challengerId], black: PLAYERS[championId] };
+    const playerOptions = championColor === "white"
+      ? { white: championOptions, black: challengerOptions }
+      : { white: challengerOptions, black: championOptions };
     const random = createRandom(seed);
     const state = Game.createInitialState();
     const startedAt = Date.now();
@@ -434,18 +446,15 @@
       }
       const player = state.turn;
       const plyStartedAt = performance.now();
-      const action = players[player].chooseAction(state, player, {
-        random: random
-      });
+      const chooseOptions = Object.assign({}, playerOptions[player], { random: random });
+      const action = players[player].chooseAction(state, player, chooseOptions);
       if (!action) throw new Error(players[player].name + " found no legal move.");
       const actionRecord = makeActionRecord(state, action, player);
       const applied = Game.applyAction(state, action, player);
       if (!applied.valid) throw new Error("Tournament player produced an illegal move: " + applied.reason);
       actions.push(actionRecord);
       plyDurationsMs.push(performance.now() - plyStartedAt);
-      if (state.moveCount % 4 === 0) {
-        await new Promise(function (resolve) { setTimeout(resolve, 0); });
-      }
+      await new Promise(function (resolve) { setTimeout(resolve, 0); });
     }
 
     const outcome = state.result ? Game.getOutcome(state) : null;
@@ -478,6 +487,8 @@
     const maxPlies = options.maxPlies === undefined ? DEFAULT_MAX_PLIES : options.maxPlies;
     const isCancelled = options.isCancelled || function () { return false; };
     const onMatch = options.onMatch || function () {};
+    const championOptions = options.championOptions || {};
+    const challengerOptions = options.challengerOptions || {};
 
     if (!PLAYERS[championId] || !PLAYERS[challengerId]) {
       throw new Error("Choose registered champion and challenger players.");
@@ -506,7 +517,9 @@
           colors[colorIndex],
           pairSeed,
           maxPlies,
-          isCancelled
+          isCancelled,
+          championOptions,
+          challengerOptions
         );
         matches.push(match);
         onMatch(match, matches.length, pairs * 2);

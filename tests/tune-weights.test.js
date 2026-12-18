@@ -1,0 +1,257 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const Tuner = require("../tune-weights.js");
+const Tournament = require("../tournament.js");
+const Game = require("../game.js");
+const Shared = require("../computer-players/shared.js");
+const NeuralPlayer = require("../computer-players/neural.js");
+
+test("weight candidates are repeatable and include the current baseline", function () {
+  const first = Tuner.createCandidates(10, 1234);
+  const second = Tuner.createCandidates(10, 1234);
+  assert.deepEqual(first, second);
+  assert.deepEqual(first[0], Tuner.DEFAULT_WEIGHTS["connection-heuristic-1"]);
+  assert.deepEqual(Tuner.createCandidates(
+    1,
+    1234,
+    Tuner.DEFAULT_WEIGHTS["connection-heuristic-2-defense"]
+  )[0], Tuner.DEFAULT_WEIGHTS["connection-heuristic-2-defense"]);
+  assert.equal(first.length, 10);
+  assert.equal(first.every(function (weights) {
+    return Number.isFinite(weights.opponentWeight) &&
+      weights.opponentWeight >= 0 &&
+      weights.opponentWeight <= 3 &&
+      Number.isFinite(weights.centralSpaceWeight) &&
+      weights.centralSpaceWeight >= 0 &&
+      weights.centralSpaceWeight <= 1 &&
+      Number.isFinite(weights.ownConnectionWeight) &&
+      weights.ownConnectionWeight >= 0 &&
+      weights.ownConnectionWeight <= 3 &&
+      weights.mobilityWeight === 0 &&
+      weights.stackingWeight === 0;
+  }), true);
+});
+
+test("neural candidates are repeatable, mutated from baseline, and valid models", function () {
+  const baseline = NeuralPlayer.createInitialModel();
+  const first = Tuner.createNeuralCandidates(8, 5678, baseline);
+  const second = Tuner.createNeuralCandidates(8, 5678, baseline);
+  const features = Shared.extractPositionFeatures(Game.createInitialState(), "white");
+  assert.deepEqual(first, second);
+  assert.equal(first.length, 8);
+  assert.equal(first.every(function (candidate) {
+    return candidate.mutations === 6 &&
+      candidate.changedParameters.length === 6 &&
+      Number.isFinite(NeuralPlayer.predict(features, candidate.model));
+  }), true);
+  assert.notDeepEqual(first[0].model, baseline);
+});
+
+test("position evaluation weights own paths, exposed-piece mobility, and stack height", function () {
+  const weights = Tuner.DEFAULT_WEIGHTS["connection-heuristic-1"];
+  const empty = Game.createInitialState();
+  const baseScore = Shared.evaluatePosition(empty, "white", weights);
+  const strongerOwnPathWeight = Shared.evaluatePosition(empty, "white", Object.assign(
+    {},
+    weights,
+    { ownConnectionWeight: 2 }
+  ));
+  assert.ok(strongerOwnPathWeight < baseScore);
+
+  const state = Game.createInitialState();
+  const placement = Game.applyAction(state, {
+    type: "place",
+    pieceId: "W-line-middle-0",
+    anchor: { q: 5, r: -3 },
+    orientation: 0
+  }, "white");
+  assert.equal(placement.valid, true, placement.reason);
+  const mobilityScore = Shared.evaluatePosition(state, "white", Object.assign(
+    {},
+    weights,
+    { mobilityWeight: 1 }
+  ));
+  assert.equal(mobilityScore - Shared.evaluatePosition(state, "white", weights), 1);
+
+  const stacked = Game.createInitialState();
+  stacked.stacks["5,-3"].push({ id: "test-stack", owner: "white", level: 2 });
+  const stackingScore = Shared.evaluatePosition(stacked, "white", Object.assign(
+    {},
+    weights,
+    { stackingWeight: 1 }
+  ));
+  assert.equal(stackingScore - Shared.evaluatePosition(stacked, "white", weights), 2);
+});
+
+test("tuner scores unfinished games as draws", function () {
+  const score = Tuner.scoreMatches([
+    { status: "completed", winnerId: "candidate" },
+    { status: "completed", winnerId: null },
+    { status: "completed", winnerId: "baseline" },
+    { status: "interrupted", winnerId: null }
+  ], "candidate");
+  assert.deepEqual(score, {
+    wins: 1,
+    draws: 2,
+    losses: 1,
+    unfinished: 1,
+    points: 2,
+    games: 4,
+    value: 0.5
+  });
+});
+
+test("tuner completes a candidate when games reach the ply limit", async function () {
+  const result = await Tuner.tune({
+    trials: 1,
+    pairs: 1,
+    seed: 54321,
+    maxPlies: 1
+  });
+  assert.equal(result.best.score.games, 2);
+  assert.equal(result.best.score.draws, 2);
+  assert.equal(result.best.score.unfinished, 2);
+  assert.equal(result.best.score.value, 0.5);
+});
+
+test("neural tuning evaluates a model in color-swapped tournament games", async function () {
+  const baselineModel = NeuralPlayer.createInitialModel();
+  baselineModel.hiddenWeights[0][0] = 0.75;
+  const progressUpdates = [];
+  const result = await Tuner.tune({
+    playerId: "connection-neural-1",
+    trials: 2,
+    pairs: 1,
+    seed: 54321,
+    maxPlies: 1,
+    baselineModel: baselineModel,
+    onProgress: function (progress) {
+      progressUpdates.push(progress);
+    }
+  });
+  assert.equal(result.playerId, "connection-neural-1");
+  assert.equal(result.opponentId, "connection-neural-baseline");
+  assert.equal(result.opponentName, "Neural evaluator baseline");
+  assert.deepEqual(result.baselineModel, baselineModel);
+  assert.equal(Tournament.PLAYERS[result.opponentId].hidden, true);
+  assert.equal(result.candidates.length, 2);
+  assert.equal(result.best.score.games, 2);
+  assert.equal(result.best.score.draws, 2);
+  assert.equal(result.best.model.hiddenWeights.length, 12);
+  assert.equal(result.candidates[0].mutations, 6);
+  assert.equal(result.candidates[0].changedParameters.length, 6);
+  assert.notDeepEqual(result.candidates[0].model, baselineModel);
+  const inProgressUpdate = progressUpdates.find(function (progress) {
+    return progress.currentCandidate &&
+      progress.currentCandidate.index === 1 &&
+      progress.currentCandidate.completedGames > 0;
+  });
+  assert.ok(inProgressUpdate);
+  assert.equal(inProgressUpdate.currentCandidate.changedParameters.length, 6);
+  assert.equal(inProgressUpdate.currentCandidate.score.games, 1);
+  assert.equal(inProgressUpdate.candidates[0].score.games, 2);
+});
+
+test("continuous neural tuning promotes improvements and mutates from the new baseline", async function () {
+  const originalRun = Tournament.run;
+  const calls = [];
+  const improvements = [];
+  let shouldCancel = false;
+  Tournament.run = async function (options) {
+    calls.push(options);
+    const winnerId = calls.length === 1
+      ? null
+      : calls.length === 2 ? options.challengerId : options.championId;
+    const matches = [
+      { status: "completed", winnerId: winnerId },
+      { status: "completed", winnerId: winnerId }
+    ];
+    matches.forEach(function (match, index) {
+      options.onMatch(match, index + 1, matches.length);
+    });
+    return { cancelled: false, matches: matches };
+  };
+  try {
+    const result = await Tuner.tune({
+      playerId: "connection-neural-1",
+      trials: null,
+      pairs: 1,
+      seed: 6789,
+      maxPlies: 1,
+      isCancelled: function () { return shouldCancel; },
+      onProgress: function (progress) {
+        if (progress.completedTrials >= 3 && progress.currentCandidate === null) {
+          shouldCancel = true;
+        }
+      },
+      onImprovement: function (improvement) {
+        improvements.push(improvement);
+      }
+    });
+    assert.equal(result.cancelled, true);
+    assert.equal(result.completedTrials, 3);
+    assert.equal(result.candidates[0].mutations, 6);
+    assert.notDeepEqual(result.candidates[0].model, result.baselineModel);
+    assert.equal(result.best.index, 1);
+    assert.equal(result.candidates[1].promoted, true);
+    assert.equal(calls.length, 3);
+    assert.deepEqual(
+      calls[2].championOptions.model,
+      calls[1].challengerOptions.model
+    );
+    assert.equal(improvements.length, 1);
+    assert.deepEqual(improvements[0].model, calls[1].challengerOptions.model);
+  } finally {
+    Tournament.run = originalRun;
+  }
+});
+
+test("tuner argument parsing rejects invalid trials and unknown options", function () {
+  assert.throws(function () {
+    Tuner.parseArgs(["--trials", "0"]);
+  }, /--trials must be an integer/);
+  assert.throws(function () {
+    Tuner.parseArgs(["--unknown"]);
+  }, /Unknown option/);
+  assert.throws(function () {
+    Tuner.normalizeOptions({ playerId: "connection-search-1" });
+  }, /connection heuristic or the neural evaluator/);
+  assert.equal(Tuner.normalizeOptions({
+    playerId: "connection-neural-1"
+  }).playerId, "connection-neural-1");
+  assert.equal(Tuner.normalizeOptions({
+    playerId: "connection-neural-1",
+    trials: null
+  }).trials, null);
+  assert.throws(function () {
+    Tuner.normalizeOptions({
+      playerId: "connection-heuristic-1",
+      trials: null
+    });
+  }, /only available for the neural evaluator/);
+});
+
+test("tournament players use the weight overrides in color-swapped matches", async function () {
+  const options = {
+    championId: "connection-heuristic-1",
+    challengerId: "connection-heuristic-2-defense",
+    pairs: 1,
+    seed: 33,
+    maxPlies: 2
+  };
+  const baseline = await Tournament.run(options);
+  const tuned = await Tournament.run(Object.assign({}, options, {
+    challengerOptions: {
+      weights: { opponentWeight: 3, centralSpaceWeight: 1 }
+    }
+  }));
+  assert.notDeepEqual(
+    tuned.matches[0].actions[1],
+    baseline.matches[0].actions[1]
+  );
+  assert.deepEqual(tuned.matches.map(function (match) {
+    return match.championColor;
+  }), ["white", "black"]);
+});
