@@ -19,6 +19,7 @@
     tuningPlayer: document.getElementById("tuning-player"),
     tuningTrials: document.getElementById("tuning-trials"),
     tuningPairs: document.getElementById("tuning-pairs"),
+    tuningWorkers: document.getElementById("tuning-workers"),
     tuningSeed: document.getElementById("tuning-seed"),
     tuningRun: document.getElementById("run-tuning"),
     tuningCancel: document.getElementById("cancel-tuning"),
@@ -33,6 +34,20 @@
   let activeTuningId = null;
   let pollTimer = null;
   let tuningPollTimer = null;
+  let tournamentMatchesStickToBottom = true;
+  let tuningCandidatesStickToBottom = true;
+
+  function maintainBottomStickiness(list, shouldStickToBottom, previousScrollTop, onScroll) {
+    let restoringScrollPosition = true;
+    list.addEventListener("scroll", function () {
+      if (restoringScrollPosition) return;
+      onScroll(list.scrollHeight - list.clientHeight - list.scrollTop <= 1);
+    });
+    list.scrollTop = shouldStickToBottom ? list.scrollHeight : previousScrollTop;
+    window.requestAnimationFrame(function () {
+      restoringScrollPosition = false;
+    });
+  }
 
   function populatePlayers() {
     Object.keys(Tournament.PLAYERS).forEach(function (playerId) {
@@ -459,6 +474,8 @@
   }
 
   function renderResult(result) {
+    const previousMatchList = elements.results.querySelector(".tournament-match-list");
+    const previousMatchScrollTop = previousMatchList ? previousMatchList.scrollTop : 0;
     elements.results.replaceChildren();
     if (!result) return;
 
@@ -548,7 +565,10 @@
     table.appendChild(body);
     tableWrap.appendChild(table);
     elements.results.appendChild(tableWrap);
-    tableWrap.scrollTop = tableWrap.scrollHeight;
+    maintainBottomStickiness(tableWrap, tournamentMatchesStickToBottom, previousMatchScrollTop,
+      function (isAtBottom) {
+        tournamentMatchesStickToBottom = isAtBottom;
+      });
   }
 
   function showTournament(result) {
@@ -660,7 +680,9 @@
     }
   }
 
-  function renderTuningResult(result, progress) {
+  function renderTuningResult(result, progress, tuningActive) {
+    const previousCandidateList = elements.tuningResults.querySelector(".tuning-candidate-list");
+    const previousCandidateScrollTop = previousCandidateList ? previousCandidateList.scrollTop : 0;
     elements.tuningResults.replaceChildren();
     function baselineName(index) {
       return Number.isInteger(index) ? "candidate " + (index + 1) : "starting model";
@@ -702,8 +724,11 @@
       const note = document.createElement("p");
       note.className = "analysis-method";
       note.textContent = result.modelAutoUpdated
-        ? "The best neural model beat the previous best and was saved as the new active model. " +
-          "Validate it on fresh seeds before drawing conclusions."
+        ? result.modelSourceUpdated
+          ? "The best neural model beat the previous best, was activated, and updated the source defaults. " +
+            "Validate it on fresh seeds before drawing conclusions."
+          : "The best neural model was activated in the database, but the source defaults could not be updated: " +
+            (result.sourceUpdateError || "unknown error") + "."
         : "Exploratory score against the baseline settings; not an independent validation. " +
           "No model was automatically changed.";
       summary.appendChild(note);
@@ -711,9 +736,31 @@
     }
 
     if (!completedCandidates.length && !currentCandidate) return;
+    const chartCandidates = completedCandidates.map(function (candidate) {
+      return { candidate: candidate, inProgress: false, unfinished: false };
+    });
+    if (currentCandidate) {
+      chartCandidates.push({
+        candidate: currentCandidate,
+        inProgress: tuningActive,
+        unfinished: !tuningActive
+      });
+    }
+    const durationCharts = document.createElement("div");
+    durationCharts.className = "tuning-duration-charts";
+    const durationChart = renderTuningGameDurationChart(chartCandidates, false);
+    if (durationChart) durationCharts.appendChild(durationChart);
+    const pooledDurationChart = renderTuningGameDurationChart(
+      chartCandidates,
+      true,
+      tuningActive
+    );
+    if (pooledDurationChart) durationCharts.appendChild(pooledDurationChart);
+    if (durationCharts.childElementCount) elements.tuningResults.appendChild(durationCharts);
+
     const table = document.createElement("table");
     const header = document.createElement("tr");
-    ["Candidate", "Changed parameters", "Games", "Wins", "Draws", "Losses", "Score", "Outcome"]
+    ["Candidate", "Changed parameters", "Games", "Wall clock", "Wins", "Draws", "Losses", "Score", "Outcome"]
       .forEach(function (label) {
         const cell = document.createElement("th");
         cell.textContent = label;
@@ -721,7 +768,7 @@
       });
     table.appendChild(header);
 
-    function addCandidateRow(candidate, inProgress) {
+    function addCandidateRow(candidate, inProgress, unfinished) {
       const row = document.createElement("tr");
       if (inProgress) row.className = "tuning-candidate-in-progress";
       const parameters = document.createElement("div");
@@ -739,34 +786,42 @@
         parameters.textContent = "Unchanged baseline";
       }
       const score = candidate.score;
-      const games = inProgress ? candidate.completedGames : score.games;
+      const partial = inProgress || unfinished;
+      const games = partial ? candidate.completedGames : score.games;
+      const durationMs = inProgress && Number.isFinite(candidate.startedAt)
+        ? Math.max(0, Date.now() - candidate.startedAt)
+        : candidate.durationMs;
       const values = [
         inProgress
           ? "Candidate " + (candidate.index + 1) + " (running)"
-          : "Candidate " + (candidate.index + 1),
+          : "Candidate " + (candidate.index + 1) +
+            (unfinished ? " (unfinished)" : ""),
         null,
-        games + (inProgress ? "/" + candidate.totalGames : ""),
+        games + (partial ? "/" + candidate.totalGames : ""),
+        Number.isFinite(durationMs) ? formatDuration(durationMs) : "—",
         score.wins,
         score.draws,
         score.losses,
         games ? formatPercent(score.value) : "—",
         inProgress
           ? "Testing vs " + baselineName(candidate.baselineCandidateIndex)
-          : candidate.promoted ? "New baseline" : "Not promoted"
+          : unfinished
+            ? "Stopped before all games completed"
+            : candidate.promoted ? "New baseline" : "Not promoted"
       ];
       values.forEach(function (value, index) {
         const cell = document.createElement("td");
         if (index === 1) cell.appendChild(parameters);
-        else if (index >= 3 && index <= 5) {
+        else if (index >= 4 && index <= 6) {
           cell.textContent = String(value);
           const colorBreakdown = document.createElement("small");
           colorBreakdown.className = "tuning-color-breakdown";
-          const whiteCount = index === 3
+          const whiteCount = index === 4
             ? score.winsAsWhite
-            : index === 4 ? score.drawsAsWhite : score.lossesAsWhite;
-          const blackCount = index === 3
+            : index === 5 ? score.drawsAsWhite : score.lossesAsWhite;
+          const blackCount = index === 4
             ? score.winsAsBlack
-            : index === 4 ? score.drawsAsBlack : score.lossesAsBlack;
+            : index === 5 ? score.drawsAsBlack : score.lossesAsBlack;
           colorBreakdown.textContent = "White: " + (whiteCount || 0) +
             " · Black: " + (blackCount || 0);
           cell.appendChild(colorBreakdown);
@@ -777,14 +832,255 @@
     }
 
     completedCandidates.forEach(function (candidate) {
-      addCandidateRow(candidate, false);
+      addCandidateRow(candidate, false, false);
     });
-    if (currentCandidate) addCandidateRow(currentCandidate, true);
+    if (currentCandidate) {
+      addCandidateRow(currentCandidate, tuningActive, !tuningActive);
+    }
     const candidateList = document.createElement("div");
     candidateList.className = "tuning-candidate-list";
     candidateList.appendChild(table);
     elements.tuningResults.appendChild(candidateList);
-    candidateList.scrollTop = candidateList.scrollHeight;
+    maintainBottomStickiness(candidateList, tuningCandidatesStickToBottom, previousCandidateScrollTop,
+      function (isAtBottom) {
+        tuningCandidatesStickToBottom = isAtBottom;
+      });
+  }
+
+  function renderTuningGameDurationChart(candidates, pooled, tuningActive) {
+    const promotedCandidateIndex = candidates.reduce(function (latestIndex, entry) {
+      return entry.candidate.promoted ? entry.candidate.index : latestIndex;
+    }, null);
+    let groups = candidates.map(function (entry) {
+      const candidate = entry.candidate;
+      const liveElapsedMs = entry.inProgress &&
+          candidate.completedGames < candidate.totalGames &&
+          (Number.isFinite(candidate.currentGameStartedAt) ||
+            Number.isFinite(candidate.currentGameElapsedMs))
+        ? Number.isFinite(candidate.currentGameStartedAt)
+          ? Math.max(0, Date.now() - candidate.currentGameStartedAt)
+          : candidate.currentGameElapsedMs
+        : null;
+      return {
+        index: candidate.index,
+        inProgress: entry.inProgress,
+        unfinished: entry.unfinished,
+        promoted: !pooled && candidate.index === promotedCandidateIndex,
+        liveElapsedMs: liveElapsedMs,
+        durations: Array.isArray(candidate.gameDurationsMs)
+          ? candidate.gameDurationsMs.filter(function (duration) {
+            return Number.isFinite(duration) && duration >= 0;
+          }).sort(function (first, second) {
+            return first - second;
+          })
+          : []
+      };
+    }).filter(function (candidate) {
+      return candidate.durations.length > 0 || Number.isFinite(candidate.liveElapsedMs);
+    });
+    if (pooled) {
+      const allDurations = groups.reduce(function (all, group) {
+        return all.concat(group.durations);
+      }, []).sort(function (first, second) {
+        return first - second;
+      });
+      const liveElapsedMs = groups.reduce(function (maximum, group) {
+        return Number.isFinite(group.liveElapsedMs)
+          ? Math.max(maximum, group.liveElapsedMs)
+          : maximum;
+      }, null);
+      groups = allDurations.length
+        ? [{
+          label: "All candidates",
+          durations: allDurations,
+          liveElapsedMs: Number.isFinite(liveElapsedMs) ? liveElapsedMs : null
+        }]
+        : Number.isFinite(liveElapsedMs)
+          ? [{
+            label: "All candidates",
+            durations: [],
+            liveElapsedMs: liveElapsedMs
+          }]
+        : [];
+    }
+    if (!groups.length) {
+      if (!pooled || !tuningActive) return null;
+      const emptyFigure = document.createElement("figure");
+      emptyFigure.className = "tuning-game-duration";
+      const emptyHeading = document.createElement("h3");
+      emptyHeading.textContent = "Pooled game wall-clock times";
+      emptyFigure.appendChild(emptyHeading);
+      const waiting = document.createElement("p");
+      waiting.textContent = "The pooled chart will populate as game times are recorded.";
+      emptyFigure.appendChild(waiting);
+      return emptyFigure;
+    }
+
+    const svgNamespace = "http://www.w3.org/2000/svg";
+    const width = 760;
+    const left = 132;
+    const right = 22;
+    const top = 32;
+    const rowHeight = 30;
+    const axisHeight = 32;
+    const plotWidth = width - left - right;
+    const chartValues = groups.reduce(function (all, group) {
+      all.push.apply(all, group.durations);
+      if (Number.isFinite(group.liveElapsedMs)) all.push(group.liveElapsedMs);
+      return all;
+    }, []);
+    const maximum = chartValues.length
+      ? Math.max.apply(null, chartValues)
+      : 0;
+    const axisMaximum = maximum > 0 ? maximum : 1;
+    const height = top + groups.length * rowHeight + axisHeight;
+
+    function element(name, attributes, text) {
+      const node = document.createElementNS(svgNamespace, name);
+      Object.keys(attributes).forEach(function (key) {
+        node.setAttribute(key, attributes[key]);
+      });
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function quantile(sortedValues, fraction) {
+      const position = (sortedValues.length - 1) * fraction;
+      const lower = Math.floor(position);
+      const upper = Math.ceil(position);
+      return sortedValues[lower] +
+        (sortedValues[upper] - sortedValues[lower]) * (position - lower);
+    }
+
+    function x(durationMs) {
+      return left + durationMs / axisMaximum * plotWidth;
+    }
+
+    const figure = document.createElement("figure");
+    figure.className = "tuning-game-duration";
+    const heading = document.createElement("h3");
+    heading.textContent = pooled
+      ? "Pooled game wall-clock times"
+      : "Game wall-clock times by candidate";
+    figure.appendChild(heading);
+    const titleId = pooled
+      ? "tuning-pooled-duration-title"
+      : "tuning-duration-title";
+    const descriptionId = pooled
+      ? "tuning-pooled-duration-description"
+      : "tuning-duration-description";
+    const svg = element("svg", {
+      class: "tuning-duration-chart",
+      viewBox: "0 0 " + width + " " + height,
+      role: "img",
+      "aria-labelledby": titleId + " " + descriptionId
+    });
+    svg.appendChild(element("title", { id: titleId }, pooled
+      ? "Pooled game wall-clock times across candidates"
+      : "Game wall-clock times by candidate"));
+    svg.appendChild(element("desc", { id: descriptionId }, pooled
+      ? "A box-and-whisker plot combining game durations in seconds from all candidates. The box shows the middle half of game times, the center line shows the median, and whiskers show the full range."
+      : "Horizontal box-and-whisker plots of game durations in seconds. Boxes show the middle half of game times, center lines show medians, and whiskers show the full range."));
+
+    const axisY = top + groups.length * rowHeight;
+    for (let tick = 0; tick <= 4; tick += 1) {
+      const value = axisMaximum * tick / 4;
+      const tickX = x(value);
+      svg.appendChild(element("line", {
+        x1: tickX,
+        y1: top,
+        x2: tickX,
+        y2: axisY,
+        class: "tuning-duration-grid"
+      }));
+      svg.appendChild(element("text", {
+        x: tickX,
+        y: axisY + 16,
+        "text-anchor": "middle",
+        class: "tuning-duration-tick"
+      }, (value / 1000).toFixed(1) + "s"));
+    }
+
+    groups.forEach(function (group, index) {
+      const values = group.durations;
+      const centerY = top + index * rowHeight + rowHeight / 2;
+      const label = group.label || ("Candidate " + (group.index + 1) +
+        (group.inProgress ? " (running)" : group.unfinished ? " (unfinished)" : ""));
+      svg.appendChild(element("text", {
+        x: 8,
+        y: centerY + 4,
+        class: "tuning-duration-label" + (group.promoted ? " tuning-duration-promoted-label" : "")
+      }, label));
+      if (values.length) {
+        const minimum = values[0];
+        const firstQuartile = quantile(values, 0.25);
+        const median = quantile(values, 0.5);
+        const thirdQuartile = quantile(values, 0.75);
+        const maximumValue = values[values.length - 1];
+        svg.appendChild(element("line", {
+          x1: x(minimum),
+          y1: centerY,
+          x2: x(maximumValue),
+          y2: centerY,
+          class: "tuning-duration-whisker" + (group.promoted ? " tuning-duration-promoted" : "")
+        }));
+        svg.appendChild(element("line", {
+          x1: x(minimum),
+          y1: centerY - 5,
+          x2: x(minimum),
+          y2: centerY + 5,
+          class: "tuning-duration-whisker" + (group.promoted ? " tuning-duration-promoted" : "")
+        }));
+        svg.appendChild(element("line", {
+          x1: x(maximumValue),
+          y1: centerY - 5,
+          x2: x(maximumValue),
+          y2: centerY + 5,
+          class: "tuning-duration-whisker" + (group.promoted ? " tuning-duration-promoted" : "")
+        }));
+        svg.appendChild(element("rect", {
+          x: x(firstQuartile),
+          y: centerY - 7,
+          width: Math.max(1, x(thirdQuartile) - x(firstQuartile)),
+          height: 14,
+          class: "tuning-duration-box" + (group.promoted ? " tuning-duration-promoted" : "")
+        }));
+        svg.appendChild(element("line", {
+          x1: x(median),
+          y1: centerY - 7,
+          x2: x(median),
+          y2: centerY + 7,
+          class: "tuning-duration-median" + (group.promoted ? " tuning-duration-promoted" : "")
+        }));
+      }
+      if (Number.isFinite(group.liveElapsedMs)) {
+        const dot = element("circle", {
+          cx: x(group.liveElapsedMs),
+          cy: centerY,
+          r: 3.5,
+          class: "tuning-duration-current-game" + (group.promoted ? " tuning-duration-promoted" : "")
+        });
+        dot.appendChild(element("title", {},
+          "Current game elapsed: " + formatDuration(group.liveElapsedMs)));
+        svg.appendChild(dot);
+      }
+    });
+
+    svg.appendChild(element("text", {
+      x: left + plotWidth / 2,
+      y: height - 2,
+      "text-anchor": "middle",
+      class: "tuning-duration-axis-label"
+    }, "Wall-clock time per game"));
+    figure.appendChild(svg);
+    const caption = document.createElement("figcaption");
+    caption.textContent = pooled
+      ? (tuningActive
+        ? "Combines completed game times recorded so far across candidates; boxes show the middle 50%, center lines the median, and whiskers the range."
+        : "Combines completed game times from all candidates; boxes show the middle 50%, center lines the median, and whiskers the range.")
+      : "Boxes show the middle 50% of game times; center lines show the median and whiskers show the range.";
+    figure.appendChild(caption);
+    return figure;
   }
 
   function showTuning(job) {
@@ -802,7 +1098,8 @@
     elements.tuningProgress.value = isContinuous
       ? candidateFraction
       : Math.min(total, completed + candidateFraction);
-    renderTuningResult(job.result, progress);
+    renderTuningResult(job.result, progress,
+      !["completed", "cancelled", "failed"].includes(job.status));
 
     if (["completed", "cancelled", "failed"].includes(job.status)) {
       activeTuningId = null;
@@ -810,12 +1107,15 @@
       setTuningRunning(false);
       elements.tuningStatus.textContent = job.status === "completed"
         ? job.result && job.result.modelAutoUpdated
-          ? "Tuning complete; the improved neural model was automatically saved and activated."
+          ? job.result.modelSourceUpdated
+            ? "Tuning complete; the improved neural model was saved, activated, and written to source defaults."
+            : "Tuning complete; the improved model is active in the database, but its source update failed: " +
+              (job.result.sourceUpdateError || "unknown error")
           : job.options.playerId === "connection-neural-1"
             ? "Tuning complete; no candidate beat the previous best neural model, so it remains unchanged."
             : "Tuning complete; review the candidate settings below."
         : job.status === "cancelled"
-          ? "Tuning cancelled; completed candidates are shown below."
+          ? "Tuning finished; completed games and candidates are shown below."
           : "Tuning failed: " + (job.error || "see the server log.");
       return false;
     }
@@ -837,6 +1137,7 @@
         ? "candidate " + (progress.baselineCandidateIndex + 1)
         : "starting model") +
       candidateText +
+      " · " + job.options.workerCount + " workers" +
       (job.status === "cancelling" ? " · cancelling…" : "…");
     return true;
   }
@@ -860,6 +1161,7 @@
     const trialsValue = elements.tuningTrials.value.trim();
     const trials = trialsValue ? Number(trialsValue) : null;
     const pairs = Number(elements.tuningPairs.value);
+    const workerCount = Number(elements.tuningWorkers.value);
     const seed = Number(elements.tuningSeed.value);
     if (trials === null && !isNeural) {
       elements.tuningStatus.textContent =
@@ -874,12 +1176,17 @@
       elements.tuningStatus.textContent = "Choose 1 to 50 color-swapped pairs per candidate.";
       return;
     }
+    if (!Number.isInteger(workerCount) || workerCount < 1 || workerCount > 50) {
+      elements.tuningStatus.textContent = "Choose 1 to 50 parallel workers.";
+      return;
+    }
     if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
       elements.tuningStatus.textContent = "Choose a seed from 0 to 4294967295.";
       return;
     }
 
     setTuningRunning(true);
+    tuningCandidatesStickToBottom = true;
     elements.tuningStatus.textContent = "Starting tuning…";
     elements.tuningResults.replaceChildren();
     try {
@@ -890,6 +1197,7 @@
           playerId: elements.tuningPlayer.value,
           trials: trials,
           pairs: pairs,
+          workerCount: workerCount,
           seed: seed
         })
       });
@@ -903,16 +1211,16 @@
     }
   }
 
-  async function cancelTuning() {
+  async function finishTuning() {
     if (!activeTuningId) return;
     elements.tuningStatus.textContent =
-      "Cancellation requested; the current computer decision will finish first…";
+      "Finishing tuning; current games will finish first…";
     try {
       await Storage.request("/tuning/" + encodeURIComponent(activeTuningId), {
         method: "DELETE"
       });
     } catch (error) {
-      elements.tuningStatus.textContent = "Could not cancel tuning: " + error.message;
+      elements.tuningStatus.textContent = "Could not finish tuning: " + error.message;
     }
   }
 
@@ -920,6 +1228,7 @@
     if (running || tuningRunning) return;
     if (!await saveWorkerPreference()) return;
     setRunning(true);
+    tournamentMatchesStickToBottom = true;
     elements.status.textContent = "Starting parallel comparison…";
     elements.results.replaceChildren();
     try {
@@ -956,7 +1265,7 @@
 
   elements.run.addEventListener("click", startComparison);
   elements.tuningRun.addEventListener("click", startTuning);
-  elements.tuningCancel.addEventListener("click", cancelTuning);
+  elements.tuningCancel.addEventListener("click", finishTuning);
   elements.workers.addEventListener("change", saveWorkerPreference);
   elements.cancel.addEventListener("click", cancelComparison);
   elements.newSeed.addEventListener("click", function () {

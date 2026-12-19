@@ -167,10 +167,12 @@ test("the initial neural model uses the supplied optimized parameters", function
   assert.equal(model.hiddenWeights[2][3], -0.20426242244429887);
   assert.equal(model.hiddenWeights[7][1], -0.04729002313688398);
   assert.equal(model.hiddenWeights[11][0], 0.1568849451839924);
-  assert.equal(model.hiddenBiases[6], -0.03522689510136843);
-  assert.equal(model.hiddenBiases[8], 0.059070306736975914);
-  assert.equal(model.outputWeights[2], -348.19758711382747);
-  assert.equal(model.outputWeights[5], -1.4438087723289137);
+  assert.equal(model.hiddenWeights[0][3], -0.08946945792995394);
+  assert.equal(model.hiddenBiases[6], 0.007220263872295622);
+  assert.equal(model.hiddenBiases[8], 0.3487731427885592);
+  assert.equal(model.outputWeights[2], -423.635277503826);
+  assert.equal(model.outputWeights[1], -396.9056746456772);
+  assert.equal(model.outputWeights[5], -0.5147894921655762);
   assert.equal(model.outputWeights[8], -0.012022699834778905);
 });
 

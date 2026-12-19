@@ -113,6 +113,7 @@ test("tuner completes a candidate when games reach the ply limit", async functio
   const result = await Tuner.tune({
     trials: 1,
     pairs: 1,
+    workerCount: 1,
     seed: 54321,
     maxPlies: 1
   });
@@ -120,6 +121,12 @@ test("tuner completes a candidate when games reach the ply limit", async functio
   assert.equal(result.best.score.draws, 2);
   assert.equal(result.best.score.unfinished, 2);
   assert.equal(result.best.score.value, 0.5);
+  assert.ok(Number.isFinite(result.best.durationMs));
+  assert.ok(result.best.durationMs >= 0);
+  assert.equal(result.best.gameDurationsMs.length, 2);
+  assert.equal(result.best.gameDurationsMs.every(function (duration) {
+    return Number.isFinite(duration) && duration >= 0;
+  }), true);
 });
 
 test("neural tuning evaluates a model in color-swapped tournament games", async function () {
@@ -130,6 +137,7 @@ test("neural tuning evaluates a model in color-swapped tournament games", async 
     playerId: "connection-neural-1",
     trials: 2,
     pairs: 1,
+    workerCount: 1,
     seed: 54321,
     maxPlies: 1,
     baselineModel: baselineModel,
@@ -157,7 +165,37 @@ test("neural tuning evaluates a model in color-swapped tournament games", async 
   assert.ok(inProgressUpdate);
   assert.equal(inProgressUpdate.currentCandidate.changedParameters.length, 6);
   assert.equal(inProgressUpdate.currentCandidate.score.games, 1);
+  assert.equal(inProgressUpdate.currentCandidate.gameDurationsMs.length, 1);
+  assert.ok(Number.isFinite(inProgressUpdate.currentCandidate.startedAt));
+  assert.ok(Number.isFinite(inProgressUpdate.currentCandidate.durationMs));
   assert.equal(inProgressUpdate.candidates[0].score.games, 2);
+});
+
+test("tuner evaluates color-swapped pairs using the configured parallel workers", async function () {
+  const progressUpdates = [];
+  const result = await Tuner.tune({
+    playerId: "connection-neural-1",
+    trials: 1,
+    pairs: 2,
+    workerCount: 2,
+    seed: 54321,
+    maxPlies: 1,
+    baselineModel: NeuralPlayer.createInitialModel(),
+    onProgress: function (progress) {
+      progressUpdates.push(progress);
+    }
+  });
+  assert.equal(result.workerCount, 2);
+  assert.equal(result.best.score.games, 4);
+  assert.equal(result.best.score.draws, 4);
+  assert.ok(Number.isFinite(result.best.durationMs));
+  assert.equal(result.best.score.games, progressUpdates
+    .filter(function (progress) {
+      return progress.currentCandidate && progress.currentCandidate.index === 0;
+    })
+    .reduce(function (maximum, progress) {
+      return Math.max(maximum, progress.currentCandidate.completedGames);
+    }, 0));
 });
 
 test("continuous neural tuning promotes improvements and mutates from the new baseline", async function () {
@@ -184,6 +222,7 @@ test("continuous neural tuning promotes improvements and mutates from the new ba
       playerId: "connection-neural-1",
       trials: null,
       pairs: 1,
+      workerCount: 1,
       seed: 6789,
       maxPlies: 1,
       isCancelled: function () { return shouldCancel; },
@@ -221,6 +260,9 @@ test("tuner argument parsing rejects invalid trials and unknown options", functi
     Tuner.parseArgs(["--trials", "0"]);
   }, /--trials must be an integer/);
   assert.throws(function () {
+    Tuner.parseArgs(["--workers", "51"]);
+  }, /--workers must be an integer/);
+  assert.throws(function () {
     Tuner.parseArgs(["--unknown"]);
   }, /Unknown option/);
   assert.throws(function () {
@@ -233,6 +275,16 @@ test("tuner argument parsing rejects invalid trials and unknown options", functi
     playerId: "connection-neural-1",
     trials: null
   }).trials, null);
+  assert.equal(Tuner.normalizeOptions({
+    playerId: "connection-neural-1"
+  }).workerCount, 10);
+  assert.equal(Tuner.normalizeOptions({
+    playerId: "connection-neural-1",
+    workerCount: 2
+  }).workerCount, 2);
+  assert.throws(function () {
+    Tuner.normalizeOptions({ workerCount: 0 });
+  }, /workerCount must be an integer from 1 to 50/);
   assert.throws(function () {
     Tuner.normalizeOptions({
       playerId: "connection-heuristic-1",

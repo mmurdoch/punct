@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3efe8">
+  <title>PÜNCT — Neural network</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="storage.js"></script>
+  <script defer src="neural-network.js"></script>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="index.html" aria-label="PÜNCT game">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>PÜNCT</span>
+      </a>
+      <div class="topbar-note">Neural player</div>
+      <nav class="primary-nav" aria-label="PÜNCT pages">
+        <a href="index.html">Game</a>
+        <a href="ai-comparison.html">AI comparison</a>
+        <a href="records.html">Game records</a>
+        <a href="neural-network.html" aria-current="page">Neural network</a>
+      </nav>
+    </header>
+
+    <section class="intro">
+      <div>
+        <p class="eyebrow">Active model</p>
+        <h1>Neural network<br><em>See how it thinks.</em></h1>
+      </div>
+      <p class="intro-copy">Explore the current neural player's input features, hidden units, and learned weights. The diagram loads the active model from this application's local server.</p>
+    </section>
+
+    <section class="neural-network-panel" aria-labelledby="network-title">
+      <div class="section-title-row">
+        <h2 id="network-title">Neural connection evaluator</h2>
+        <span class="standard-pill">14 → 12 → 1</span>
+      </div>
+      <p class="section-hint">Each of the 14 position features feeds 12 ReLU hidden units, which combine into one position score. Each connection is labeled with its weight rounded to three significant digits; positive weights are green, negative weights are ochre, and thicker lines indicate larger weights relative to other connections in the same layer. Hover over a connection or label for its exact value.</p>
+      <div class="network-toolbar">
+        <p class="network-status" id="network-status" aria-live="polite">Loading the active model…</p>
+        <button class="button button-quiet" id="refresh-network" type="button">Refresh model</button>
+      </div>
+      <div class="network-scroll" id="network-diagram"></div>
+      <section class="network-features" aria-labelledby="network-features-title">
+        <h3 id="network-features-title">Input features</h3>
+        <p class="network-feature-note">Features are calculated for each candidate position after simulating a move, from the evaluated player's perspective. A route starts on one edge at zero cost; each subsequent step costs 0 through a cell owned by the side being measured, 1 through an empty cell, and 3 through an opponent-owned cell. The three axis-route costs are summed and divided by 40.</p>
+        <p class="network-feature-note">New feature weights start at zero for existing models; tuning is needed before they can affect the score.</p>
+        <dl class="network-feature-list">
+          <div>
+            <dt>Opponent connection (sum)</dt>
+            <dd>The opponent's shortest route costs summed across all three edge-pair axes. Higher means the opponent's connections are harder.</dd>
+          </div>
+          <div>
+            <dt>Own connection (sum)</dt>
+            <dd>The evaluated player's shortest route costs summed across all three axes. Lower means the player's connections are easier.</dd>
+          </div>
+          <div>
+            <dt>Central spaces</dt>
+            <dd>The player's visible top-owned cells in the 19-space center, minus the opponent's count, divided by 19.</dd>
+          </div>
+          <div>
+            <dt>Movable pieces</dt>
+            <dd>The number of movable pieces for the player, minus the opponent's, divided by 18. A piece counts as movable only when it is on top across all its cells; this counts pieces, not legal moves.</dd>
+          </div>
+          <div>
+            <dt>Stacking</dt>
+            <dd>The visible top pieces' stack levels summed once per cell they cover, player's total minus opponent's, divided by 324. Buried pieces are not counted.</dd>
+          </div>
+          <div>
+            <dt>Opponent best / second route</dt>
+            <dd>The opponent's lowest and second-lowest costs across the three axes, each divided by 40. The second route measures an alternative way to connect.</dd>
+          </div>
+          <div>
+            <dt>Own best / second route</dt>
+            <dd>The evaluated player's lowest and second-lowest costs across the three axes, each divided by 40.</dd>
+          </div>
+          <div>
+            <dt>Elevated spaces</dt>
+            <dd>The player's visible cells covered by a level-above-ground piece, minus the opponent's, divided by the number of board cells.</dd>
+          </div>
+          <div>
+            <dt>Movable elevated pieces</dt>
+            <dd>The number of movable elevated pieces for the player, minus the opponent's, divided by 18.</dd>
+          </div>
+          <div>
+            <dt>Pieces remaining</dt>
+            <dd>The number of pieces left in the player's inventory, minus the opponent's, divided by 18.</dd>
+          </div>
+          <div>
+            <dt>Central × own reserve</dt>
+            <dd>Central-space difference multiplied by the fraction of the player's pieces still in inventory.</dd>
+          </div>
+          <div>
+            <dt>Central × opponent reserve</dt>
+            <dd>Central-space difference multiplied by the fraction of the opponent's pieces still in inventory.</dd>
+          </div>
+        </dl>
+      </section>
+    </section>
+
+    <footer class="page-footer">
+      <span>Current active neural model</span>
+      <span>14 inputs · 12 ReLU units · 1 output</span>
+      <span>Weights are read from the local server</span>
+    </footer>
+  </main>
+</body>
+</html>

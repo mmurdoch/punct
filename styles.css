@@ -10,6 +10,7 @@
   --green-dark: #294638;
   --green-soft: #e4ece5;
   --ochre: #c28d4b;
+  --red: #a64b45;
   --black-piece: #343936;
   --white-piece: #f3eee3;
   --shadow: 0 22px 65px rgb(52 48 39 / 8%);
@@ -431,6 +432,10 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .comparison-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .comparison-field { min-width: 0; }
 .comparison-field .field-label { margin-bottom: 6px; }
+.tuning-seed-field { grid-column: span 2; }
+.tuning-seed-row { display: flex; align-items: center; gap: 14px; }
+.tuning-seed-row > .select-input { min-width: 0; flex: 1 1 auto; }
+.tuning-seed-row > .tournament-actions { flex: 0 0 auto; }
 .worker-setting-note { display: block; margin-top: 5px; color: var(--muted); font-size: 9px; line-height: 1.4; }
 
 .comparison-panel .section-hint { margin: 14px 0; }
@@ -448,6 +453,22 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .tuning-color-breakdown { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; white-space: nowrap; }
 .tuning-candidate-in-progress { background: #f2f6f1; }
 .tuning-best-weights { margin: 8px 0; padding: 10px; border-radius: 6px; background: #fff; color: var(--ink); font-size: 11px; }
+.tuning-game-duration { margin: 14px 0; padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+.tuning-game-duration h3 { margin: 0 0 8px; color: var(--ink); font-size: 13px; }
+.tuning-game-duration figcaption { margin-top: 5px; color: var(--muted); font-size: 10px; }
+.tuning-duration-chart { display: block; width: 100%; height: auto; overflow: visible; }
+.tuning-duration-label { fill: var(--ink); font-size: 11px; }
+.tuning-duration-whisker { stroke: var(--green); stroke-width: 1.5; }
+.tuning-duration-box { fill: #dce9dc; stroke: var(--green); stroke-width: 1.5; }
+.tuning-duration-median { stroke: var(--ink); stroke-width: 2; }
+.tuning-duration-promoted-label { fill: var(--red); }
+.tuning-duration-whisker.tuning-duration-promoted,
+.tuning-duration-median.tuning-duration-promoted { stroke: var(--red); }
+.tuning-duration-box.tuning-duration-promoted { fill: #ecd9d6; stroke: var(--red); }
+.tuning-duration-current-game.tuning-duration-promoted { fill: var(--red); }
+.tuning-duration-current-game { fill: var(--ink); stroke: #fff; stroke-width: 1; }
+.tuning-duration-grid { stroke: var(--line); stroke-width: 1; }
+.tuning-duration-tick, .tuning-duration-axis-label { fill: var(--muted); font-size: 10px; }
 .comparison-panel .tournament-results p { font-size: 12px; }
 .comparison-panel .tournament-results table { font-size: 11px; }
 .comparison-panel .tournament-results th, .comparison-panel .tournament-results td { padding: 8px; }
@@ -474,6 +495,47 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .confidence-range { stroke: #477754; stroke-opacity: .38; stroke-width: 1; }
 .confidence-score { fill: none; stroke: #1d3928; stroke-width: 1.5; }
 .confidence-chart-legend { margin-top: 6px; color: var(--muted); font-size: 10px; text-align: center; }
+
+.neural-network-panel {
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.network-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.network-status { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.network-scroll { margin-top: 12px; overflow-x: auto; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+.network-svg { display: block; width: 100%; min-width: 2200px; height: auto; }
+.network-layer-title { fill: var(--muted); font-size: 13px; font-weight: 600; }
+.network-input-label, .network-output-label { fill: var(--ink); font-size: 12px; }
+.network-node { stroke-width: 1.5; }
+.network-input-node { fill: #f5f8f4; stroke: #92aa95; }
+.network-hidden-node { fill: #e4ece5; stroke: var(--green); }
+.network-output-node { fill: #f3e8d8; stroke: var(--ochre); }
+.network-node-label { fill: var(--green-dark); font-size: 10px; font-weight: 700; }
+.network-bias-label { fill: var(--muted); font: 10px "DM Mono", monospace; }
+.network-edge-positive { stroke: var(--green); }
+.network-edge-negative { stroke: var(--ochre); }
+.network-edge-zero { stroke: #aaa69e; }
+.network-edge-weight-positive, .network-edge-weight-negative, .network-edge-weight-zero {
+  font: 8px "DM Mono", monospace;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-linejoin: round;
+  stroke-width: 3px;
+}
+.network-edge-weight-positive { fill: var(--green-dark); }
+.network-edge-weight-negative { fill: #8a5d27; }
+.network-edge-weight-zero { fill: #66645f; }
+.network-features { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 16px; }
+.network-features h3 { margin: 0 0 8px; font-size: 15px; }
+.network-feature-note { margin: 0 0 14px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.network-feature-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 0; }
+.network-feature-list > div { padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+.network-feature-list dt { color: var(--green-dark); font-size: 11px; font-weight: 700; }
+.network-feature-list dd { margin: 5px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 
 .records-toolbar { margin-bottom: 18px; }
 .records-summary { margin-bottom: 15px; color: var(--green); font: 11px "DM Mono", monospace; }
@@ -537,7 +599,7 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
   .board-wrap { margin-top: 8px; }
   #board { width: min(100%, 620px); }
   .control-panel { padding: 17px; }
-  .comparison-panel, .records-toolbar, .records-list-section { padding: 16px; }
+  .comparison-panel, .records-toolbar, .records-list-section, .neural-network-panel { padding: 16px; }
   .page-footer { flex-wrap: wrap; gap: 9px 18px; }
 }
 
@@ -550,5 +612,8 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
   .board-footer { font-size: 9px; }
   .reserve-list { grid-template-columns: 1fr; }
   .records-filters, .comparison-fields { grid-template-columns: 1fr; }
+  .tuning-seed-field { grid-column: auto; }
+  .tuning-seed-row { align-items: stretch; flex-wrap: wrap; }
+  .tuning-seed-row > .select-input { flex-basis: 100%; }
   .records-search { grid-column: auto; }
 }

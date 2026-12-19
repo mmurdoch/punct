@@ -12,6 +12,7 @@ globalThis.PunctGame = Game;
 const Tournament = require("./tournament.js");
 const WeightTuner = require("./tune-weights.js");
 const NeuralPlayer = require("./computer-players/neural.js");
+const NeuralModelSource = require("./computer-players/neural-model-source.js");
 const { DatabaseSync } = require("node:sqlite");
 
 const ROOT = __dirname;
@@ -26,9 +27,11 @@ const STATIC_FILES = {
   "/": "index.html",
   "/index.html": "index.html",
   "/ai-comparison.html": "ai-comparison.html",
+  "/neural-network.html": "neural-network.html",
   "/records.html": "records.html",
   "/app.js": "app.js",
   "/comparison.js": "comparison.js",
+  "/neural-network.js": "neural-network.js",
   "/computer-players/balanced.js": "computer-players/balanced.js",
   "/computer-players/defensive.js": "computer-players/defensive.js",
   "/computer-players/index.js": "computer-players/index.js",
@@ -281,6 +284,13 @@ function saveNeuralModel(model) {
     INSERT INTO app_settings (key, value) VALUES ('neural_model', ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `).run(JSON.stringify(validatedModel));
+}
+
+function updateNeuralModelSource(model) {
+  return NeuralModelSource.updateInitialModelFile(
+    path.join(ROOT, "computer-players", "neural.js"),
+    model
+  );
 }
 
 function refreshTournamentSummary(tournamentId) {
@@ -797,7 +807,9 @@ function getTuningJob(id) {
     options: job.options,
     progress: job.progress,
     result: job.result,
-    error: job.error
+    error: job.error,
+    modelSourceUpdated: job.modelSourceUpdated,
+    sourceUpdateError: job.sourceUpdateError
   };
 }
 
@@ -834,6 +846,8 @@ function createTuningJob(options) {
     error: null,
     modelAutoUpdated: false,
     modelSaved: false,
+    modelSourceUpdated: false,
+    sourceUpdateError: null,
     persistenceFailed: false,
     cancelRequested: false,
     worker: null
@@ -854,6 +868,12 @@ function createTuningJob(options) {
         saveNeuralModel(message.improvement.model);
         job.modelSaved = true;
         job.modelAutoUpdated = true;
+        try {
+          updateNeuralModelSource(message.improvement.model);
+          job.modelSourceUpdated = true;
+        } catch (error) {
+          job.sourceUpdateError = error.message;
+        }
       } catch (error) {
         job.error = "Improved neural model could not be saved: " + error.message;
         job.persistenceFailed = true;
@@ -864,6 +884,8 @@ function createTuningJob(options) {
       job.result = message.result;
       message.result.modelAutoUpdated = job.modelAutoUpdated;
       message.result.modelSaved = job.modelSaved;
+      message.result.modelSourceUpdated = job.modelSourceUpdated;
+      message.result.sourceUpdateError = job.sourceUpdateError;
       job.status = job.persistenceFailed
         ? "failed"
         : message.result.cancelled ? "cancelled" : "completed";

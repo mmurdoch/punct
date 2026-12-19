@@ -102,6 +102,10 @@ test("local server persists games and parallel comparison matches in SQLite", {
   assert.equal(neuralModelResponse.status, 200);
   const neuralModel = await neuralModelResponse.json();
   assert.equal(neuralModel.model.hiddenWeights[2][1], 1.2358717805473134);
+  for (const page of ["/neural-network.html", "/neural-network.js"]) {
+    const response = await fetch(baseUrl + page);
+    assert.equal(response.status, 200, page + " should be served");
+  }
   for (const playerScript of [
     "balanced.js",
     "defensive.js",
@@ -162,6 +166,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
   });
   assert.equal(startedTuningResponse.status, 202);
   const startedTuning = await startedTuningResponse.json();
+  assert.equal(startedTuning.options.workerCount, 10);
   const duplicateTuningResponse = await fetch(baseUrl + "/api/tuning", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -195,12 +200,14 @@ test("local server persists games and parallel comparison matches in SQLite", {
       playerId: "connection-neural-1",
       trials: 1,
       pairs: 1,
+      workerCount: 2,
       seed: 3,
       maxPlies: 1
     })
   });
   assert.equal(neuralTuningResponse.status, 202);
   const neuralTuningJob = await neuralTuningResponse.json();
+  assert.equal(neuralTuningJob.options.workerCount, 2);
   let neuralTuning;
   const neuralTuningDeadline = Date.now() + 30000;
   while (Date.now() < neuralTuningDeadline) {
@@ -212,6 +219,8 @@ test("local server persists games and parallel comparison matches in SQLite", {
   assert.equal(neuralTuning.status, "completed", neuralTuning.error || "Neural tuning did not complete.");
   assert.equal(neuralTuning.result.modelSaved, false);
   assert.equal(neuralTuning.result.modelAutoUpdated, false);
+  assert.equal(neuralTuning.result.modelSourceUpdated, false);
+  assert.equal(neuralTuning.result.sourceUpdateError, null);
   const savedNeuralModelResponse = await fetch(baseUrl + "/api/neural-model");
   assert.deepEqual(
     (await savedNeuralModelResponse.json()).model,

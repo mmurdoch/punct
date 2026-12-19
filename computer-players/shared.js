@@ -39,6 +39,22 @@
     mobilityWeight: 0,
     stackingWeight: 0
   };
+  const FEATURE_KEYS = [
+    "opponentConnection",
+    "ownConnection",
+    "centralSpace",
+    "mobility",
+    "stacking",
+    "opponentBestRoute",
+    "opponentSecondBestRoute",
+    "ownBestRoute",
+    "ownSecondBestRoute",
+    "elevatedSpaces",
+    "movableElevatedPieces",
+    "remainingPieces",
+    "centralSpaceOwnReserve",
+    "centralSpaceOpponentReserve"
+  ];
 
   function opponentOf(player) {
     return player === "white" ? "black" : "white";
@@ -242,40 +258,64 @@
     let whiteSpaces = 0;
     let blackSpaces = 0;
     let stackingDifference = 0;
+    let elevatedSpaceDifference = 0;
     Game.BOARD.forEach(function (cell, index) {
       const top = Game.getTop(state, cell.key);
       const owner = top ? top.owner : null;
-      if (owner === "white") owners[index] = 1;
-      else if (owner === "black") owners[index] = 2;
+      if (owner === "white") {
+        owners[index] = 1;
+      } else if (owner === "black") {
+        owners[index] = 2;
+      }
       if (top) {
         stackingDifference += (owner === player ? 1 : -1) * top.level;
+        if (top.level > 0) {
+          elevatedSpaceDifference += owner === player ? 1 : -1;
+        }
       }
       if (!Game.CENTER[cell.key]) return;
       if (owner === "white") whiteSpaces += 1;
       else if (owner === "black") blackSpaces += 1;
     });
-    const ownCost = SIDE_INDEX_SETS.reduce(function (sum, sides) {
-      return sum + shortestConnectionCost(owners, playerCode, sides);
-    }, 0);
-    const opponentCost = SIDE_INDEX_SETS.reduce(function (sum, sides) {
-      return sum + shortestConnectionCost(owners, opponentCode, sides);
-    }, 0);
+    const ownCosts = SIDE_INDEX_SETS.map(function (sides) {
+      return shortestConnectionCost(owners, playerCode, sides);
+    }).sort(function (left, right) { return left - right; });
+    const opponentCosts = SIDE_INDEX_SETS.map(function (sides) {
+      return shortestConnectionCost(owners, opponentCode, sides);
+    }).sort(function (left, right) { return left - right; });
     const spaceDifference = player === "white"
       ? whiteSpaces - blackSpaces
       : blackSpaces - whiteSpaces;
     let mobilityDifference = 0;
+    let movableElevatedDifference = 0;
     Object.keys(state.pieces).forEach(function (pieceId) {
       const piece = state.pieces[pieceId];
       if (!Game.pieceIsMovable(state, piece)) return;
       mobilityDifference += piece.owner === player ? 1 : -1;
+      if (piece.level > 0) {
+        movableElevatedDifference += piece.owner === player ? 1 : -1;
+      }
     });
-    return {
-      opponentConnection: opponentCost / 40,
-      ownConnection: ownCost / 40,
-      centralSpace: spaceDifference / 19,
+    const centralSpace = spaceDifference / 19;
+    const ownRemaining = state.inventory[player].length;
+    const opponentRemaining = state.inventory[opponent].length;
+    const features = {
+      opponentConnection: opponentCosts.reduce(function (sum, cost) { return sum + cost; }, 0) / 40,
+      ownConnection: ownCosts.reduce(function (sum, cost) { return sum + cost; }, 0) / 40,
+      centralSpace: centralSpace,
       mobility: mobilityDifference / 18,
-      stacking: stackingDifference / 324
+      stacking: stackingDifference / 324,
+      opponentBestRoute: opponentCosts[0] / 40,
+      opponentSecondBestRoute: opponentCosts[1] / 40,
+      ownBestRoute: ownCosts[0] / 40,
+      ownSecondBestRoute: ownCosts[1] / 40
     };
+    features.elevatedSpaces = elevatedSpaceDifference / Game.BOARD.length;
+    features.movableElevatedPieces = movableElevatedDifference / 18;
+    features.remainingPieces = (ownRemaining - opponentRemaining) / 18;
+    features.centralSpaceOwnReserve = centralSpace * ownRemaining / 18;
+    features.centralSpaceOpponentReserve = centralSpace * opponentRemaining / 18;
+    return features;
   }
 
   function evaluateFeatures(features, weights) {
@@ -348,6 +388,7 @@
   }
 
   return {
+    getFeatureKeys: function () { return FEATURE_KEYS.slice(); },
     evaluatePosition: evaluatePosition,
     extractPositionFeatures: extractPositionFeatures,
     evaluateFeatures: evaluateFeatures,

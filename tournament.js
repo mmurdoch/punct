@@ -487,6 +487,7 @@
     const maxPlies = options.maxPlies === undefined ? DEFAULT_MAX_PLIES : options.maxPlies;
     const isCancelled = options.isCancelled || function () { return false; };
     const onMatch = options.onMatch || function () {};
+    const onGameStart = options.onGameStart || function () {};
     const championOptions = options.championOptions || {};
     const challengerOptions = options.challengerOptions || {};
 
@@ -511,6 +512,7 @@
       const colors = ["white", "black"];
       for (let colorIndex = 0; colorIndex < colors.length; colorIndex += 1) {
         if (isCancelled()) break;
+        onGameStart(Date.now(), pairs * 2);
         const match = await playMatch(
           championId,
           challengerId,
