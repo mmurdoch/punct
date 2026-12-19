@@ -87,15 +87,21 @@ test("position evaluation weights own paths, exposed-piece mobility, and stack h
 
 test("tuner scores unfinished games as draws", function () {
   const score = Tuner.scoreMatches([
-    { status: "completed", winnerId: "candidate" },
-    { status: "completed", winnerId: null },
-    { status: "completed", winnerId: "baseline" },
-    { status: "interrupted", winnerId: null }
+    { status: "completed", winnerId: "candidate", championColor: "white" },
+    { status: "completed", winnerId: null, championColor: "black" },
+    { status: "completed", winnerId: "baseline", championColor: "black" },
+    { status: "interrupted", winnerId: null, championColor: "white" }
   ], "candidate");
   assert.deepEqual(score, {
     wins: 1,
     draws: 2,
     losses: 1,
+    winsAsWhite: 0,
+    winsAsBlack: 1,
+    drawsAsWhite: 1,
+    drawsAsBlack: 1,
+    lossesAsWhite: 1,
+    lossesAsBlack: 0,
     unfinished: 1,
     points: 2,
     games: 4,
@@ -165,8 +171,8 @@ test("continuous neural tuning promotes improvements and mutates from the new ba
       ? null
       : calls.length === 2 ? options.challengerId : options.championId;
     const matches = [
-      { status: "completed", winnerId: winnerId },
-      { status: "completed", winnerId: winnerId }
+      { status: "completed", winnerId: winnerId, championColor: "white" },
+      { status: "completed", winnerId: winnerId, championColor: "black" }
     ];
     matches.forEach(function (match, index) {
       options.onMatch(match, index + 1, matches.length);
@@ -196,6 +202,8 @@ test("continuous neural tuning promotes improvements and mutates from the new ba
     assert.notDeepEqual(result.candidates[0].model, result.baselineModel);
     assert.equal(result.best.index, 1);
     assert.equal(result.candidates[1].promoted, true);
+    assert.equal(result.candidates[1].score.winsAsWhite, 1);
+    assert.equal(result.candidates[1].score.winsAsBlack, 1);
     assert.equal(calls.length, 3);
     assert.deepEqual(
       calls[2].championOptions.model,

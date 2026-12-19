@@ -233,26 +233,43 @@ function scoreMatches(matches, challengerId) {
     wins: 0,
     draws: 0,
     losses: 0,
+    winsAsWhite: 0,
+    winsAsBlack: 0,
+    drawsAsWhite: 0,
+    drawsAsBlack: 0,
+    lossesAsWhite: 0,
+    lossesAsBlack: 0,
     unfinished: 0,
     points: 0,
     games: 0,
     value: 0
   };
   matches.forEach(function (match) {
+    const challengerColor = match.championColor === "white"
+      ? "black"
+      : match.championColor === "black" ? "white" : null;
     score.games += 1;
     if (match.status !== "completed") {
       score.unfinished += 1;
       score.draws += 1;
+      if (challengerColor === "white") score.drawsAsWhite += 1;
+      else if (challengerColor === "black") score.drawsAsBlack += 1;
       score.points += 0.5;
       return;
     }
     if (match.winnerId === challengerId) {
       score.wins += 1;
+      if (challengerColor === "white") score.winsAsWhite += 1;
+      else if (challengerColor === "black") score.winsAsBlack += 1;
       score.points += 1;
     } else if (match.winnerId) {
       score.losses += 1;
+      if (challengerColor === "white") score.lossesAsWhite += 1;
+      else if (challengerColor === "black") score.lossesAsBlack += 1;
     } else {
       score.draws += 1;
+      if (challengerColor === "white") score.drawsAsWhite += 1;
+      else if (challengerColor === "black") score.drawsAsBlack += 1;
       score.points += 0.5;
     }
   });
@@ -329,6 +346,12 @@ async function tune(options) {
             wins: 0,
             draws: 0,
             losses: 0,
+            winsAsWhite: 0,
+            winsAsBlack: 0,
+            drawsAsWhite: 0,
+            drawsAsBlack: 0,
+            lossesAsWhite: 0,
+            lossesAsBlack: 0,
             unfinished: 0,
             points: 0,
             games: 0,

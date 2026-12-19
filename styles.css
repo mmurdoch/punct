@@ -445,6 +445,7 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .tuning-results th { position: sticky; top: 0; z-index: 1; background: var(--surface); color: var(--muted); font-weight: 600; }
 .tuning-results td ul { margin: 0; padding-left: 18px; }
 .tuning-results td li { margin: 0 0 3px; white-space: nowrap; }
+.tuning-color-breakdown { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; white-space: nowrap; }
 .tuning-candidate-in-progress { background: #f2f6f1; }
 .tuning-best-weights { margin: 8px 0; padding: 10px; border-radius: 6px; background: #fff; color: var(--ink); font-size: 11px; }
 .comparison-panel .tournament-results p { font-size: 12px; }

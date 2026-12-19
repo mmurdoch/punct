@@ -757,7 +757,20 @@
       values.forEach(function (value, index) {
         const cell = document.createElement("td");
         if (index === 1) cell.appendChild(parameters);
-        else cell.textContent = String(value);
+        else if (index >= 3 && index <= 5) {
+          cell.textContent = String(value);
+          const colorBreakdown = document.createElement("small");
+          colorBreakdown.className = "tuning-color-breakdown";
+          const whiteCount = index === 3
+            ? score.winsAsWhite
+            : index === 4 ? score.drawsAsWhite : score.lossesAsWhite;
+          const blackCount = index === 3
+            ? score.winsAsBlack
+            : index === 4 ? score.drawsAsBlack : score.lossesAsBlack;
+          colorBreakdown.textContent = "White: " + (whiteCount || 0) +
+            " · Black: " + (blackCount || 0);
+          cell.appendChild(colorBreakdown);
+        } else cell.textContent = String(value);
         row.appendChild(cell);
       });
       table.appendChild(row);
