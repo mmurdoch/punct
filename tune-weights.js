@@ -284,6 +284,17 @@ function scoreMatches(matches, challengerId) {
   return score;
 }
 
+function candidateHasLostTooManyGames(matches, challengerId, totalGames) {
+  if (!Array.isArray(matches) || !Number.isInteger(totalGames) || totalGames < 1) {
+    return false;
+  }
+  let losses = 0;
+  matches.forEach(function (match) {
+    if (match.winnerId && match.winnerId !== challengerId) losses += 1;
+  });
+  return losses >= totalGames / 2;
+}
+
 function runParallelTournament(options, workerCount) {
   return new Promise(function (resolve, reject) {
     const matchesByPair = new Array(options.pairs);
@@ -396,6 +407,7 @@ function runParallelTournament(options, workerCount) {
           completedGames += 1;
           try {
             options.onMatch(message.match, completedGames, options.pairs * 2);
+            if (options.isCancelled()) cancelActiveWorkers();
           } catch (error) {
             fail(error);
           }
@@ -488,6 +500,7 @@ async function tune(options) {
       : { weights: candidate.weights };
     const candidateStartedAt = Date.now();
     const candidateMatches = [];
+    let candidateEliminated = false;
     let currentGameStartedAt = null;
     const currentCandidateProgress = function () {
       const candidateDurationMs = Math.max(0, Date.now() - candidateStartedAt);
@@ -548,7 +561,9 @@ async function tune(options) {
       pairs: settings.pairs,
       seed: settings.seed,
       maxPlies: settings.maxPlies,
-      isCancelled: isCancelled,
+      isCancelled: function () {
+        return isCancelled() || candidateEliminated;
+      },
       onGameStart: function (startedAt) {
         currentGameStartedAt = startedAt;
         onProgress({
@@ -563,6 +578,11 @@ async function tune(options) {
       onMatch: function (match) {
         candidateMatches.push(match);
         currentGameStartedAt = null;
+        candidateEliminated = candidateHasLostTooManyGames(
+          candidateMatches,
+          challengerId,
+          settings.pairs * 2
+        );
         onProgress({
           phase: "evaluating",
           completedTrials: index,
@@ -576,8 +596,11 @@ async function tune(options) {
     const tournament = settings.workerCount === 1
       ? await Tournament.run(tournamentOptions)
       : await runParallelTournament(tournamentOptions, settings.workerCount);
-    if (tournament.cancelled ||
-        tournament.matches.length !== settings.pairs * 2) {
+    if (tournament.cancelled && !candidateEliminated && !isCancelled()) {
+      throw new Error("A tuning evaluation ended before all color-swapped games completed.");
+    }
+    if (tournament.matches.length !== settings.pairs * 2 &&
+        !candidateEliminated) {
       if (isCancelled()) break;
       throw new Error("A tuning evaluation ended before all color-swapped games completed.");
     }
@@ -685,5 +708,6 @@ module.exports = {
   createCandidates: createCandidates,
   createNeuralCandidates: createNeuralCandidates,
   scoreMatches: scoreMatches,
+  candidateHasLostTooManyGames: candidateHasLostTooManyGames,
   tune: tune
 };

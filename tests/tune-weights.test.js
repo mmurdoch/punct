@@ -129,6 +129,48 @@ test("tuner completes a candidate when games reach the ply limit", async functio
   }), true);
 });
 
+test("tuner stops a candidate after it loses half of its games", async function () {
+  const originalRun = Tournament.run;
+  let calls = 0;
+  let requestedMatches = 0;
+  Tournament.run = async function (options) {
+    calls += 1;
+    const matches = [];
+    for (let index = 0; index < options.pairs * 2; index += 1) {
+      if (options.isCancelled()) break;
+      const match = {
+        status: "completed",
+        winnerId: "baseline",
+        championColor: index % 2 === 0 ? "white" : "black",
+        durationMs: 1
+      };
+      matches.push(match);
+      requestedMatches += 1;
+      options.onGameStart(Date.now(), options.pairs * 2);
+      options.onMatch(match, matches.length, options.pairs * 2);
+    }
+    return {
+      cancelled: options.isCancelled(),
+      matches: matches
+    };
+  };
+  try {
+    const result = await Tuner.tune({
+      trials: 1,
+      pairs: 2,
+      workerCount: 1,
+      seed: 54321,
+      maxPlies: 1
+    });
+    assert.equal(calls, 1);
+    assert.equal(requestedMatches, 2);
+    assert.equal(result.best.score.games, 2);
+    assert.equal(result.best.score.losses, 2);
+  } finally {
+    Tournament.run = originalRun;
+  }
+});
+
 test("neural tuning evaluates a model in color-swapped tournament games", async function () {
   const baselineModel = NeuralPlayer.createInitialModel();
   baselineModel.hiddenWeights[0][0] = 0.75;
