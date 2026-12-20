@@ -166,6 +166,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
     "/ai-tuning.html",
     "/ai-tuning.js",
     "/ai-tuning-plan.html",
+    "/ai-tuning-phases.html",
     "/ai-control-mockup.html",
     "/neural-network.html",
     "/records.html"
