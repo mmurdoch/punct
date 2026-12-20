@@ -129,6 +129,14 @@ database.exec(`
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS experiment_workflows (
+    id TEXT PRIMARY KEY,
+    started_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    status TEXT NOT NULL,
+    state_json TEXT NOT NULL
+  );
 `);
 const tournamentMatchColumns = database.prepare("PRAGMA table_info(tournament_matches)").all();
 if (!tournamentMatchColumns.some(function (column) {
@@ -923,6 +931,291 @@ function requestTuningCancellation(id) {
   return true;
 }
 
+const activeWorkflowJobs = new Map();
+const WORKFLOW_PHASES = [
+  { id: "baseline", name: "Baseline benchmark", kind: "tournament",
+    estimateMs: 20 * 60 * 1000 },
+  { id: "normalization", name: "Neural normalization and reset tuning", kind: "tuning",
+    estimateMs: 45 * 60 * 1000 },
+  { id: "wide-deep", name: "Wide and deep architectures", kind: "blocked",
+    estimateMs: 0 },
+  { id: "neural-search", name: "Neural-guided search", kind: "blocked",
+    estimateMs: 0 },
+  { id: "final-validation", name: "Final champion validation", kind: "tournament",
+    estimateMs: 60 * 60 * 1000 }
+];
+
+function persistWorkflow(job) {
+  const now = new Date().toISOString();
+  const state = {
+    id: job.id,
+    status: job.status,
+    startedAt: job.startedAt,
+    updatedAt: now,
+    seed: job.seed,
+    workerCount: job.workerCount,
+    pairs: job.pairs,
+    trials: job.trials,
+    phases: job.phases,
+    conclusions: job.conclusions,
+    estimatedRemainingMs: estimateWorkflowRemaining(job),
+    activePhaseId: job.phases[job.phaseIndex] ? job.phases[job.phaseIndex].id : null
+  };
+  database.prepare(`
+    INSERT INTO experiment_workflows (id, started_at, updated_at, status, state_json)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      updated_at = excluded.updated_at,
+      status = excluded.status,
+      state_json = excluded.state_json
+  `).run(job.id, job.startedAt, now, job.status, JSON.stringify(state));
+  job.updatedAt = now;
+  return state;
+}
+
+function createWorkflowPhases() {
+  return WORKFLOW_PHASES.map(function (phase) {
+    return Object.assign({}, phase, {
+      status: "queued",
+      progress: 0,
+      startedAt: null,
+      finishedAt: null,
+      conclusion: null,
+      activeJobId: null
+    });
+  });
+}
+
+function estimateWorkflowRemaining(job) {
+  let remaining = 0;
+  job.phases.forEach(function (phase, index) {
+    if (index < job.phaseIndex) return;
+    if (phase.status === "completed" || phase.status === "skipped") return;
+    if (phase.status === "running" && phase.estimateMs) {
+      remaining += Math.max(0, phase.estimateMs * (1 - phase.progress));
+    } else {
+      remaining += phase.estimateMs || 0;
+    }
+  });
+  if (remaining === 0 && job.status === "running") remaining = 60 * 1000;
+  return remaining;
+}
+
+function workflowProgress(job, phase) {
+  if (!phase.activeJobId) return;
+  if (phase.kind === "tournament") {
+    const tournament = getTournament(phase.activeJobId);
+    if (tournament) {
+      phase.progress = tournament.pairs
+        ? Math.min(1, tournament.matches.length / (tournament.pairs * 2))
+        : 0;
+      if (phase.progress > 0 && tournament.matches.length) {
+        const elapsed = Math.max(1, Date.now() - Date.parse(phase.startedAt));
+        phase.estimateMs = elapsed / phase.progress;
+      }
+      if (["completed", "cancelled", "failed", "interrupted"].includes(tournament.status)) {
+        finishWorkflowPhase(job, tournament);
+      }
+    }
+  } else if (phase.kind === "tuning") {
+    const tuning = getTuningJob(phase.activeJobId);
+    if (tuning) {
+      const progress = tuning.progress || {};
+      if (progress.completedTrials !== undefined) {
+        if (progress.totalTrials) {
+          const candidateFraction = progress.currentCandidate && progress.currentCandidate.totalGames
+            ? progress.currentCandidate.completedGames / progress.currentCandidate.totalGames
+            : 0;
+          phase.progress = Math.min(1,
+            (progress.completedTrials + candidateFraction) / progress.totalTrials);
+        }
+      }
+      if (["completed", "cancelled", "failed"].includes(tuning.status)) {
+        finishWorkflowPhase(job, tuning);
+      }
+    }
+  }
+}
+
+function finishWorkflowPhase(job, child) {
+  const phase = job.phases[job.phaseIndex];
+  if (!phase || phase.status !== "running") return;
+  phase.finishedAt = new Date().toISOString();
+  phase.activeJobId = null;
+  if (phase.kind === "tournament") {
+    if (child.status === "completed") {
+      phase.status = "completed";
+      phase.progress = 1;
+      const analysis = child.sequentialAnalysis;
+      const conclusion = analysis && analysis.status === "challenger-better"
+        ? "The challenger is statistically favored."
+        : analysis && analysis.status === "champion-better"
+          ? "The champion is statistically favored."
+          : "The tournament ended without a decisive statistical result.";
+      phase.conclusion = conclusion;
+      job.conclusions.push({
+        phaseId: phase.id,
+        at: phase.finishedAt,
+        text: conclusion
+      });
+    } else {
+      phase.status = "paused";
+      phase.conclusion = "The tournament stopped before the phase completed.";
+      job.status = "paused";
+    }
+  } else if (phase.kind === "tuning") {
+    if (child.status === "completed") {
+      phase.status = "completed";
+      phase.progress = 1;
+      const best = child.result && child.result.best;
+      const conclusion = best
+        ? "Best candidate scored " + (best.score.value * 100).toFixed(1) +
+          "% across " + best.score.games + " games."
+        : "No completed tuning candidate produced a result.";
+      phase.conclusion = conclusion;
+      job.conclusions.push({
+        phaseId: phase.id,
+        at: phase.finishedAt,
+        text: conclusion
+      });
+    } else {
+      phase.status = "paused";
+      phase.conclusion = "Tuning stopped before the phase completed.";
+      job.status = "paused";
+    }
+  }
+  persistWorkflow(job);
+  if (job.status === "running") advanceWorkflow(job);
+}
+
+function startWorkflowPhase(job) {
+  const phase = job.phases[job.phaseIndex];
+  if (!phase || job.status !== "running") return;
+  if (phase.status === "completed" || phase.status === "skipped") {
+    advanceWorkflow(job);
+    return;
+  }
+  if (phase.kind === "blocked") {
+    phase.status = "skipped";
+    phase.progress = 1;
+    phase.finishedAt = new Date().toISOString();
+    phase.conclusion = "Not run yet: this architecture or search implementation is not available.";
+    job.conclusions.push({
+      phaseId: phase.id,
+      at: phase.finishedAt,
+      text: phase.conclusion
+    });
+    persistWorkflow(job);
+    advanceWorkflow(job);
+    return;
+  }
+  phase.status = "running";
+  phase.startedAt = new Date().toISOString();
+  if (phase.kind === "tournament") {
+    const isFinal = phase.id === "final-validation";
+    const child = createTournament({
+      championId: "connection-neural-1",
+      challengerId: isFinal ? "connection-search-3" : "connection-heuristic-1",
+      pairs: isFinal ? job.pairs : 20,
+      seed: job.seed + job.phaseIndex,
+      workerCount: job.workerCount
+    });
+    phase.activeJobId = child.id;
+  } else if (phase.kind === "tuning") {
+    const child = createTuningJob({
+      playerId: "connection-neural-1",
+      trials: job.trials,
+      pairs: 5,
+      workerCount: job.workerCount,
+      seed: job.seed + job.phaseIndex
+    });
+    phase.activeJobId = child.id;
+  }
+  persistWorkflow(job);
+}
+
+function advanceWorkflow(job) {
+  if (job.status !== "running") return;
+  while (job.phaseIndex < job.phases.length &&
+         (job.phases[job.phaseIndex].status === "completed" ||
+          job.phases[job.phaseIndex].status === "skipped")) {
+    job.phaseIndex += 1;
+  }
+  if (job.phaseIndex >= job.phases.length) {
+    job.status = "completed";
+    job.finishedAt = new Date().toISOString();
+    job.conclusions.push({
+      phaseId: "workflow",
+      at: job.finishedAt,
+      text: "Plan execution completed. Review all phase conclusions before promoting a champion."
+    });
+    persistWorkflow(job);
+    return;
+  }
+  startWorkflowPhase(job);
+}
+
+function tickWorkflow(job) {
+  if (job.status === "running") {
+    const phase = job.phases[job.phaseIndex];
+    if (phase && phase.status === "running") workflowProgress(job, phase);
+  }
+  persistWorkflow(job);
+  if (job.status === "running") {
+    setTimeout(function () { tickWorkflow(job); }, 500);
+  }
+}
+
+function getWorkflowState(job) {
+  return persistWorkflow(job);
+}
+
+function createWorkflowJob(body) {
+  if (Array.from(activeWorkflowJobs.values()).some(function (job) {
+    return ["running", "paused"].includes(job.status);
+  })) {
+    throw new Error("A tuning plan workflow is already active.");
+  }
+  const pairs = body.pairs === undefined ? 100 : body.pairs;
+  const trials = body.trials === undefined ? 12 : body.trials;
+  const seed = body.seed === undefined ? 20261128 : body.seed;
+  const workerCount = body.workerCount === undefined
+    ? getPreferredWorkerCount() : body.workerCount;
+  if (!Number.isInteger(pairs) || pairs < 1 || pairs > Tournament.MAX_PAIRS) {
+    throw new Error("Choose between 1 and " + Tournament.MAX_PAIRS + " final-validation pairs.");
+  }
+  if (!Number.isInteger(trials) || trials < 1 || trials > 100) {
+    throw new Error("Choose between 1 and 100 tuning trials.");
+  }
+  if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
+    throw new Error("Choose a seed from 0 to 4294967295.");
+  }
+  if (!Number.isInteger(workerCount) || workerCount < 1 ||
+      workerCount > getMaximumWorkerCount()) {
+    throw new Error("Choose a valid worker count.");
+  }
+  const id = crypto.randomUUID();
+  const job = {
+    id,
+    status: "running",
+    startedAt: new Date().toISOString(),
+    updatedAt: null,
+    finishedAt: null,
+    seed,
+    workerCount,
+    pairs,
+    trials,
+    phaseIndex: 0,
+    phases: createWorkflowPhases(),
+    conclusions: []
+  };
+  activeWorkflowJobs.set(id, job);
+  persistWorkflow(job);
+  advanceWorkflow(job);
+  tickWorkflow(job);
+  return job;
+}
+
 function parseJson(value, fallback) {
   if (value === null || value === undefined) return fallback;
   try { return JSON.parse(value); } catch (error) { return fallback; }
@@ -1397,6 +1690,92 @@ async function handleApi(request, response, url) {
   }
   if (request.method === "GET" && pathname === "/api/health") {
     sendJson(response, 200, { ok: true, database: path.basename(DB_PATH) });
+    return;
+  }
+  if (request.method === "POST" && pathname === "/api/experiment-workflow") {
+    const body = await readJson(request);
+    const job = createWorkflowJob(body);
+    sendJson(response, 202, getWorkflowState(job));
+    return;
+  }
+  if (request.method === "GET" && pathname.startsWith("/api/experiment-workflow/")) {
+    const id = decodeURIComponent(pathname.slice("/api/experiment-workflow/".length));
+    const job = activeWorkflowJobs.get(id);
+    if (!job) {
+      sendJson(response, 404, { error: "Experiment workflow not found." });
+      return;
+    }
+    sendJson(response, 200, getWorkflowState(job));
+    return;
+  }
+  if (request.method === "POST" && pathname.endsWith("/pause")) {
+    const id = decodeURIComponent(pathname.slice(
+      "/api/experiment-workflow/".length,
+      -"/pause".length
+    ));
+    const job = activeWorkflowJobs.get(id);
+    if (!job) {
+      sendJson(response, 404, { error: "Experiment workflow not found." });
+      return;
+    }
+    job.status = "paused";
+    const phase = job.phases[job.phaseIndex];
+    if (phase && phase.activeJobId) {
+      if (phase.kind === "tournament") requestCancellation(phase.activeJobId);
+      if (phase.kind === "tuning") requestTuningCancellation(phase.activeJobId);
+    }
+    sendJson(response, 202, getWorkflowState(job));
+    return;
+  }
+  if (request.method === "POST" && pathname.endsWith("/resume")) {
+    const id = decodeURIComponent(pathname.slice(
+      "/api/experiment-workflow/".length,
+      -"/resume".length
+    ));
+    const job = activeWorkflowJobs.get(id);
+    if (!job) {
+      sendJson(response, 404, { error: "Experiment workflow not found." });
+      return;
+    }
+    if (job.status === "paused") {
+      job.status = "running";
+      const phase = job.phases[job.phaseIndex];
+      if (phase) {
+        phase.status = "queued";
+        phase.activeJobId = null;
+        phase.startedAt = null;
+        phase.finishedAt = null;
+        phase.progress = 0;
+      }
+      advanceWorkflow(job);
+      tickWorkflow(job);
+    }
+    sendJson(response, 202, getWorkflowState(job));
+    return;
+  }
+  if (request.method === "POST" && pathname.endsWith("/restart")) {
+    const id = decodeURIComponent(pathname.slice(
+      "/api/experiment-workflow/".length,
+      -"/restart".length
+    ));
+    const oldJob = activeWorkflowJobs.get(id);
+    if (!oldJob) {
+      sendJson(response, 404, { error: "Experiment workflow not found." });
+      return;
+    }
+    const phase = oldJob.phases[oldJob.phaseIndex];
+    if (phase && phase.activeJobId) {
+      if (phase.kind === "tournament") requestCancellation(phase.activeJobId);
+      if (phase.kind === "tuning") requestTuningCancellation(phase.activeJobId);
+    }
+    activeWorkflowJobs.delete(id);
+    const restarted = createWorkflowJob({
+      pairs: oldJob.pairs,
+      trials: oldJob.trials,
+      seed: oldJob.seed,
+      workerCount: oldJob.workerCount
+    });
+    sendJson(response, 202, getWorkflowState(restarted));
     return;
   }
   if (request.method === "GET" && pathname === "/api/records") {

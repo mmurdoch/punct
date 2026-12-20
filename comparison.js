@@ -25,10 +25,25 @@
     tuningCancel: document.getElementById("cancel-tuning"),
     tuningProgress: document.getElementById("tuning-progress"),
     tuningStatus: document.getElementById("tuning-status"),
-    tuningResults: document.getElementById("tuning-results")
+    tuningResults: document.getElementById("tuning-results"),
+    experimentPairs: document.getElementById("experiment-pairs"),
+    experimentTrials: document.getElementById("experiment-trials"),
+    experimentWorkers: document.getElementById("experiment-workers"),
+    experimentSeed: document.getElementById("experiment-seed"),
+    experimentStart: document.getElementById("experiment-start"),
+    experimentPause: document.getElementById("experiment-pause"),
+    experimentResume: document.getElementById("experiment-resume"),
+    experimentRestart: document.getElementById("experiment-restart"),
+    experimentProgress: document.getElementById("experiment-progress"),
+    experimentStatus: document.getElementById("experiment-workflow-status"),
+    experimentDetails: document.getElementById("experiment-workflow-details"),
+    experimentStatusPill: document.getElementById("experiment-workflow-status-pill")
   };
   let running = false;
   let tuningRunning = false;
+  let experimentRunning = false;
+  let experimentWorkflowId = null;
+  let experimentPollTimer = null;
   let workerSettingsAvailable = true;
   let activeTournamentId = null;
   let activeTuningId = null;
@@ -569,6 +584,183 @@
       function (isAtBottom) {
         tournamentMatchesStickToBottom = isAtBottom;
       });
+  }
+
+  function formatRemaining(milliseconds) {
+    if (!Number.isFinite(milliseconds) || milliseconds < 0) return "unknown";
+    if (milliseconds < 60000) return "less than 1 minute";
+    const minutes = Math.ceil(milliseconds / 60000);
+    if (minutes < 60) return "about " + minutes + " minute" + (minutes === 1 ? "" : "s");
+    const hours = Math.floor(minutes / 60);
+    const remainingMinutes = minutes % 60;
+    return "about " + hours + " hour" + (hours === 1 ? "" : "s") +
+      (remainingMinutes ? " " + remainingMinutes + " min" : "");
+  }
+
+  function renderExperimentWorkflow(workflow) {
+    const phases = Array.isArray(workflow.phases) ? workflow.phases : [];
+    const conclusions = Array.isArray(workflow.conclusions) ? workflow.conclusions : [];
+    const completed = phases.filter(function (phase) {
+      return phase.status === "completed" || phase.status === "skipped";
+    }).length;
+    const fraction = phases.length ? completed / phases.length : 0;
+    const runningPhase = phases.find(function (phase) {
+      return phase.status === "running";
+    });
+    const phaseFraction = runningPhase ? runningPhase.progress || 0 : 0;
+    const progress = phases.length
+      ? (completed + phaseFraction) / phases.length
+      : 0;
+    elements.experimentProgress.hidden = false;
+    elements.experimentProgress.max = 1;
+    elements.experimentProgress.value = progress;
+
+    const statusLabels = {
+      running: "RUNNING",
+      paused: "PAUSED",
+      completed: "COMPLETED",
+      failed: "FAILED"
+    };
+    elements.experimentStatusPill.textContent = statusLabels[workflow.status] || "READY";
+    if (workflow.status === "running") {
+      elements.experimentStatus.textContent =
+        (runningPhase ? runningPhase.name : "Starting the next phase") +
+        " · estimated remaining " + formatRemaining(workflow.estimatedRemainingMs);
+    } else if (workflow.status === "paused") {
+      elements.experimentStatus.textContent =
+        "Paused · " + (runningPhase ? runningPhase.name : "current phase") +
+        " · estimated remaining " + formatRemaining(workflow.estimatedRemainingMs);
+    } else if (workflow.status === "completed") {
+      elements.experimentStatus.textContent =
+        "Plan complete · " + completed + " of " + phases.length + " phases finished or skipped";
+    } else {
+      elements.experimentStatus.textContent = "Plan stopped.";
+    }
+
+    elements.experimentDetails.replaceChildren();
+    const list = document.createElement("ol");
+    list.className = "experiment-phase-list";
+    phases.forEach(function (phase) {
+      const item = document.createElement("li");
+      item.className = "experiment-phase experiment-phase-" + phase.status;
+      const heading = document.createElement("div");
+      heading.className = "experiment-phase-heading";
+      const name = document.createElement("strong");
+      name.textContent = phase.name;
+      const state = document.createElement("span");
+      state.textContent = phase.status === "skipped"
+        ? "SKIPPED"
+        : phase.status === "running"
+          ? "RUNNING · " + Math.round((phase.progress || 0) * 100) + "%"
+          : phase.status.toUpperCase();
+      heading.appendChild(name);
+      heading.appendChild(state);
+      item.appendChild(heading);
+      if (phase.status === "running") {
+        const remaining = Math.max(0, (phase.estimateMs || 0) * (1 - (phase.progress || 0)));
+        const eta = document.createElement("p");
+        eta.textContent = "Estimated phase remaining: " + formatRemaining(remaining);
+        item.appendChild(eta);
+      }
+      if (phase.conclusion) {
+        const conclusion = document.createElement("p");
+        conclusion.className = "experiment-conclusion";
+        conclusion.textContent = "Conclusion: " + phase.conclusion;
+        item.appendChild(conclusion);
+      }
+      list.appendChild(item);
+    });
+    elements.experimentDetails.appendChild(list);
+
+    if (conclusions.length) {
+      const log = document.createElement("div");
+      log.className = "experiment-conclusions";
+      const heading = document.createElement("h3");
+      heading.textContent = "Conclusions log";
+      log.appendChild(heading);
+      conclusions.slice().reverse().forEach(function (conclusion) {
+        const entry = document.createElement("p");
+        entry.textContent = conclusion.text;
+        log.appendChild(entry);
+      });
+      elements.experimentDetails.appendChild(log);
+    }
+  }
+
+  async function pollExperimentWorkflow() {
+    if (!experimentWorkflowId) return;
+    try {
+      const workflow = await Storage.request(
+        "/experiment-workflow/" + encodeURIComponent(experimentWorkflowId)
+      );
+      renderExperimentWorkflow(workflow);
+      experimentRunning = workflow.status === "running";
+      elements.experimentStart.hidden = experimentRunning || workflow.status === "paused";
+      elements.experimentPause.hidden = !experimentRunning;
+      elements.experimentResume.hidden = workflow.status !== "paused";
+      elements.experimentRestart.hidden = workflow.status === "ready";
+      [elements.experimentPairs, elements.experimentTrials,
+        elements.experimentWorkers, elements.experimentSeed].forEach(function (input) {
+        input.disabled = experimentRunning || workflow.status === "paused";
+      });
+      if (workflow.status === "running" || workflow.status === "paused") {
+        experimentPollTimer = window.setTimeout(pollExperimentWorkflow, 500);
+      }
+    } catch (error) {
+      elements.experimentStatus.textContent =
+        "Could not read the tuning plan: " + error.message;
+    }
+  }
+
+  async function startExperimentWorkflow() {
+    const pairs = Number(elements.experimentPairs.value);
+    const trials = Number(elements.experimentTrials.value);
+    const workerCount = Number(elements.experimentWorkers.value);
+    const seed = Number(elements.experimentSeed.value);
+    if (!Number.isInteger(pairs) || pairs < 1 || pairs > 1000 ||
+        !Number.isInteger(trials) || trials < 1 || trials > 100 ||
+        !Number.isInteger(workerCount) || workerCount < 1 || workerCount > 50 ||
+        !Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
+      elements.experimentStatus.textContent =
+        "Choose valid final-pair, trial, worker, and seed settings.";
+      return;
+    }
+    try {
+      const workflow = await Storage.request("/experiment-workflow", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pairs: pairs,
+          trials: trials,
+          workerCount: workerCount,
+          seed: seed
+        })
+      });
+      experimentWorkflowId = workflow.id;
+      renderExperimentWorkflow(workflow);
+      pollExperimentWorkflow();
+    } catch (error) {
+      elements.experimentStatus.textContent =
+        "The tuning plan could not start: " + error.message;
+    }
+  }
+
+  async function experimentAction(action) {
+    if (!experimentWorkflowId) return;
+    try {
+      const workflow = await Storage.request(
+        "/experiment-workflow/" + encodeURIComponent(experimentWorkflowId) + "/" + action,
+        { method: "POST" }
+      );
+      if (action === "restart" && workflow.id) experimentWorkflowId = workflow.id;
+      renderExperimentWorkflow(workflow);
+      if (workflow.status === "running" || workflow.status === "paused") {
+        pollExperimentWorkflow();
+      }
+    } catch (error) {
+      elements.experimentStatus.textContent =
+        "Could not " + action + " the tuning plan: " + error.message;
+    }
   }
 
   function showTournament(result) {
@@ -1266,6 +1458,16 @@
   elements.run.addEventListener("click", startComparison);
   elements.tuningRun.addEventListener("click", startTuning);
   elements.tuningCancel.addEventListener("click", finishTuning);
+  elements.experimentStart.addEventListener("click", startExperimentWorkflow);
+  elements.experimentPause.addEventListener("click", function () {
+    experimentAction("pause");
+  });
+  elements.experimentResume.addEventListener("click", function () {
+    experimentAction("resume");
+  });
+  elements.experimentRestart.addEventListener("click", function () {
+    experimentAction("restart");
+  });
   elements.workers.addEventListener("change", saveWorkerPreference);
   elements.cancel.addEventListener("click", cancelComparison);
   elements.newSeed.addEventListener("click", function () {

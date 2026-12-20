@@ -41,6 +41,41 @@
       <p class="intro-copy">Run matches between registered computer players.</p>
     </section>
 
+    <section class="comparison-panel experiment-workflow" aria-labelledby="experiment-workflow-title">
+      <div class="section-title-row">
+        <h2 id="experiment-workflow-title">AI tuning plan</h2>
+        <span class="standard-pill" id="experiment-workflow-status-pill">READY</span>
+      </div>
+      <p class="section-hint">Start the complete tuning workflow, pause it between or during its current phase, resume it, or restart from the baseline. Unsupported wider/deep and neural-search phases are clearly reported until those implementations exist.</p>
+      <div class="experiment-workflow-controls">
+        <label class="comparison-field" for="experiment-pairs">
+          <span class="field-label">Final validation pairs</span>
+          <input id="experiment-pairs" class="select-input" type="number" min="1" max="1000" step="1" value="100">
+        </label>
+        <label class="comparison-field" for="experiment-trials">
+          <span class="field-label">Normalization tuning trials</span>
+          <input id="experiment-trials" class="select-input" type="number" min="1" max="100" step="1" value="12">
+        </label>
+        <label class="comparison-field" for="experiment-workers">
+          <span class="field-label">Parallel workers</span>
+          <input id="experiment-workers" class="select-input" type="number" min="1" max="50" step="1" value="10">
+        </label>
+        <label class="comparison-field" for="experiment-seed">
+          <span class="field-label">Starting seed</span>
+          <input id="experiment-seed" class="select-input" type="number" min="0" max="4294967295" step="1" value="20261128">
+        </label>
+      </div>
+      <div class="experiment-workflow-actions">
+        <button class="button button-primary" id="experiment-start" type="button">Start plan</button>
+        <button class="button button-quiet" id="experiment-pause" type="button" hidden>Pause</button>
+        <button class="button button-quiet" id="experiment-resume" type="button" hidden>Resume</button>
+        <button class="button button-quiet" id="experiment-restart" type="button" hidden>Restart</button>
+      </div>
+      <progress id="experiment-progress" max="1" value="0" hidden></progress>
+      <p class="experiment-workflow-status" id="experiment-workflow-status" aria-live="polite">No tuning plan has been started.</p>
+      <div id="experiment-workflow-details" class="experiment-workflow-details"></div>
+    </section>
+
     <section class="comparison-panel tuning-panel" aria-labelledby="tuning-title">
       <div class="section-title-row">
         <h2 id="tuning-title">Player tuning</h2>

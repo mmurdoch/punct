@@ -444,6 +444,24 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .comparison-panel .tournament-results { margin-top: 18px; }
 .comparison-panel #tuning-progress { display: block; width: 100%; height: 7px; margin-top: 9px; }
 .tuning-results { margin-top: 18px; }
+.experiment-workflow-controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.experiment-workflow-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.experiment-workflow-status { margin: 10px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+#experiment-progress { display: block; width: 100%; height: 7px; margin-top: 12px; accent-color: var(--green); }
+.experiment-workflow-details { margin-top: 14px; }
+.experiment-phase-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; counter-reset: experiment-phase; }
+.experiment-phase { padding: 11px 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; counter-increment: experiment-phase; }
+.experiment-phase::before { content: counter(experiment-phase) ". "; color: var(--muted); font-weight: 700; }
+.experiment-phase-running { border-color: #93af96; background: #f5f8f4; }
+.experiment-phase-paused { border-color: #d4b46b; }
+.experiment-phase-skipped { color: var(--muted); background: #f7f5f1; }
+.experiment-phase-heading { display: inline-flex; width: calc(100% - 24px); justify-content: space-between; gap: 12px; font-size: 11px; }
+.experiment-phase-heading span { color: var(--muted); font-size: 9px; }
+.experiment-phase p { margin: 7px 0 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.experiment-phase .experiment-conclusion { color: var(--ink); }
+.experiment-conclusions { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+.experiment-conclusions h3 { margin: 0 0 7px; font-size: 12px; }
+.experiment-conclusions p { margin: 5px 0; color: var(--muted); font-size: 10px; }
 .tuning-candidate-list { max-height: 420px; overflow: auto; }
 .tuning-results table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 11px; }
 .tuning-results th, .tuning-results td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; }
@@ -583,6 +601,7 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
   .records-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .records-search { grid-column: 1 / -1; }
   .comparison-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .experiment-workflow-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 760px) {
@@ -601,6 +620,7 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
   #board { width: min(100%, 620px); }
   .control-panel { padding: 17px; }
   .comparison-panel, .records-toolbar, .records-list-section, .neural-network-panel { padding: 16px; }
+  .experiment-workflow-controls { grid-template-columns: 1fr; }
   .page-footer { flex-wrap: wrap; gap: 9px 18px; }
 }
 
