@@ -30,6 +30,7 @@
     experimentPause: document.getElementById("experiment-pause"),
     experimentResume: document.getElementById("experiment-resume"),
     experimentRestart: document.getElementById("experiment-restart"),
+    experimentRollback: document.getElementById("experiment-rollback"),
     experimentProgress: document.getElementById("experiment-progress"),
     experimentStatus: document.getElementById("experiment-workflow-status"),
     experimentDetails: document.getElementById("experiment-workflow-details"),
@@ -651,8 +652,16 @@
       const finalist = document.createElement("p");
       finalist.textContent = "Exploratory finalist: " + workflow.finalist.label +
         " - model " + workflow.finalist.modelHash.slice(0, 12) +
-        ". Selection is exploratory; no model has been activated.";
+        ". Selection is exploratory.";
       elements.experimentDetails.appendChild(finalist);
+    }
+    if (workflow.promotion) {
+      const promotion = document.createElement("p");
+      promotion.textContent = (workflow.promotion.rolledBackAt ? "Promotion rolled back. " :
+        workflow.promotion.status === "promoted" ? "Promoted: " : "Not promoted: ") +
+        workflow.promotion.reason + (workflow.promotion.score === null || workflow.promotion.score === undefined
+          ? "" : " Final score: " + formatPercent(workflow.promotion.score) + ".");
+      elements.experimentDetails.appendChild(promotion);
     }
     if (tasks.length) {
       const details = document.createElement("details");
@@ -704,6 +713,8 @@
     elements.experimentPause.hidden = workflow.status !== "running";
     elements.experimentResume.hidden = !["paused", "failed"].includes(workflow.status);
     elements.experimentRestart.hidden = !["paused", "failed", "completed"].includes(workflow.status);
+    elements.experimentRollback.hidden = workflow.status !== "completed" || !workflow.promotion ||
+      workflow.promotion.status !== "promoted" || !!workflow.promotion.rolledBackAt;
   }
 
   function scheduleExperimentPoll(workflow) {
@@ -741,6 +752,7 @@
   async function experimentAction(action) {
     if (!experimentWorkflowId) return;
     if (action === "restart" && !window.confirm("Restart from the current model? Existing evidence will be retained.")) return;
+    if (action === "rollback" && !window.confirm("Restore the neural player that was active before this plan?")) return;
     try {
       const workflow = await Storage.request("/experiment-workflow/" +
         encodeURIComponent(experimentWorkflowId) + "/" + action, { method: "POST" });
@@ -1463,6 +1475,9 @@
   });
   elements.experimentRestart.addEventListener("click", function () {
     experimentAction("restart");
+  });
+  elements.experimentRollback.addEventListener("click", function () {
+    experimentAction("rollback");
   });
   elements.workers.addEventListener("change", saveWorkerPreference);
   elements.cancel.addEventListener("click", cancelComparison);

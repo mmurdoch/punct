@@ -22,13 +22,24 @@
   });
   const neuralPlayer = players["connection-neural-1"];
   if (neuralPlayer) {
+    function chooseConfiguredNeural(state, player, options) {
+      options = options || {};
+      const id = options.activePlayerId || "connection-neural-1";
+      if (id !== "connection-neural-1" && id !== "connection-neural-search-1") {
+        throw new Error("Invalid active neural player: " + id);
+      }
+      return players[id].chooseAction(state, player, options);
+    }
+    players["connection-neural-best"] = {
+      id: "connection-neural-best",
+      name: "Best neural player",
+      chooseAction: chooseConfiguredNeural
+    };
     players["connection-neural-baseline"] = {
       id: "connection-neural-baseline",
-      name: "Neural evaluator baseline",
+      name: "Active neural player baseline",
       hidden: true,
-      chooseAction: function (state, player, options) {
-        return neuralPlayer.chooseAction(state, player, options);
-      }
+      chooseAction: chooseConfiguredNeural
     };
   }
 

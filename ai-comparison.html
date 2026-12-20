@@ -49,7 +49,7 @@
         <h2 id="experiment-workflow-title">AI tuning plan</h2>
         <span class="standard-pill" id="experiment-workflow-status-pill">READY</span>
       </div>
-      <p class="section-hint">Run the fixed experiment plan below. Pause finishes in-flight pairs before stopping; resume retains completed results. No candidate is automatically activated.</p>
+      <p class="section-hint">Pause finishes in-flight pairs; resume retains completed results. After validation, a finalist scoring over 50% against the original active player is automatically promoted unless the active player changed during the run.</p>
       <details open>
         <summary>Planned configuration changes</summary>
         <ul class="plan-gate-list">
@@ -60,12 +60,14 @@
           <li>Validate the exploratory finalist with two fresh-seed sets of 100 pairs, then up to 1,000 pairs against each opponent.</li>
         </ul>
         <p class="section-hint">Default: ten screening pairs per candidate; 200-ply limit. Seed 20261128. Parallelism uses the saved CPU worker preference. Estimates become available after pairs finish.</p>
+        <p class="section-hint">Promotion excludes unfinished pairs and does not require statistical significance. Select "Best neural player" to use the promoted model and search settings.</p>
       </details>
       <div class="experiment-workflow-actions">
         <button class="button button-primary" id="experiment-start" type="button">Start plan</button>
         <button class="button button-quiet" id="experiment-pause" type="button" hidden>Pause</button>
         <button class="button button-quiet" id="experiment-resume" type="button" hidden>Resume</button>
         <button class="button button-quiet" id="experiment-restart" type="button" hidden>Restart</button>
+        <button class="button button-quiet" id="experiment-rollback" type="button" hidden>Undo promotion</button>
       </div>
       <progress id="experiment-progress" max="1" value="0" hidden></progress>
       <p class="experiment-workflow-status" id="experiment-workflow-status" aria-live="polite">No tuning plan has been started.</p>

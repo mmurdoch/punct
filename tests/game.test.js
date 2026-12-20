@@ -159,6 +159,23 @@ test("the neural computer player returns reproducible legal moves", function () 
   assert.equal(Game.validateAction(state, first, "white").valid, true);
 });
 
+test("best neural player dispatches the saved player and search options", function (context) {
+  const greedy = ComputerPlayers.PLAYERS["connection-neural-1"];
+  const search = ComputerPlayers.PLAYERS["connection-neural-search-1"];
+  const best = ComputerPlayers.PLAYERS["connection-neural-best"];
+  const greedyCall = context.mock.method(greedy, "chooseAction", function () { return "greedy"; });
+  const searchCall = context.mock.method(search, "chooseAction", function () { return "search"; });
+  const state = Game.createInitialState();
+  assert.equal(best.chooseAction(state, "white", {}), "greedy");
+  const options = { activePlayerId: search.id, rootWidth: 6, searchDepth: 5, nodeLimit: 500 };
+  assert.equal(best.chooseAction(state, "white", options), "search");
+  assert.equal(greedyCall.mock.calls.length, 1);
+  assert.equal(searchCall.mock.calls[0].arguments[2], options);
+  assert.throws(function () {
+    best.chooseAction(state, "white", { activePlayerId: "unknown" });
+  }, /Invalid active neural player/);
+});
+
 test("neural-guided search makes deterministic legal moves and takes immediate wins", function () {
   const player = ComputerPlayers.PLAYERS["connection-neural-search-1"];
   function choose(state) {

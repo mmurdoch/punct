@@ -102,6 +102,55 @@ test("local server persists games and parallel comparison matches in SQLite", {
   assert.equal(neuralModelResponse.status, 200);
   const neuralModel = await neuralModelResponse.json();
   assert.equal(neuralModel.model.hiddenWeights[2][1], 1.2358717805473134);
+  assert.equal(neuralModel.playerId, "connection-neural-1");
+  assert.equal(neuralModel.search, null);
+  const settingsDatabase = new DatabaseSync(databasePath);
+  const activeSearch = { playerId: "connection-neural-search-1",
+    search: { rootWidth: 4, searchDepth: 4, nodeLimit: 100 } };
+  settingsDatabase.prepare("INSERT INTO app_settings (key, value) VALUES ('neural_player', ?)").run(JSON.stringify(activeSearch));
+  const activeModel = await (await fetch(baseUrl + "/api/neural-model")).json();
+  assert.deepEqual({ playerId: activeModel.playerId, search: activeModel.search }, activeSearch);
+  settingsDatabase.prepare("DELETE FROM app_settings WHERE key = 'neural_player'").run();
+  const candidateModel = structuredClone(neuralModel.model);
+  candidateModel.outputBias += 1;
+  const now = new Date().toISOString();
+  const finalist = { label: "Test finalist", model: candidateModel,
+    playerId: activeSearch.playerId, search: activeSearch.search, taskId: "test-task", score: 1 };
+  const promotionJob = {
+    schemaVersion: 2, id: "promotion-api-test", startedAt: now, updatedAt: now,
+    status: "paused", seed: 1, workerCount: 1, screeningPairs: 1, finalPairs: 1,
+    maxPlies: 1, baselineModel: neuralModel.model, baselinePlayerId: neuralModel.playerId,
+    baselineSearch: null, baselineHash: "baseline", phaseIndex: 0,
+    phases: [{ id: "validation", name: "Final validation", status: "paused" }],
+    conclusions: [], finalist: finalist, completedPairs: 1, pairWallMs: 1,
+    tasks: [{
+      id: "test-task", phase: "validation", label: "Test finalist vs connection-neural-baseline",
+      championId: "connection-neural-baseline", challengerId: finalist.playerId,
+      championOptions: { model: neuralModel.model }, challengerOptions: { model: candidateModel },
+      modelHash: "candidate", search: activeSearch.search, pairs: 1, seeds: [1],
+      results: { 0: ["white", "black"].map(function (color) {
+        return { status: "completed", championColor: color, winnerId: finalist.playerId };
+      }) }, pairWallMs: 1, startedAt: now, finishedAt: now
+    }]
+  };
+  settingsDatabase.prepare(`INSERT INTO experiment_workflows (id, started_at, updated_at, status, state_json)
+    VALUES (?, ?, ?, ?, ?)`).run(promotionJob.id, now, now, promotionJob.status, JSON.stringify(promotionJob));
+  settingsDatabase.close();
+  const promotionUrl = baseUrl + "/api/experiment-workflow/" + promotionJob.id;
+  assert.equal((await fetch(promotionUrl + "/resume", { method: "POST" })).status, 202);
+  let promotionState;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    promotionState = await (await fetch(promotionUrl)).json();
+    if (["completed", "failed"].includes(promotionState.status)) break;
+    await new Promise(function (resolve) { setTimeout(resolve, 20); });
+  }
+  assert.equal(promotionState.status, "completed", promotionState.error);
+  assert.equal(promotionState.promotion.status, "promoted");
+  const promotedPlayer = await (await fetch(baseUrl + "/api/neural-model")).json();
+  assert.deepEqual(promotedPlayer.model, candidateModel);
+  assert.deepEqual({ playerId: promotedPlayer.playerId, search: promotedPlayer.search }, activeSearch);
+  assert.equal((await fetch(promotionUrl + "/rollback", { method: "POST" })).status, 202);
+  assert.deepEqual(await (await fetch(baseUrl + "/api/neural-model")).json(), neuralModel);
   for (const page of ["/neural-network.html", "/neural-network.js"]) {
     const response = await fetch(baseUrl + page);
     assert.equal(response.status, 200, page + " should be served");

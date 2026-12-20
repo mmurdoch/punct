@@ -69,7 +69,7 @@
     }
 
     function expired() {
-      return nodes >= nodeLimit || (!seeded && performance.now() - started >= timeBudget);
+      return nodes >= nodeLimit || (!seeded && !options.nodeBudgetOnly && performance.now() - started >= timeBudget);
     }
 
     function search(position, depth, alpha, beta, ply) {

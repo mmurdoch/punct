@@ -849,10 +849,17 @@
       const currentState = state;
       const player = state.turn;
       const playerId = computerPlayerId(player);
-      if (playerId === NeuralPlayer.id || playerId === "connection-neural-search-1") {
+      let playerOptions = { playerId: playerId };
+      if (playerId === NeuralPlayer.id || playerId === "connection-neural-search-1" ||
+          playerId === "connection-neural-best") {
         try {
           const response = await Storage.request("/neural-model");
           NeuralPlayer.setDefaultModel(response.model);
+          if (playerId === "connection-neural-best") {
+            playerOptions = Object.assign(playerOptions, response.search || {}, {
+              activePlayerId: response.playerId, nodeBudgetOnly: true
+            });
+          }
         } catch (error) {
           updateStatus("Neural model could not be loaded: " + error.message);
           render();
@@ -860,9 +867,7 @@
         }
       }
       if (state !== currentState || state.turn !== player || aiPaused) return;
-      const action = Game.chooseComputerAction(state, player, {
-        playerId: playerId
-      });
+      const action = Game.chooseComputerAction(state, player, playerOptions);
       if (!action) {
         updateStatus("No legal action was found for the computer.");
         render();

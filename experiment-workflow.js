@@ -62,6 +62,9 @@ function summarizeTask(task) {
 function createManager(database, getModel, options) {
   options = options || {};
   const jobs = new Map();
+  const getActiveConfiguration = options.getActiveConfiguration || function () {
+    return { model: getModel(), playerId: "connection-neural-1", search: null };
+  };
   const runPair = options.runPair || function (data) {
     return new Promise(function (resolve, reject) {
       const worker = new Worker(path.join(__dirname, "tournament-worker.js"), { workerData: data });
@@ -131,7 +134,9 @@ function createManager(database, getModel, options) {
     return {
       id: crypto.randomUUID(), phase: phase, label: label,
       championId: opponentId, challengerId: candidateId,
-      championOptions: opponentId === "connection-neural-baseline" ? { model: job.baselineModel } : {},
+      championOptions: opponentId === "connection-neural-baseline"
+        ? Object.assign({ model: job.baselineModel, activePlayerId: job.baselinePlayerId || "connection-neural-1" }, job.baselineSearch || {})
+        : {},
       challengerOptions: Object.assign({ model: model }, search || {}),
       modelHash: hash(model), parameterCount: parameterCount(model), search: search || null,
       pairs: pairCount, seeds: Tournament.createPairSeeds(seed >>> 0, pairCount),
@@ -146,8 +151,10 @@ function createManager(database, getModel, options) {
     const baselineOpponent = "connection-neural-baseline";
     if (phase === "baseline") {
       return OPPONENTS.slice(1).map(function (opponent, index) {
-        return task(job, phase, "Current model vs " + opponent, baseline,
-          "connection-neural-1", opponent, null, screening, seed + index * 10000);
+        const result = task(job, phase, "Current player vs " + opponent, baseline,
+          "connection-neural-best", opponent, job.baselineSearch, screening, seed + index * 10000);
+        result.challengerOptions.activePlayerId = job.baselinePlayerId || "connection-neural-1";
+        return result;
       });
     }
     if (phase === "normalization") {
@@ -212,6 +219,57 @@ function createManager(database, getModel, options) {
     }));
   }
 
+  function decidePromotion(job, tasks) {
+    if (job.promotion) return job.promotion;
+    const validation = tasks.find(function (entry) {
+      return entry.championId === "connection-neural-baseline" &&
+        entry.label.endsWith(" vs connection-neural-baseline");
+    });
+    if (!job.finalist || !validation || !validation.finishedAt) {
+      return { status: "not-promoted", reason: "No finalist or completed final baseline comparison." };
+    }
+    const analysis = summarizeTask(validation).analysis;
+    const result = {
+      status: "not-promoted", score: analysis.challengerScore,
+      completedPairs: analysis.completedPairs, excludedPairs: analysis.excludedPairs,
+      taskId: validation.id
+    };
+    if (analysis.challengerScore === null || analysis.challengerScore <= 0.5) {
+      result.reason = "Final baseline score did not exceed 50% on completed pairs.";
+      return result;
+    }
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const current = getActiveConfiguration();
+      const baseline = {
+        model: job.baselineModel,
+        playerId: job.baselinePlayerId || "connection-neural-1",
+        search: job.baselineSearch || null
+      };
+      if (hash(current) !== hash(baseline)) {
+        result.reason = "The active neural player changed after this plan started.";
+      } else {
+        if (typeof options.saveActiveConfiguration !== "function") {
+          throw new Error("Automatic promotion is not configured.");
+        }
+        options.saveActiveConfiguration({
+          model: job.finalist.model, playerId: job.finalist.playerId, search: job.finalist.search
+        });
+        result.status = "promoted";
+        result.reason = "Final baseline score exceeded 50% on completed pairs.";
+      }
+      result.at = new Date().toISOString();
+      job.promotion = result;
+      persist(job);
+      database.exec("COMMIT");
+    } catch (error) {
+      database.exec("ROLLBACK");
+      delete job.promotion;
+      throw error;
+    }
+    return result;
+  }
+
   function completePhase(job) {
     const phase = job.phases[job.phaseIndex];
     phase.status = "completed";
@@ -245,8 +303,10 @@ function createManager(database, getModel, options) {
           : (analysis.challengerScore * 100).toFixed(1) + "% score";
         return "confirmation " + (index + 1) + ": " + score + " (" + analysis.status + ")";
       });
-      phase.conclusion = "Fresh-seed " + confirmations.join("; ") +
-        ". Review all opponents and unfinished games; no model was automatically activated.";
+      job.promotion = decidePromotion(job, tasks);
+      phase.conclusion = "Fresh-seed " + confirmations.join("; ") + ". " +
+        (job.promotion.status === "promoted" ? "Finalist automatically promoted. " : "Finalist not promoted. ") +
+        job.promotion.reason + " Unfinished pairs are excluded; a score above 50% does not establish statistical significance.";
     } else {
       phase.conclusion = "Baseline comparisons completed; unfinished games are excluded from pair scores.";
     }
@@ -357,10 +417,12 @@ function createManager(database, getModel, options) {
       if (!Number.isInteger(value) || value < 1 || value > max) throw new Error("Invalid " + name + ".");
     }
     if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) throw new Error("Invalid seed.");
+    const activeConfiguration = getActiveConfiguration();
     const job = {
       schemaVersion: 2, id: crypto.randomUUID(), startedAt: new Date().toISOString(),
       status: "running", seed: seed, workerCount: workerCount, screeningPairs: screeningPairs,
-      finalPairs: finalPairs, maxPlies: maxPlies, baselineModel: Neural.validateModel(getModel()),
+      finalPairs: finalPairs, maxPlies: maxPlies, baselineModel: Neural.validateModel(activeConfiguration.model),
+      baselinePlayerId: activeConfiguration.playerId, baselineSearch: activeConfiguration.search,
       phases: PHASES.map(function (phase) {
         return { id: phase[0], name: phase[1], status: "queued" };
       }),
@@ -385,6 +447,35 @@ function createManager(database, getModel, options) {
       job.error = null;
       persist(job);
       setImmediate(function () { execute(job); });
+    } else if (operation === "rollback" && ["completed", "restarted"].includes(job.status) &&
+        job.promotion && job.promotion.status === "promoted" && !job.promotion.rolledBackAt) {
+      database.exec("BEGIN IMMEDIATE");
+      try {
+        const promoted = {
+          model: job.finalist.model, playerId: job.finalist.playerId, search: job.finalist.search
+        };
+        if (hash(getActiveConfiguration()) !== hash(promoted)) {
+          throw new Error("The active neural player has changed since this promotion.");
+        }
+        options.saveActiveConfiguration({
+          model: job.baselineModel, playerId: job.baselinePlayerId || "connection-neural-1",
+          search: job.baselineSearch || null
+        });
+        job.promotion.rolledBackAt = new Date().toISOString();
+        job.conclusions.push({
+          at: job.promotion.rolledBackAt, phaseId: "validation",
+          text: "Promotion rolled back; the previous active neural player was restored."
+        });
+        persist(job);
+        database.exec("COMMIT");
+      } catch (error) {
+        database.exec("ROLLBACK");
+        if (job.promotion.rolledBackAt) {
+          delete job.promotion.rolledBackAt;
+          job.conclusions.pop();
+        }
+        throw error;
+      }
     } else if (operation === "restart" && ["paused", "failed", "completed"].includes(job.status)) {
       const active = database.prepare("SELECT id FROM experiment_workflows WHERE id != ? AND status IN ('running','pausing','paused') AND json_extract(state_json, '$.schemaVersion') = 2 LIMIT 1").get(job.id);
       if (active) throw new Error("Another tuning plan is already running or paused.");
@@ -445,6 +536,7 @@ function createManager(database, getModel, options) {
       seed: job.seed, workerCount: job.workerCount, screeningPairs: job.screeningPairs,
       finalPairs: job.finalPairs, maxPlies: job.maxPlies, baselineHash: job.baselineHash,
       phases: phases, tasks: tasks, conclusions: job.conclusions,
+      promotion: job.promotion || null,
       finalist: job.finalist ? {
         label: job.finalist.label, playerId: job.finalist.playerId,
         score: job.finalist.score, taskId: job.finalist.taskId,

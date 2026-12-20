@@ -299,6 +299,38 @@ function saveNeuralModel(model) {
   `).run(JSON.stringify(validatedModel));
 }
 
+function getActiveNeuralConfiguration() {
+  const setting = database.prepare(
+    "SELECT value FROM app_settings WHERE key = 'neural_player'"
+  ).get();
+  const configuration = setting
+    ? JSON.parse(setting.value)
+    : { playerId: "connection-neural-1", search: null };
+  if (!configuration || !["connection-neural-1", "connection-neural-search-1"].includes(configuration.playerId)) {
+    throw new Error("Invalid active neural player configuration.");
+  }
+  if (configuration.playerId === "connection-neural-search-1") {
+    const search = configuration.search;
+    if (!search || !Number.isInteger(search.rootWidth) || search.rootWidth < 1 || search.rootWidth > 700 ||
+        !Number.isInteger(search.searchDepth) || search.searchDepth < 1 || search.searchDepth > 10 ||
+        !Number.isInteger(search.nodeLimit) || search.nodeLimit < 1 || search.nodeLimit > 100000) {
+      throw new Error("Invalid active neural search settings.");
+    }
+  } else if (configuration.search !== null) {
+    throw new Error("Unexpected search settings for the neural evaluator.");
+  }
+  return { model: getNeuralModel(), playerId: configuration.playerId, search: configuration.search };
+}
+
+function saveActiveNeuralConfiguration(configuration) {
+  saveNeuralModel(configuration.model);
+  database.prepare(`
+    INSERT INTO app_settings (key, value) VALUES ('neural_player', ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+  `).run(JSON.stringify({ playerId: configuration.playerId, search: configuration.search }));
+  getActiveNeuralConfiguration();
+}
+
 function updateNeuralModelSource(model) {
   return NeuralModelSource.updateInitialModelFile(
     path.join(ROOT, "computer-players", "neural.js"),
@@ -730,10 +762,17 @@ function createTournament(options) {
   const workerCount = options.workerCount === undefined
     ? getPreferredWorkerCount() : options.workerCount;
   if (options.workerCount !== undefined) savePreferredWorkerCount(workerCount);
-  const neuralIds = ["connection-neural-1", "connection-neural-search-1"];
-  const neuralModel = neuralIds.includes(championId) || neuralIds.includes(challengerId)
-    ? getNeuralModel()
+  const neuralIds = ["connection-neural-1", "connection-neural-search-1", "connection-neural-best"];
+  const neural = neuralIds.includes(championId) || neuralIds.includes(challengerId)
+    ? getActiveNeuralConfiguration()
     : null;
+  function playerOptions(playerId) {
+    if (!neuralIds.includes(playerId)) return {};
+    if (playerId === "connection-neural-best") {
+      return Object.assign({ model: neural.model, activePlayerId: neural.playerId }, neural.search || {});
+    }
+    return { model: neural.model };
+  }
   const job = {
     id: id,
     championId: championId,
@@ -743,12 +782,8 @@ function createTournament(options) {
     pairSeeds: Tournament.createPairSeeds(seed, pairs),
     maxPlies: maxPlies,
     workerCount: workerCount,
-    championOptions: neuralIds.includes(championId)
-      ? { model: neuralModel }
-      : {},
-    challengerOptions: neuralIds.includes(challengerId)
-      ? { model: neuralModel }
-      : {},
+    championOptions: playerOptions(championId),
+    challengerOptions: playerOptions(challengerId),
     performanceDiagnostics: {
       stages: [],
       currentStage: null
@@ -937,7 +972,10 @@ function requestTuningCancellation(id) {
   return true;
 }
 
-const experimentManager = ExperimentWorkflow.createManager(database, getNeuralModel);
+const experimentManager = ExperimentWorkflow.createManager(database, getNeuralModel, {
+  getActiveConfiguration: getActiveNeuralConfiguration,
+  saveActiveConfiguration: saveActiveNeuralConfiguration
+});
 
 function parseJson(value, fallback) {
   if (value === null || value === undefined) return fallback;
@@ -1388,7 +1426,7 @@ function readJson(request) {
 async function handleApi(request, response, url) {
   const pathname = url.pathname;
   if (request.method === "GET" && pathname === "/api/neural-model") {
-    sendJson(response, 200, { model: getNeuralModel() });
+    sendJson(response, 200, getActiveNeuralConfiguration());
     return;
   }
   if (request.method === "GET" && pathname === "/api/settings/worker-count") {
@@ -1443,7 +1481,7 @@ async function handleApi(request, response, url) {
       return;
     }
     if (request.method === "POST" && parts.length === 2 &&
-        ["pause", "resume", "restart"].includes(parts[1])) {
+        ["pause", "resume", "restart", "rollback"].includes(parts[1])) {
       const updated = experimentManager.action(job, parts[1]);
       sendJson(response, 202, experimentManager.view(updated));
       return;

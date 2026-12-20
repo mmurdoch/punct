@@ -36,7 +36,7 @@
         <h2 id="plan-summary-title">Overall status</h2>
         <span class="standard-pill">IMPLEMENTED</span>
       </div>
-      <p class="section-hint">The experiment scheduler and controls are implemented. Results depend on running the plan; implementation alone does not establish a new champion. No candidate is automatically activated.</p>
+      <p class="section-hint">The scheduler automatically promotes a finalist scoring over 50% against the original active player in final validation, provided that player has not changed. This threshold does not require statistical significance.</p>
     </section>
 
     <section class="comparison-panel" aria-labelledby="plan-workflow-title">
@@ -104,7 +104,7 @@
           <span class="plan-phase-state">IMPLEMENTED</span>
           <div>
             <h3>Final validation</h3>
-            <p>Run two fresh-seed confirmations and compare the exploratory finalist with all six opponents. Review the evidence before any manual promotion.</p>
+            <p>Run two fresh-seed confirmations and compare the exploratory finalist with all six opponents. Promote based on the final comparison against the snapshotted active player.</p>
           </div>
         </li>
       </ol>
@@ -148,15 +148,14 @@
 
     <section class="comparison-panel" aria-labelledby="plan-gates-title">
       <div class="section-title-row">
-        <h2 id="plan-gates-title">Promotion gates</h2>
+        <h2 id="plan-gates-title">Promotion and review</h2>
       </div>
       <ol class="plan-gate-list">
         <li>Pass existing tests and add focused tests for the new model or player.</li>
-        <li>Beat or match screening opponents on the fixed seed range.</li>
-        <li>Confirm on at least two additional independent seed ranges.</li>
-        <li>Cross the confidence boundary or remain statistically decisive in final validation.</li>
-        <li>Evaluate wall-clock cost and median per-ply action time.</li>
-        <li>Review the retained evidence and explicitly decide whether to promote; the plan never automatically changes the active player.</li>
+        <li>Select the exploratory leader and run two independent confirmations and final opponent comparisons.</li>
+        <li>Automatically promote only when the final comparison against the original active player scores above 50% on completed pairs and the active player has not changed.</li>
+        <li>Review confidence bounds, excluded unfinished pairs, wall-clock cost and action time. The promotion rule does not require statistical significance.</li>
+        <li>Select "Best neural player" to use the promoted model and search configuration.</li>
       </ol>
     </section>
 
