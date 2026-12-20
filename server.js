@@ -28,6 +28,8 @@ const STATIC_FILES = {
   "/": "index.html",
   "/index.html": "index.html",
   "/ai-comparison.html": "ai-comparison.html",
+  "/ai-tuning.html": "ai-tuning.html",
+  "/ai-tuning.js": "ai-tuning.js",
   "/ai-tuning-plan.html": "ai-tuning-plan.html",
   "/ai-control-mockup.html": "ai-control-mockup.html",
   "/ai-control-mockup.js": "ai-control-mockup.js",
@@ -1478,6 +1480,17 @@ async function handleApi(request, response, url) {
     }
     if (request.method === "GET" && parts.length === 2 && parts[1] === "evidence") {
       sendJson(response, 200, job);
+      return;
+    }
+    if (request.method === "GET" && parts.length === 2 && parts[1] === "candidate-model") {
+      if (!job.finalist) {
+        sendJson(response, 404, { error: "No finalist has been selected." });
+      } else {
+        sendJson(response, 200, {
+          label: job.finalist.label, model: job.finalist.model,
+          playerId: job.finalist.playerId, search: job.finalist.search
+        });
+      }
       return;
     }
     if (request.method === "POST" && parts.length === 2 &&

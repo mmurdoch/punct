@@ -25,22 +25,10 @@
     tuningCancel: document.getElementById("cancel-tuning"),
     tuningProgress: document.getElementById("tuning-progress"),
     tuningStatus: document.getElementById("tuning-status"),
-    tuningResults: document.getElementById("tuning-results"),
-    experimentStart: document.getElementById("experiment-start"),
-    experimentPause: document.getElementById("experiment-pause"),
-    experimentResume: document.getElementById("experiment-resume"),
-    experimentRestart: document.getElementById("experiment-restart"),
-    experimentRollback: document.getElementById("experiment-rollback"),
-    experimentProgress: document.getElementById("experiment-progress"),
-    experimentStatus: document.getElementById("experiment-workflow-status"),
-    experimentDetails: document.getElementById("experiment-workflow-details"),
-    experimentStatusPill: document.getElementById("experiment-workflow-status-pill"),
-    experimentEvidence: document.getElementById("experiment-evidence")
+    tuningResults: document.getElementById("tuning-results")
   };
   let running = false;
   let tuningRunning = false;
-  let experimentWorkflowId = null;
-  let experimentPollTimer = null;
   let workerSettingsAvailable = true;
   let activeTournamentId = null;
   let activeTuningId = null;
@@ -581,194 +569,6 @@
       function (isAtBottom) {
         tournamentMatchesStickToBottom = isAtBottom;
       });
-  }
-
-  function formatRemaining(milliseconds) {
-    if (!Number.isFinite(milliseconds) || milliseconds < 0) return "unknown";
-    if (milliseconds < 60000) return "less than 1 minute";
-    const minutes = Math.ceil(milliseconds / 60000);
-    if (minutes < 60) return "about " + minutes + " minute" + (minutes === 1 ? "" : "s");
-    const hours = Math.floor(minutes / 60);
-    const remainingMinutes = minutes % 60;
-    return "about " + hours + " hour" + (hours === 1 ? "" : "s") +
-      (remainingMinutes ? " " + remainingMinutes + " min" : "");
-  }
-
-  function renderExperimentWorkflow(workflow) {
-    const phases = workflow.phases || [];
-    const tasks = workflow.tasks || [];
-    const done = phases.filter(function (phase) { return phase.status === "completed"; }).length;
-    const active = phases.find(function (phase) { return phase.status === "running"; });
-    const detailWasOpen = !!elements.experimentDetails.querySelector("details[open]");
-    elements.experimentProgress.hidden = false;
-    elements.experimentProgress.max = phases.length || 1;
-    elements.experimentProgress.value = done + (active ? active.progress : 0);
-    elements.experimentStatusPill.textContent = workflow.status.toUpperCase();
-    elements.experimentStatus.textContent = workflow.status === "failed"
-      ? "Experiment failed: " + workflow.error
-      : workflow.status === "pausing"
-        ? "Pausing after the in-flight color-swapped pairs finish."
-        : (active ? active.name + " - phase remaining " + formatRemaining(active.estimatedRemainingMs) + " - " : "") +
-          workflow.status + " - overall remaining unknown - " +
-          workflow.workerCount + " workers";
-    elements.experimentEvidence.hidden = false;
-    elements.experimentEvidence.href = "/api/experiment-workflow/" + encodeURIComponent(workflow.id) + "/evidence";
-    elements.experimentEvidence.setAttribute("download", "punct-experiment-" + workflow.id + ".json");
-    elements.experimentDetails.replaceChildren();
-    const settings = document.createElement("p");
-    settings.textContent = "Run settings: " + workflow.screeningPairs + " screening pairs, " +
-      workflow.finalPairs + " final pairs per opponent, seed " + workflow.seed +
-      ", " + workflow.maxPlies + "-ply limit. Estimates are rough and exclude queue wait.";
-    elements.experimentDetails.appendChild(settings);
-    const list = document.createElement("ol");
-    list.className = "experiment-phase-list";
-    phases.forEach(function (phase) {
-      const item = document.createElement("li");
-      item.className = "experiment-phase experiment-phase-" + phase.status;
-      const heading = document.createElement("div");
-      heading.className = "experiment-phase-heading";
-      const name = document.createElement("strong");
-      name.textContent = phase.name;
-      const status = document.createElement("span");
-      status.textContent = phase.status.toUpperCase() + (phase.totalPairs
-        ? " - " + phase.finishedPairs + "/" + phase.totalPairs + " pairs" : "");
-      heading.append(name, status);
-      item.appendChild(heading);
-      if (phase.status === "running") {
-        const estimate = document.createElement("p");
-        estimate.textContent = "Estimated phase remaining: " + formatRemaining(phase.estimatedRemainingMs);
-        item.appendChild(estimate);
-      }
-      if (phase.conclusion) {
-        const conclusion = document.createElement("p");
-        conclusion.className = "experiment-conclusion";
-        conclusion.textContent = phase.conclusion;
-        item.appendChild(conclusion);
-      }
-      list.appendChild(item);
-    });
-    elements.experimentDetails.appendChild(list);
-    if (workflow.finalist) {
-      const finalist = document.createElement("p");
-      finalist.textContent = "Exploratory finalist: " + workflow.finalist.label +
-        " - model " + workflow.finalist.modelHash.slice(0, 12) +
-        ". Selection is exploratory.";
-      elements.experimentDetails.appendChild(finalist);
-    }
-    if (workflow.promotion) {
-      const promotion = document.createElement("p");
-      promotion.textContent = (workflow.promotion.rolledBackAt ? "Promotion rolled back. " :
-        workflow.promotion.status === "promoted" ? "Promoted: " : "Not promoted: ") +
-        workflow.promotion.reason + (workflow.promotion.score === null || workflow.promotion.score === undefined
-          ? "" : " Final score: " + formatPercent(workflow.promotion.score) + ".");
-      elements.experimentDetails.appendChild(promotion);
-    }
-    if (tasks.length) {
-      const details = document.createElement("details");
-      details.open = detailWasOpen;
-      const title = document.createElement("summary");
-      title.textContent = "Candidate and opponent results (" + tasks.length + ")";
-      details.appendChild(title);
-      const wrap = document.createElement("div");
-      wrap.className = "tuning-candidate-list";
-      const table = document.createElement("table");
-      const header = document.createElement("tr");
-      ["Experiment", "Parameters", "Pairs", "Wins / draws / losses", "Score and 95% confidence", "Median action time", "ETA"].forEach(function (value) {
-        const th = document.createElement("th"); th.textContent = value; header.appendChild(th);
-      });
-      table.appendChild(header);
-      tasks.forEach(function (task) {
-        const row = document.createElement("tr");
-        const analysis = task.analysis;
-        const summary = task.summary;
-        const values = [task.label, task.parameterCount, task.finishedPairs + "/" + task.pairs +
-          " (" + analysis.excludedPairs + " excluded)",
-          summary.challengerWins + " / " + summary.draws + " / " + summary.championWins +
-            " (" + summary.interrupted + " unfinished)",
-          analysis.challengerScore === null ? "No completed pairs" :
-            formatPercent(analysis.challengerScore) + " - " + formatPercent(analysis.lowerBound) +
-            " to " + formatPercent(analysis.upperBound) + " (" + analysis.status + ")",
-          Number.isFinite(summary.medianPlyDurationMs) ? summary.medianPlyDurationMs.toFixed(1) + " ms" : "unknown",
-          task.finishedAt ? "done" : formatRemaining(task.estimatedRemainingMs)];
-        values.forEach(function (value) { const td = document.createElement("td"); td.textContent = value; row.appendChild(td); });
-        table.appendChild(row);
-      });
-      wrap.appendChild(table);
-      details.appendChild(wrap);
-      elements.experimentDetails.appendChild(details);
-    }
-    const log = document.createElement("div");
-    log.className = "experiment-conclusions";
-    const title = document.createElement("h3");
-    title.textContent = "Conclusions";
-    log.appendChild(title);
-    (workflow.conclusions || []).forEach(function (conclusion) {
-      const entry = document.createElement("p"); entry.textContent = conclusion.text; log.appendChild(entry);
-    });
-    if (!workflow.conclusions.length) {
-      const entry = document.createElement("p"); entry.textContent = "No phases have completed yet."; log.appendChild(entry);
-    }
-    elements.experimentDetails.appendChild(log);
-    elements.experimentStart.hidden = true;
-    elements.experimentPause.hidden = workflow.status !== "running";
-    elements.experimentResume.hidden = !["paused", "failed"].includes(workflow.status);
-    elements.experimentRestart.hidden = !["paused", "failed", "completed"].includes(workflow.status);
-    elements.experimentRollback.hidden = workflow.status !== "completed" || !workflow.promotion ||
-      workflow.promotion.status !== "promoted" || !!workflow.promotion.rolledBackAt;
-  }
-
-  function scheduleExperimentPoll(workflow) {
-    window.clearTimeout(experimentPollTimer);
-    experimentWorkflowId = workflow.id;
-    renderExperimentWorkflow(workflow);
-    if (["running", "pausing"].includes(workflow.status)) {
-      experimentPollTimer = window.setTimeout(pollExperimentWorkflow, 1500);
-    }
-  }
-
-  async function pollExperimentWorkflow() {
-    if (!experimentWorkflowId) return;
-    try {
-      scheduleExperimentPoll(await Storage.request("/experiment-workflow/" + encodeURIComponent(experimentWorkflowId)));
-    } catch (error) {
-      elements.experimentStatus.textContent = "Could not read the tuning plan: " + error.message;
-    }
-  }
-
-  async function startExperimentWorkflow() {
-    elements.experimentStart.disabled = true;
-    try {
-      const workflow = await Storage.request("/experiment-workflow", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
-      });
-      scheduleExperimentPoll(workflow);
-    } catch (error) {
-      elements.experimentStatus.textContent = "The tuning plan could not start: " + error.message;
-    } finally {
-      elements.experimentStart.disabled = false;
-    }
-  }
-
-  async function experimentAction(action) {
-    if (!experimentWorkflowId) return;
-    if (action === "restart" && !window.confirm("Restart from the current model? Existing evidence will be retained.")) return;
-    if (action === "rollback" && !window.confirm("Restore the neural player that was active before this plan?")) return;
-    try {
-      const workflow = await Storage.request("/experiment-workflow/" +
-        encodeURIComponent(experimentWorkflowId) + "/" + action, { method: "POST" });
-      scheduleExperimentPoll(workflow);
-    } catch (error) {
-      elements.experimentStatus.textContent = "Could not " + action + " the tuning plan: " + error.message;
-    }
-  }
-
-  async function loadExperimentWorkflow() {
-    try {
-      const response = await Storage.request("/experiment-workflow");
-      if (response.workflow) scheduleExperimentPoll(response.workflow);
-    } catch (error) {
-      elements.experimentStatus.textContent = "Could not load the tuning plan: " + error.message;
-    }
   }
 
   function showTournament(result) {
@@ -1466,19 +1266,6 @@
   elements.run.addEventListener("click", startComparison);
   elements.tuningRun.addEventListener("click", startTuning);
   elements.tuningCancel.addEventListener("click", finishTuning);
-  elements.experimentStart.addEventListener("click", startExperimentWorkflow);
-  elements.experimentPause.addEventListener("click", function () {
-    experimentAction("pause");
-  });
-  elements.experimentResume.addEventListener("click", function () {
-    experimentAction("resume");
-  });
-  elements.experimentRestart.addEventListener("click", function () {
-    experimentAction("restart");
-  });
-  elements.experimentRollback.addEventListener("click", function () {
-    experimentAction("rollback");
-  });
   elements.workers.addEventListener("change", saveWorkerPreference);
   elements.cancel.addEventListener("click", cancelComparison);
   elements.newSeed.addEventListener("click", function () {
@@ -1493,7 +1280,6 @@
   });
 
   populatePlayers();
-  loadExperimentWorkflow();
   const savedTuningId = window.sessionStorage.getItem("punct.activeTuningId");
   if (savedTuningId) {
     activeTuningId = savedTuningId;

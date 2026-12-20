@@ -120,11 +120,16 @@ test("pause drains workers, resumes without duplicate pairs, and restart preserv
   });
   const job = workflow.create({ screeningPairs: 1, finalPairs: 1, workerCount: 2 });
   await waitFor(function () { return pending.length === 2; });
+  assert.equal(workflow.view(job).activeWorkers, 2);
+  assert.equal(workflow.view(job).tasks.reduce(function (sum, task) {
+    return sum + task.inFlightPairs;
+  }, 0), 2);
   workflow.action(job, "pause");
   assert.equal(job.status, "pausing");
   pending.splice(0).forEach(function (resolve) { resolve(); });
   await waitFor(function () { return job.status === "paused"; });
   assert.equal(job.completedPairs, 2);
+  assert.equal(workflow.view(job).activeWorkers, 0);
   delayed = false;
   workflow.action(job, "resume");
   await waitFor(function () { return job.status === "completed" || job.status === "failed"; });

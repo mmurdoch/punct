@@ -146,6 +146,10 @@ test("local server persists games and parallel comparison matches in SQLite", {
   }
   assert.equal(promotionState.status, "completed", promotionState.error);
   assert.equal(promotionState.promotion.status, "promoted");
+  assert.deepEqual(promotionState.finalist.architecture, [14, 12, 1]);
+  const exportedFinalist = await (await fetch(promotionUrl + "/candidate-model")).json();
+  assert.deepEqual(exportedFinalist.model, candidateModel);
+  assert.deepEqual(exportedFinalist.search, activeSearch.search);
   const promotedPlayer = await (await fetch(baseUrl + "/api/neural-model")).json();
   assert.deepEqual(promotedPlayer.model, candidateModel);
   assert.deepEqual({ playerId: promotedPlayer.playerId, search: promotedPlayer.search }, activeSearch);
@@ -159,6 +163,8 @@ test("local server persists games and parallel comparison matches in SQLite", {
     "/",
     "/index.html",
     "/ai-comparison.html",
+    "/ai-tuning.html",
+    "/ai-tuning.js",
     "/ai-tuning-plan.html",
     "/ai-control-mockup.html",
     "/neural-network.html",
@@ -167,6 +173,14 @@ test("local server persists games and parallel comparison matches in SQLite", {
     const response = await fetch(baseUrl + page);
     assert.equal(response.status, 200, page + " should be served");
   }
+  const tuningHtml = await (await fetch(baseUrl + "/ai-tuning.html")).text();
+  assert.match(tuningHtml, /class="control-summary"/);
+  assert.match(tuningHtml, /id="phase-list"/);
+  assert.match(tuningHtml, /id="candidate-rows"/);
+  assert.doesNotMatch(tuningHtml, /mock-workflow-status|INTERACTIVE MOCKUP/);
+  const comparisonHtml = await (await fetch(baseUrl + "/ai-comparison.html")).text();
+  assert.doesNotMatch(comparisonHtml, /id="experiment-workflow-title"/);
+  assert.match(comparisonHtml, /id="tuning-title"/);
   const mockupScriptResponse = await fetch(baseUrl + "/ai-control-mockup.js");
   assert.equal(mockupScriptResponse.status, 200);
   const mockupResponse = await fetch(baseUrl + "/ai-control-mockup.html");
@@ -229,6 +243,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
     await new Promise(function (resolve) { setTimeout(resolve, 50); });
   }
   assert.equal(pausedWorkflow.status, "paused");
+  assert.equal((await fetch(workflowUrl + "/candidate-model")).status, 404);
   const evidence = await (await fetch(workflowUrl + "/evidence")).json();
   assert.equal(evidence.id, workflow.id);
   assert.ok(evidence.baselineModel);

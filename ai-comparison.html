@@ -18,7 +18,7 @@
   <script defer src="computer-players/index.js"></script>
   <script defer src="tournament.js?v=sequential-score-1"></script>
   <script defer src="storage.js"></script>
-  <script defer src="comparison.js?v=weight-tuning-7"></script>
+  <script defer src="comparison.js?v=weight-tuning-8"></script>
 </head>
 <body>
   <main class="app-shell">
@@ -32,6 +32,7 @@
         <a href="index.html">Game</a>
         <a href="records.html">Game records</a>
         <a href="neural-network.html">Neural network</a>
+        <a href="ai-tuning.html">AI tuning</a>
         <a href="ai-tuning-plan.html">Tuning plan</a>
         <a href="ai-control-mockup.html">Control mockup</a>
       </nav>
@@ -42,37 +43,6 @@
         <h1>AI comparison</h1>
       </div>
       <p class="intro-copy">Run matches between registered computer players.</p>
-    </section>
-
-    <section class="comparison-panel experiment-workflow" aria-labelledby="experiment-workflow-title">
-      <div class="section-title-row">
-        <h2 id="experiment-workflow-title">AI tuning plan</h2>
-        <span class="standard-pill" id="experiment-workflow-status-pill">READY</span>
-      </div>
-      <p class="section-hint">Pause finishes in-flight pairs; resume retains completed results. After validation, a finalist scoring over 50% against the original active player is automatically promoted unless the active player changed during the run.</p>
-      <details open>
-        <summary>Planned configuration changes</summary>
-        <ul class="plan-gate-list">
-          <li>Compare the current model against the existing heuristic and search players.</li>
-          <li>Screen normalized, bounded, He and Xavier resets and their mutations.</li>
-          <li>Screen 24, 32, 48 and 64 hidden units and 24–12, 32–32 and 48–24 hidden layers.</li>
-          <li>Compare neural search at root/depth/node budgets 2/3/24, 4/4/100, 6/5/500 and 4/6/1000.</li>
-          <li>Validate the exploratory finalist with two fresh-seed sets of 100 pairs, then up to 1,000 pairs against each opponent.</li>
-        </ul>
-        <p class="section-hint">Default: ten screening pairs per candidate; 200-ply limit. Seed 20261128. Parallelism uses the saved CPU worker preference. Estimates become available after pairs finish.</p>
-        <p class="section-hint">Promotion excludes unfinished pairs and does not require statistical significance. Select "Best neural player" to use the promoted model and search settings.</p>
-      </details>
-      <div class="experiment-workflow-actions">
-        <button class="button button-primary" id="experiment-start" type="button">Start plan</button>
-        <button class="button button-quiet" id="experiment-pause" type="button" hidden>Pause</button>
-        <button class="button button-quiet" id="experiment-resume" type="button" hidden>Resume</button>
-        <button class="button button-quiet" id="experiment-restart" type="button" hidden>Restart</button>
-        <button class="button button-quiet" id="experiment-rollback" type="button" hidden>Undo promotion</button>
-      </div>
-      <progress id="experiment-progress" max="1" value="0" hidden></progress>
-      <p class="experiment-workflow-status" id="experiment-workflow-status" aria-live="polite">No tuning plan has been started.</p>
-      <a id="experiment-evidence" hidden>Download complete experiment evidence (JSON)</a>
-      <div id="experiment-workflow-details" class="experiment-workflow-details"></div>
     </section>
 
     <section class="comparison-panel tuning-panel" aria-labelledby="tuning-title">

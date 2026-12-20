@@ -322,6 +322,9 @@ function createManager(database, getModel, options) {
   async function execute(job) {
     if (job.executing) return;
     Object.defineProperty(job, "executing", { value: true, writable: true, configurable: true, enumerable: false });
+    if (!job.inFlight) {
+      Object.defineProperty(job, "inFlight", { value: new Map(), enumerable: false });
+    }
     try {
       while (job.status === "running") {
         const phase = job.phases[job.phaseIndex];
@@ -350,6 +353,7 @@ function createManager(database, getModel, options) {
             entry.startedAt = entry.startedAt || new Date().toISOString();
             const started = Date.now();
             let matches;
+            job.inFlight.set(entry.id, (job.inFlight.get(entry.id) || 0) + 1);
             try {
               matches = await runPair({
                 championId: entry.championId, challengerId: entry.challengerId,
@@ -371,6 +375,10 @@ function createManager(database, getModel, options) {
             } catch (error) {
               workerFailure = error;
               throw error;
+            } finally {
+              const remaining = job.inFlight.get(entry.id) - 1;
+              if (remaining) job.inFlight.set(entry.id, remaining);
+              else job.inFlight.delete(entry.id);
             }
           }
         }
@@ -512,6 +520,7 @@ function createManager(database, getModel, options) {
         parameterCount: entry.parameterCount || parameterCount(entry.challengerOptions.model),
         playerId: entry.challengerId, opponentId: entry.championId, search: entry.search,
         pairs: entry.pairs, finishedPairs: completed, startedAt: entry.startedAt,
+        inFlightPairs: job.inFlight ? job.inFlight.get(entry.id) || 0 : 0,
         finishedAt: entry.finishedAt, summary: result.summary, analysis: result.analysis,
         pairWallMs: entry.pairWallMs || 0,
         estimatedRemainingMs: !entry.startedAt || !completed ? null
@@ -534,13 +543,19 @@ function createManager(database, getModel, options) {
       id: job.id, status: job.status, startedAt: job.startedAt, updatedAt: job.updatedAt,
       finishedAt: job.finishedAt || null, error: job.error || null,
       seed: job.seed, workerCount: job.workerCount, screeningPairs: job.screeningPairs,
+      activeWorkers: job.inFlight
+        ? Array.from(job.inFlight.values()).reduce(function (sum, count) { return sum + count; }, 0)
+        : 0,
       finalPairs: job.finalPairs, maxPlies: job.maxPlies, baselineHash: job.baselineHash,
       phases: phases, tasks: tasks, conclusions: job.conclusions,
       promotion: job.promotion || null,
       finalist: job.finalist ? {
         label: job.finalist.label, playerId: job.finalist.playerId,
         score: job.finalist.score, taskId: job.finalist.taskId,
-        modelHash: hash(job.finalist.model), search: job.finalist.search
+        modelHash: hash(job.finalist.model), search: job.finalist.search,
+        architecture: [job.finalist.model.hiddenWeights[0].length, job.finalist.model.hiddenWeights.length]
+          .concat((job.finalist.model.extraHiddenLayers || []).map(function (layer) { return layer.biases.length; }), [1]),
+        parameterCount: parameterCount(job.finalist.model)
       } : null,
       estimatedRemainingMs: null
     };
