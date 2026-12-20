@@ -163,6 +163,40 @@ test("local server persists games and parallel comparison matches in SQLite", {
     body: JSON.stringify({ workerCount: workerSettings.maxWorkerCount + 1 })
   });
   assert.equal(invalidWorkerSettingsResponse.status, 400);
+  const workflowResponse = await fetch(baseUrl + "/api/experiment-workflow", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ screeningPairs: 1, finalPairs: 1, maxPlies: 1 })
+  });
+  assert.equal(workflowResponse.status, 202);
+  const workflow = await workflowResponse.json();
+  assert.equal(workflow.workerCount, 1);
+  const workflowUrl = baseUrl + "/api/experiment-workflow/" + workflow.id;
+  assert.equal((await fetch(workflowUrl + "/pause", { method: "POST" })).status, 202);
+  let pausedWorkflow;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    pausedWorkflow = await (await fetch(workflowUrl)).json();
+    if (pausedWorkflow.status === "paused") break;
+    await new Promise(function (resolve) { setTimeout(resolve, 50); });
+  }
+  assert.equal(pausedWorkflow.status, "paused");
+  const evidence = await (await fetch(workflowUrl + "/evidence")).json();
+  assert.equal(evidence.id, workflow.id);
+  assert.ok(evidence.baselineModel);
+  assert.equal((await (await fetch(baseUrl + "/api/experiment-workflow")).json()).workflow.id, workflow.id);
+  assert.equal((await fetch(workflowUrl + "/resume", { method: "POST" })).status, 202);
+  assert.equal((await fetch(workflowUrl + "/pause", { method: "POST" })).status, 202);
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    pausedWorkflow = await (await fetch(workflowUrl)).json();
+    if (pausedWorkflow.status === "paused") break;
+    await new Promise(function (resolve) { setTimeout(resolve, 50); });
+  }
+  assert.equal(pausedWorkflow.status, "paused");
+  const restartedResponse = await fetch(workflowUrl + "/restart", { method: "POST" });
+  assert.equal(restartedResponse.status, 202);
+  const restarted = await restartedResponse.json();
+  assert.notEqual(restarted.id, workflow.id);
+  await fetch(baseUrl + "/api/experiment-workflow/" + restarted.id + "/pause", { method: "POST" });
   const invalidTuningResponse = await fetch(baseUrl + "/api/tuning", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

@@ -448,6 +448,7 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .experiment-workflow-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .experiment-workflow-status { margin: 10px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 #experiment-progress { display: block; width: 100%; height: 7px; margin-top: 12px; accent-color: var(--green); }
+#experiment-progress[hidden] { display: none; }
 .experiment-workflow-details { margin-top: 14px; }
 .experiment-phase-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; counter-reset: experiment-phase; }
 .experiment-phase { padding: 11px 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; counter-increment: experiment-phase; }

@@ -34,9 +34,9 @@
     <section class="comparison-panel tuning-plan-summary" aria-labelledby="plan-summary-title">
       <div class="section-title-row">
         <h2 id="plan-summary-title">Overall status</h2>
-        <span class="standard-pill plan-status-partial">PARTIAL</span>
+        <span class="standard-pill">IMPLEMENTED</span>
       </div>
-      <p class="section-hint">Wide and deep models and a neural-guided search player are available. The experiment scheduler, final validation, and production control UI still need implementation; no new champion has been validated.</p>
+      <p class="section-hint">The experiment scheduler and controls are implemented. Results depend on running the plan; implementation alone does not establish a new champion. No candidate is automatically activated.</p>
     </section>
 
     <section class="comparison-panel" aria-labelledby="plan-workflow-title">
@@ -44,18 +44,18 @@
         <h2 id="plan-workflow-title">Execution workflow</h2>
       </div>
       <ol class="plan-phase-list">
-        <li class="plan-phase plan-phase-pending">
-          <span class="plan-phase-state">PARTIAL</span>
+        <li class="plan-phase plan-phase-done">
+          <span class="plan-phase-state">IMPLEMENTED</span>
           <div>
             <h3>Workflow control UI</h3>
-            <p>A prototype offers controls and progress, but the full control UI and reliable end-to-end phase execution remain to be implemented.</p>
+            <p>Start, pause, resume and restart from AI comparison. See the fixed configuration, progress, conclusions, approximate phase and task durations, and downloadable evidence.</p>
           </div>
         </li>
-        <li class="plan-phase plan-phase-pending">
-          <span class="plan-phase-state">PARTIAL</span>
+        <li class="plan-phase plan-phase-done">
+          <span class="plan-phase-state">IMPLEMENTED</span>
           <div>
             <h3>Persistent workflow state</h3>
-            <p>Workflow snapshots are stored in SQLite; recovery and resumption after a server restart still need implementation.</p>
+            <p>Snapshots are saved after each pair. A server restart pauses the plan for resumption; restart retains the earlier run.</p>
           </div>
         </li>
         <li class="plan-phase plan-phase-done">
@@ -65,46 +65,46 @@
             <p>Seeded color-swapped matches, worker concurrency, confidence sequences, diagnostics, and saved evidence support.</p>
           </div>
         </li>
-        <li class="plan-phase plan-phase-pending">
-          <span class="plan-phase-state">NOT DONE</span>
+        <li class="plan-phase plan-phase-done">
+          <span class="plan-phase-state">IMPLEMENTED</span>
           <div>
             <h3>Baseline results and champion snapshot</h3>
-            <p>Run and save fresh-seed matches for the existing neural model and every current opponent.</p>
+            <p>Snapshot the active model and compare it with the five heuristic and search opponents.</p>
           </div>
         </li>
-        <li class="plan-phase plan-phase-pending">
-          <span class="plan-phase-state">NOT DONE</span>
+        <li class="plan-phase plan-phase-done">
+          <span class="plan-phase-state">IMPLEMENTED</span>
           <div>
             <h3>Weight normalization and reset experiments</h3>
-            <p>Normalization and seeded He/Xavier initialization are available; experiments and validation remain to be run.</p>
+            <p>Screen normalized and bounded models and seeded He/Xavier resets, each with two mutations.</p>
           </div>
         </li>
-        <li class="plan-phase plan-phase-pending">
-          <span class="plan-phase-state">NOT DONE</span>
+        <li class="plan-phase plan-phase-done">
+          <span class="plan-phase-state">IMPLEMENTED</span>
           <div>
             <h3>Wider hidden layers</h3>
-            <p>Model support exists. Test 14–24–1, 14–32–1, 14–48–1, and 14–64–1 networks, including parameter-count and action-time comparisons.</p>
+            <p>Screen 14–24–1, 14–32–1, 14–48–1, and 14–64–1 networks and mutations, including parameter counts and action-time comparisons.</p>
           </div>
         </li>
-        <li class="plan-phase plan-phase-pending">
-          <span class="plan-phase-state">NOT DONE</span>
+        <li class="plan-phase plan-phase-done">
+          <span class="plan-phase-state">IMPLEMENTED</span>
           <div>
             <h3>Deeper hidden layers</h3>
-            <p>Model support exists. Test 14–24–12–1, 14–32–32–1, 14–48–24–1, and other wide/deep combinations.</p>
+            <p>Screen 14–24–12–1, 14–32–32–1, and 14–48–24–1 networks and mutations.</p>
           </div>
         </li>
-        <li class="plan-phase plan-phase-pending">
-          <span class="plan-phase-state">NOT DONE</span>
+        <li class="plan-phase plan-phase-done">
+          <span class="plan-phase-state">IMPLEMENTED</span>
           <div>
             <h3>Neural-network-guided search</h3>
-            <p>The neural-guided alpha-beta player is available; search configurations still need to be benchmarked and validated.</p>
+            <p>Compare four neural-guided alpha-beta node budgets with a no-search control.</p>
           </div>
         </li>
-        <li class="plan-phase plan-phase-pending">
-          <span class="plan-phase-state">NOT DONE</span>
+        <li class="plan-phase plan-phase-done">
+          <span class="plan-phase-state">IMPLEMENTED</span>
           <div>
-            <h3>Final validation and promotion</h3>
-            <p>Run finalist confirmation on fresh seeds, compare every existing player, require reproducible confidence evidence, and promote only one champion.</p>
+            <h3>Final validation</h3>
+            <p>Run two fresh-seed confirmations and compare the exploratory finalist with all six opponents. Review the evidence before any manual promotion.</p>
           </div>
         </li>
       </ol>
@@ -139,7 +139,7 @@
           <ul>
             <li>2–6 neural-ranked root moves.</li>
             <li>3–6-ply search budgets.</li>
-            <li>Node-count and time-budget variants.</li>
+            <li>Deterministic node-count budgets.</li>
             <li>Alpha-beta and transposition-table reuse.</li>
           </ul>
         </article>
@@ -156,7 +156,7 @@
         <li>Confirm on at least two additional independent seed ranges.</li>
         <li>Cross the confidence boundary or remain statistically decisive in final validation.</li>
         <li>Evaluate wall-clock cost and median per-ply action time.</li>
-        <li>Save model/source changes and detailed JSON evidence only after promotion.</li>
+        <li>Review the retained evidence and explicitly decide whether to promote; the plan never automatically changes the active player.</li>
       </ol>
     </section>
 
@@ -164,7 +164,7 @@
       <div class="section-title-row">
         <h2 id="plan-evidence-title">Evidence to retain</h2>
       </div>
-      <p class="section-hint">Each experiment will retain architecture/model JSON, candidate mutations, seeds, pair count, worker count, wins/draws/losses by color, confidence bounds, timing, git commit, engine version, failures, and promotion decisions.</p>
+      <p class="section-hint">The downloadable JSON retains model parameters, mutations, configurations, seeds, game records, timings, phase conclusions and failures. The UI derives scores and confidence bounds from the saved games. Screening is exploratory and unfinished games are excluded; multiple comparisons and exclusions can bias conclusions.</p>
     </section>
   </main>
 </body>
