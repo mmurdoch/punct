@@ -43,7 +43,6 @@ const STATIC_FILES = {
   "/game.js": "game.js",
   "/records.js": "records.js",
   "/storage.js": "storage.js",
-  "/removal-markup.js": "removal-markup.js",
   "/styles.css": "styles.css",
   "/tournament.js": "tournament.js"
 };

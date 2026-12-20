@@ -18,7 +18,6 @@
   <script defer src="tournament.js?v=sequential-score-1"></script>
   <script defer src="storage.js"></script>
   <script defer src="comparison.js?v=weight-tuning-7"></script>
-  <script defer src="removal-markup.js"></script>
 </head>
 <body>
   <main class="app-shell">
@@ -37,10 +36,9 @@
 
     <section class="intro">
       <div>
-        <p class="eyebrow">Seeded tournaments</p>
-        <h1>AI comparison<br><em>Test the next challenger.</em></h1>
+        <h1>AI comparison</h1>
       </div>
-      <p class="intro-copy">Run color-balanced matches between registered computer players. A local server runs games in parallel and saves results to SQLite.</p>
+      <p class="intro-copy">Run matches between registered computer players.</p>
     </section>
 
     <section class="comparison-panel tuning-panel" aria-labelledby="tuning-title">
@@ -48,7 +46,7 @@
         <h2 id="tuning-title">Player tuning</h2>
         <span class="standard-pill">EXPERIMENTAL</span>
       </div>
-      <p class="section-hint">Search heuristic weights or neural-network parameters by playing seeded matches against the player's current baseline. Each neural candidate plays color-swapped matches against the active best neural model, held fixed throughout that tuning run. A candidate is saved as the new active model only if it beats that baseline.</p>
+      <p class="section-hint">Search heuristic weights or neural-network parameters by playing matches against the player's current baseline. Each neural candidate plays color-swapped matches against the active best neural model, held fixed throughout that tuning run. A candidate is saved as the new active model only if it beats that baseline.</p>
       <div class="comparison-fields">
         <label class="comparison-field" for="tuning-player">
           <span class="field-label">Computer player</span>
@@ -129,11 +127,6 @@
       <section class="tournament-results" id="tournament-results" aria-live="polite" aria-label="Comparison results"></section>
     </section>
 
-    <footer class="page-footer">
-      <span>Deterministic seeded matches</span>
-      <span>Up to 1,000 color-swapped pairs</span>
-      <span>Comparison results saved in SQLite · tuning candidates shown for review</span>
-    </footer>
   </main>
 </body>
 </html>

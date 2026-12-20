@@ -8,7 +8,6 @@
   <link rel="stylesheet" href="styles.css">
   <script defer src="storage.js"></script>
   <script defer src="records.js"></script>
-  <script defer src="removal-markup.js"></script>
 </head>
 <body>
   <main class="app-shell records-page">
@@ -17,7 +16,6 @@
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
         <span>PÜNCT</span>
       </a>
-      <div class="topbar-note">Game archive</div>
       <nav class="primary-nav" aria-label="PÜNCT pages">
         <a href="index.html">Game</a>
         <a href="ai-comparison.html">AI comparison</a>
@@ -28,9 +26,8 @@
     <section class="intro">
       <div>
         <p class="eyebrow">Local game archive</p>
-        <h1>Game records<br><em>Review every move.</em></h1>
       </div>
-      <p class="intro-copy">Game and computer-comparison records are stored in a local SQLite database and can be reviewed from any browser on this computer.</p>
+      <p class="intro-copy">Records can be reviewed from any browser on this computer.</p>
     </section>
 
     <section class="records-toolbar" aria-label="Game record filters">
@@ -90,11 +87,6 @@
       <div class="record-list" id="record-list" aria-live="polite"></div>
     </section>
 
-    <footer class="page-footer">
-      <span>Records are stored locally in SQLite</span>
-      <span>Filter by result and win method</span>
-      <span>Includes comparison games</span>
-    </footer>
   </main>
 </body>
 </html>

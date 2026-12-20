@@ -111,8 +111,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
     "/index.html",
     "/ai-comparison.html",
     "/neural-network.html",
-    "/records.html",
-    "/removal-markup.js"
+    "/records.html"
   ]) {
     const response = await fetch(baseUrl + page);
     assert.equal(response.status, 200, page + " should be served");

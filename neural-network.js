@@ -238,7 +238,7 @@
     try {
       const response = await window.PunctStorage.request("/neural-model");
       renderNetwork(validateModel(response.model));
-      elements.status.textContent = "Showing the current active model from the local server.";
+      elements.status.textContent = "Model loaded.";
     } catch (error) {
       elements.status.textContent = "The active neural model could not be loaded: " + error.message;
     } finally {
