@@ -28,6 +28,8 @@ const STATIC_FILES = {
   "/index.html": "index.html",
   "/ai-comparison.html": "ai-comparison.html",
   "/ai-tuning-plan.html": "ai-tuning-plan.html",
+  "/ai-control-mockup.html": "ai-control-mockup.html",
+  "/ai-control-mockup.js": "ai-control-mockup.js",
   "/neural-network.html": "neural-network.html",
   "/records.html": "records.html",
   "/app.js": "app.js",

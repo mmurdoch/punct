@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3efe8">
+  <title>PÜNCT — AI tuning control mockup</title>
+  <link rel="stylesheet" href="styles.css?v=control-mockup-1">
+  <script defer src="ai-control-mockup.js"></script>
+</head>
+<body>
+  <main class="app-shell control-mockup-shell">
+    <header class="topbar">
+      <a class="brand" href="index.html" aria-label="PÜNCT game">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>PÜNCT</span>
+      </a>
+      <nav class="primary-nav" aria-label="PÜNCT pages">
+        <a href="index.html">Game</a>
+        <a href="ai-comparison.html">AI comparison</a>
+        <a href="ai-tuning-plan.html">Tuning plan</a>
+        <a href="ai-control-mockup.html" aria-current="page">Control mockup</a>
+      </nav>
+    </header>
+
+    <section class="intro control-mockup-intro">
+      <div>
+        <p class="eyebrow">INTERACTIVE MOCKUP</p>
+        <h1>AI tuning control</h1>
+      </div>
+      <p class="intro-copy">Monitor and control all neural architecture, normalization, search, tuning, and final-validation work from one workflow.</p>
+    </section>
+
+    <section class="control-summary" aria-label="Workflow summary">
+      <div class="control-summary-primary">
+        <div class="control-summary-heading">
+          <div>
+            <span class="field-label">Workflow status</span>
+            <strong id="mock-workflow-status">Running: wide architecture tuning</strong>
+          </div>
+          <span class="standard-pill control-running-pill" id="mock-status-pill">RUNNING</span>
+        </div>
+        <progress id="mock-overall-progress" class="control-overall-progress" max="100" value="47"></progress>
+        <div class="control-summary-metrics">
+          <div><span>Overall progress</span><strong id="mock-progress-value">47%</strong></div>
+          <div><span>Remaining</span><strong id="mock-remaining">about 2h 18m</strong></div>
+          <div><span>Promoted models</span><strong>2</strong></div>
+          <div><span>Active worker pool</span><strong id="mock-worker-summary">24 / 24</strong></div>
+        </div>
+      </div>
+      <div class="control-summary-actions">
+        <button class="button button-primary" id="mock-start" type="button">Start</button>
+        <button class="button button-quiet" id="mock-pause" type="button">Pause</button>
+        <button class="button button-quiet" id="mock-resume" type="button" hidden>Resume</button>
+        <button class="button button-quiet" id="mock-restart" type="button">Restart</button>
+      </div>
+    </section>
+
+    <div class="control-grid">
+      <section class="control-panel control-config" aria-labelledby="mock-config-title">
+        <div class="section-title-row">
+          <h2 id="mock-config-title">Experiment configuration</h2>
+          <span class="standard-pill">EDITABLE BEFORE START</span>
+        </div>
+
+        <fieldset class="control-fieldset">
+          <legend>Normalization</legend>
+          <div class="control-radio-grid">
+            <label><input type="radio" name="normalization" value="normalized" checked> Normalize existing model</label>
+            <label><input type="radio" name="normalization" value="he"> He initialization</label>
+            <label><input type="radio" name="normalization" value="xavier"> Xavier initialization</label>
+            <label><input type="radio" name="normalization" value="sanitized"> Sanitized reset</label>
+          </div>
+        </fieldset>
+
+        <fieldset class="control-fieldset">
+          <legend>Network architecture</legend>
+          <div class="control-fields">
+            <label class="comparison-field">
+              <span class="field-label">Hidden layers</span>
+              <select id="mock-hidden-layers" class="select-input">
+                <option value="12">14–12–1</option>
+                <option value="24" selected>14–24–1</option>
+                <option value="32">14–32–1</option>
+                <option value="48">14–48–1</option>
+                <option value="64">14–64–1</option>
+                <option value="24-12">14–24–12–1</option>
+                <option value="32-32">14–32–32–1</option>
+                <option value="48-24">14–48–24–1</option>
+              </select>
+            </label>
+            <label class="comparison-field">
+              <span class="field-label">Training trials</span>
+              <input id="mock-trials" class="select-input" type="number" min="1" max="100" value="24">
+            </label>
+            <label class="comparison-field">
+              <span class="field-label">Screening pairs</span>
+              <input id="mock-pairs" class="select-input" type="number" min="1" max="1000" value="40">
+            </label>
+            <label class="comparison-field">
+              <span class="field-label">Parallel workers</span>
+              <input id="mock-workers" class="select-input" type="number" min="1" max="50" value="24">
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="control-fieldset">
+          <legend>Neural-guided search</legend>
+          <div class="control-fields">
+            <label class="comparison-field">
+              <span class="field-label">Root moves</span>
+              <select id="mock-root-moves" class="select-input">
+                <option>2</option>
+                <option selected>4</option>
+                <option>6</option>
+              </select>
+            </label>
+            <label class="comparison-field">
+              <span class="field-label">Search depth</span>
+              <select id="mock-search-depth" class="select-input">
+                <option>3</option>
+                <option selected>4</option>
+                <option>5</option>
+                <option>6</option>
+              </select>
+            </label>
+            <label class="comparison-field">
+              <span class="field-label">Node budget</span>
+              <input id="mock-node-budget" class="select-input" type="number" min="24" max="10000" value="500">
+            </label>
+            <label class="comparison-field">
+              <span class="field-label">Time budget</span>
+              <select id="mock-time-budget" class="select-input">
+                <option>500 ms</option>
+                <option selected>1.5 seconds</option>
+                <option>3 seconds</option>
+                <option>No time limit</option>
+              </select>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="control-fieldset">
+          <legend>Validation</legend>
+          <div class="control-fields">
+            <label class="comparison-field">
+              <span class="field-label">Starting seed</span>
+              <input id="mock-seed" class="select-input" type="number" value="20261128">
+            </label>
+            <label class="comparison-field">
+              <span class="field-label">Final validation pairs</span>
+              <input id="mock-final-pairs" class="select-input" type="number" min="1" max="1000" value="1000">
+            </label>
+            <label class="comparison-field">
+              <span class="field-label">Maximum plies</span>
+              <input class="select-input" type="number" value="200" readonly>
+            </label>
+            <label class="comparison-field">
+              <span class="field-label">Confidence target</span>
+              <input class="select-input" type="text" value="95% boundary" readonly>
+            </label>
+          </div>
+        </fieldset>
+      </section>
+
+      <section class="control-panel control-phases" aria-labelledby="mock-phases-title">
+        <div class="section-title-row">
+          <h2 id="mock-phases-title">Phase plan</h2>
+          <span class="standard-pill">5 PHASES</span>
+        </div>
+        <ol class="control-phase-list">
+          <li class="control-phase control-phase-complete">
+            <div class="control-phase-marker"><span>✓</span></div>
+            <div class="control-phase-body">
+              <div class="control-phase-heading">
+                <strong>Baseline snapshot</strong>
+                <span>COMPLETE · 42 min</span>
+              </div>
+              <progress max="100" value="100"></progress>
+              <p>Neural 14–12–1 established 49.2% against the balanced heuristic.</p>
+              <a href="ai-tuning-plan.html">View baseline conclusion</a>
+            </div>
+          </li>
+          <li class="control-phase control-phase-complete">
+            <div class="control-phase-marker"><span>✓</span></div>
+            <div class="control-phase-body">
+              <div class="control-phase-heading">
+                <strong>Normalization and resets</strong>
+                <span>COMPLETE · 1h 06m</span>
+              </div>
+              <progress max="100" value="100"></progress>
+              <p>Normalized 14–12–1 promoted. Sanitized reset did not improve on fresh seeds.</p>
+              <a href="neural-network.html">View promoted model</a>
+            </div>
+          </li>
+          <li class="control-phase control-phase-running">
+            <div class="control-phase-marker"><span>3</span></div>
+            <div class="control-phase-body">
+              <div class="control-phase-heading">
+                <strong>Wider and deeper architectures</strong>
+                <span id="mock-phase-state">RUNNING · 68%</span>
+              </div>
+              <progress id="mock-phase-progress" max="100" value="68"></progress>
+              <p id="mock-phase-detail">Candidate 7/10 · 14–32–32–1 · 7/40 pairs · eta 31 min</p>
+              <a href="records.html">View live evidence</a>
+            </div>
+          </li>
+          <li class="control-phase control-phase-queued">
+            <div class="control-phase-marker"><span>4</span></div>
+            <div class="control-phase-body">
+              <div class="control-phase-heading">
+                <strong>Neural-guided search</strong>
+                <span>QUEUED</span>
+              </div>
+              <progress max="100" value="0"></progress>
+              <p>Waiting for the winning architecture; estimated 47 min.</p>
+            </div>
+          </li>
+          <li class="control-phase control-phase-queued">
+            <div class="control-phase-marker"><span>5</span></div>
+            <div class="control-phase-body">
+              <div class="control-phase-heading">
+                <strong>Final champion validation</strong>
+                <span>QUEUED</span>
+              </div>
+              <progress max="100" value="0"></progress>
+              <p>Up to 1,000 fresh-seed pairs against every existing player.</p>
+            </div>
+          </li>
+        </ol>
+      </section>
+    </div>
+
+    <div class="control-grid control-grid-bottom">
+      <section class="control-panel control-candidates" aria-labelledby="mock-candidates-title">
+        <div class="section-title-row">
+          <h2 id="mock-candidates-title">Candidate ranking</h2>
+          <span class="standard-pill">LIVE BEST FIRST</span>
+        </div>
+        <div class="control-table-wrap">
+          <table class="control-table">
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Architecture / search</th>
+                <th>Score</th>
+                <th>W / D / L</th>
+                <th>Action ms</th>
+                <th>Promotion</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="control-candidate-promoted">
+                <td>1</td>
+                <td><strong>14–32–32–1</strong><small>normalized weights</small></td>
+                <td><strong>58.8%</strong><small>confidence 54.1–63.2</small></td>
+                <td>47 / 1 / 32<small>80 games</small></td>
+                <td>1.8<small>median</small></td>
+                <td><span class="candidate-state candidate-state-promoted">PROMOTED</span></td>
+              </tr>
+              <tr>
+                <td>2</td>
+                <td><strong>14–48–24–1</strong><small>He initialized</small></td>
+                <td>56.3%<small>confidence 51.7–60.8</small></td>
+                <td>45 / 0 / 35<small>80 games</small></td>
+                <td>2.6<small>median</small></td>
+                <td><span class="candidate-state candidate-state-testing">GATE TEST</span></td>
+              </tr>
+              <tr>
+                <td>3</td>
+                <td><strong>14–48–1</strong><small>normalized weights</small></td>
+                <td>52.5%<small>confidence 48.0–57.0</small></td>
+                <td>42 / 0 / 38<small>80 games</small></td>
+                <td>1.1<small>median</small></td>
+                <td><span class="candidate-state candidate-state-testing">CONFIRMING</span></td>
+              </tr>
+              <tr>
+                <td>4</td>
+                <td><strong>14–24–12–1</strong><small>Xavier initialized</small></td>
+                <td>49.4%<small>confidence 45.1–53.7</small></td>
+                <td>39 / 1 / 40<small>80 games</small></td>
+                <td>1.5<small>median</small></td>
+                <td><span class="candidate-state candidate-state-rejected">NOT PROMOTED</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="control-panel control-conclusions" aria-labelledby="mock-conclusions-title">
+        <div class="section-title-row">
+          <h2 id="mock-conclusions-title">Conclusions and model</h2>
+          <span class="standard-pill">CURRENT BEST</span>
+        </div>
+        <div class="control-conclusion-card">
+          <strong>Conclusion</strong>
+          <p>The normalized 14–32–32–1 model is the provisional leader. It has crossed the 50% screening threshold and is awaiting confirmation on two independent seed ranges.</p>
+        </div>
+        <dl class="control-model-details">
+          <div><dt>Architecture</dt><dd>14–32–32–1</dd></div>
+          <div><dt>Parameters</dt><dd>1,537</dd></div>
+          <div><dt>Activation</dt><dd>ReLU / linear</dd></div>
+          <div><dt>Source status</dt><dd>Database active; source pending confirmation</dd></div>
+        </dl>
+        <div class="control-evidence-links">
+          <a class="button button-quiet" href="neural-network.html">Open model</a>
+          <a class="button button-quiet" href="records.html">Open evidence</a>
+          <a class="button button-quiet" href="ai-tuning-plan.html">Open plan</a>
+        </div>
+      </section>
+    </div>
+
+    <section class="control-panel control-log" aria-labelledby="mock-log-title">
+      <div class="section-title-row">
+        <h2 id="mock-log-title">Activity and ETA</h2>
+        <span class="standard-pill" id="mock-live-label">LIVE · UPDATED 4S AGO</span>
+      </div>
+      <div class="control-log-layout">
+        <div>
+          <div class="control-log-metrics">
+            <div><span>Current candidate</span><strong>7 / 10</strong></div>
+            <div><span>Candidate ETA</span><strong id="mock-candidate-eta">31 min</strong></div>
+            <div><span>Phase ETA</span><strong id="mock-phase-eta">31 min</strong></div>
+            <div><span>Overall ETA</span><strong id="mock-overall-eta">2h 18m</strong></div>
+          </div>
+          <div class="control-eta-chart" aria-label="Estimated remaining time by phase">
+            <div><span>Normalization</span><i style="width: 0%"></i><strong>done</strong></div>
+            <div><span>Architectures</span><i style="width: 68%"></i><strong>31m</strong></div>
+            <div><span>Neural search</span><i style="width: 25%"></i><strong>47m</strong></div>
+            <div><span>Final validation</span><i style="width: 58%"></i><strong>60m</strong></div>
+          </div>
+        </div>
+        <ol class="control-event-log" id="mock-event-log">
+          <li><time>12:43:18</time> Candidate 7 completed 28/40 pairs.</li>
+          <li><time>12:42:51</time> 14–32–32–1 promoted to active candidate baseline.</li>
+          <li><time>12:40:09</time> Worker pool expanded to 24 threads.</li>
+          <li><time>12:38:44</time> Fresh-seed gate test passed 58.8% score.</li>
+          <li><time>12:36:12</time> Architecture phase resumed after CPU adjustment.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="control-panel control-export" aria-labelledby="mock-export-title">
+      <div>
+        <h2 id="mock-export-title">Evidence export</h2>
+        <p>Download the complete workflow report, active candidate model, and raw tournament data.</p>
+      </div>
+      <div class="control-evidence-links">
+        <button class="button button-quiet" type="button">Summary JSON</button>
+        <button class="button button-quiet" type="button">Full evidence JSON</button>
+        <button class="button button-quiet" type="button">Candidate models ZIP</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
