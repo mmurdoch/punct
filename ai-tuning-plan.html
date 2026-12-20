@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3efe8">
+  <title>PÜNCT — AI tuning plan</title>
+  <link rel="stylesheet" href="styles.css?v=tuning-plan-1">
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="index.html" aria-label="PÜNCT game">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>PÜNCT</span>
+      </a>
+      <nav class="primary-nav" aria-label="PÜNCT pages">
+        <a href="index.html">Game</a>
+        <a href="ai-comparison.html">AI comparison</a>
+        <a href="records.html">Game records</a>
+        <a href="neural-network.html">Neural network</a>
+        <a href="ai-tuning-plan.html" aria-current="page">Tuning plan</a>
+      </nav>
+    </header>
+
+    <section class="intro">
+      <div>
+        <h1>AI tuning plan</h1>
+      </div>
+      <p class="intro-copy">Goal: find the neural-network player that wins the most reproducible, color-swapped games.</p>
+    </section>
+
+    <section class="comparison-panel tuning-plan-summary" aria-labelledby="plan-summary-title">
+      <div class="section-title-row">
+        <h2 id="plan-summary-title">Overall status</h2>
+        <span class="standard-pill plan-status-partial">PARTIAL — ABOUT 20–25%</span>
+      </div>
+      <div class="plan-progress-row">
+        <progress class="plan-progress" max="100" value="25" aria-label="Estimated plan completion"></progress>
+        <strong>25% planned work implemented</strong>
+      </div>
+      <p class="section-hint">The workflow controller and evidence infrastructure exist, but the neural architecture and search experiments themselves have not yet been implemented or promoted.</p>
+    </section>
+
+    <section class="comparison-panel" aria-labelledby="plan-workflow-title">
+      <div class="section-title-row">
+        <h2 id="plan-workflow-title">Execution workflow</h2>
+      </div>
+      <ol class="plan-phase-list">
+        <li class="plan-phase plan-phase-done">
+          <span class="plan-phase-state">DONE</span>
+          <div>
+            <h3>Workflow control UI</h3>
+            <p>Start, pause, resume, restart, phase progress, per-phase and overall ETA estimates, and a conclusions log.</p>
+          </div>
+        </li>
+        <li class="plan-phase plan-phase-done">
+          <span class="plan-phase-state">DONE</span>
+          <div>
+            <h3>Persistent workflow state</h3>
+            <p>SQLite-backed workflow records, with live status and resumable phase configuration.</p>
+          </div>
+        </li>
+        <li class="plan-phase plan-phase-done">
+          <span class="plan-phase-state">DONE</span>
+          <div>
+            <h3>Baseline tournament infrastructure</h3>
+            <p>Seeded color-swapped matches, worker concurrency, confidence sequences, diagnostics, and saved evidence support.</p>
+          </div>
+        </li>
+        <li class="plan-phase plan-phase-pending">
+          <span class="plan-phase-state">NOT DONE</span>
+          <div>
+            <h3>Baseline results and champion snapshot</h3>
+            <p>Run and save fresh-seed matches for the existing neural model and every current opponent.</p>
+          </div>
+        </li>
+        <li class="plan-phase plan-phase-pending">
+          <span class="plan-phase-state">NOT DONE</span>
+          <div>
+            <h3>Weight normalization and reset experiments</h3>
+            <p>Test normalized existing weights, sanitized resets, He/Xavier initialization, and fully retrained 14–12–1 models.</p>
+          </div>
+        </li>
+        <li class="plan-phase plan-phase-pending">
+          <span class="plan-phase-state">NOT DONE</span>
+          <div>
+            <h3>Wider hidden layers</h3>
+            <p>Test 14–24–1, 14–32–1, 14–48–1, and 14–64–1 networks, including parameter-count and action-time comparisons.</p>
+          </div>
+        </li>
+        <li class="plan-phase plan-phase-pending">
+          <span class="plan-phase-state">NOT DONE</span>
+          <div>
+            <h3>Deeper hidden layers</h3>
+            <p>Test 14–24–12–1, 14–32–32–1, 14–48–24–1, and other wide/deep combinations.</p>
+          </div>
+        </li>
+        <li class="plan-phase plan-phase-pending">
+          <span class="plan-phase-state">NOT DONE</span>
+          <div>
+            <h3>Neural-network-guided search</h3>
+            <p>Score top move candidates with the network, search ahead using alpha-beta pruning, and evaluate deeper leaves with neural features.</p>
+          </div>
+        </li>
+        <li class="plan-phase plan-phase-pending">
+          <span class="plan-phase-state">NOT DONE</span>
+          <div>
+            <h3>Final validation and promotion</h3>
+            <p>Run finalist confirmation on fresh seeds, compare every existing player, require reproducible confidence evidence, and promote only one champion.</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section class="comparison-panel" aria-labelledby="plan-candidates-title">
+      <div class="section-title-row">
+        <h2 id="plan-candidates-title">Candidate families</h2>
+        <span class="standard-pill">PLANNED</span>
+      </div>
+      <div class="plan-candidate-grid">
+        <article class="plan-candidate">
+          <h3>Normalization</h3>
+          <ul>
+            <li>Normalize existing output weights.</li>
+            <li>Reset from He/Xavier initialization.</li>
+            <li>Sanitize extreme ±400-scale weights.</li>
+            <li>Tune from a normalized 14–12–1 model.</li>
+          </ul>
+        </article>
+        <article class="plan-candidate">
+          <h3>Architecture</h3>
+          <ul>
+            <li>One wider hidden layer.</li>
+            <li>One deeper hidden stack.</li>
+            <li>Combined wide/deep layers.</li>
+            <li>Legacy 12-unit model compatibility.</li>
+          </ul>
+        </article>
+        <article class="plan-candidate">
+          <h3>Search</h3>
+          <ul>
+            <li>2–6 neural-ranked root moves.</li>
+            <li>3–6-ply search budgets.</li>
+            <li>Node-count and time-budget variants.</li>
+            <li>Alpha-beta and transposition-table reuse.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="comparison-panel" aria-labelledby="plan-gates-title">
+      <div class="section-title-row">
+        <h2 id="plan-gates-title">Promotion gates</h2>
+      </div>
+      <ol class="plan-gate-list">
+        <li>Pass existing tests and add focused tests for the new model or player.</li>
+        <li>Beat or match screening opponents on the fixed seed range.</li>
+        <li>Confirm on at least two additional independent seed ranges.</li>
+        <li>Cross the confidence boundary or remain statistically decisive in final validation.</li>
+        <li>Evaluate wall-clock cost and median per-ply action time.</li>
+        <li>Save model/source changes and detailed JSON evidence only after promotion.</li>
+      </ol>
+    </section>
+
+    <section class="comparison-panel" aria-labelledby="plan-evidence-title">
+      <div class="section-title-row">
+        <h2 id="plan-evidence-title">Evidence to retain</h2>
+      </div>
+      <p class="section-hint">Each experiment will retain architecture/model JSON, candidate mutations, seeds, pair count, worker count, wins/draws/losses by color, confidence bounds, timing, git commit, engine version, failures, and promotion decisions.</p>
+    </section>
+  </main>
+</body>
+</html>

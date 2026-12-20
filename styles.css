@@ -462,6 +462,25 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .experiment-conclusions { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
 .experiment-conclusions h3 { margin: 0 0 7px; font-size: 12px; }
 .experiment-conclusions p { margin: 5px 0; color: var(--muted); font-size: 10px; }
+.tuning-plan-summary { margin-top: 0; }
+.plan-status-partial { color: #7a5a29; background: #f2eadb; }
+.plan-progress-row { display: flex; align-items: center; gap: 12px; margin: 12px 0; }
+.plan-progress-row strong { font-size: 12px; }
+.plan-progress { width: min(420px, 70%); height: 8px; accent-color: var(--ochre); }
+.plan-phase-list { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.plan-phase { display: grid; grid-template-columns: 82px 1fr; gap: 12px; align-items: start; padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+.plan-phase-done { border-left: 4px solid var(--green); }
+.plan-phase-pending { border-left: 4px solid var(--ochre); }
+.plan-phase-state { color: var(--muted); font: 9px "DM Mono", monospace; letter-spacing: .08em; }
+.plan-phase-done .plan-phase-state { color: var(--green); }
+.plan-phase-pending .plan-phase-state { color: #8a652f; }
+.plan-phase h3 { margin: 0 0 5px; font-size: 13px; }
+.plan-phase p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
+.plan-candidate-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.plan-candidate { padding: 14px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+.plan-candidate h3 { margin: 0 0 8px; color: var(--green); font-size: 13px; }
+.plan-candidate ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 11px; line-height: 1.65; }
+.plan-gate-list { margin: 0; padding-left: 22px; color: var(--ink); font-size: 11px; line-height: 1.75; }
 .tuning-candidate-list { max-height: 420px; overflow: auto; }
 .tuning-results table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 11px; }
 .tuning-results th, .tuning-results td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; }
@@ -602,6 +621,7 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
   .records-search { grid-column: 1 / -1; }
   .comparison-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .experiment-workflow-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .plan-candidate-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 760px) {
