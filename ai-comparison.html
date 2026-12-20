@@ -11,6 +11,7 @@
   <script defer src="computer-players/balanced.js"></script>
   <script defer src="computer-players/defensive.js"></script>
   <script defer src="computer-players/neural.js"></script>
+  <script defer src="computer-players/neural-search.js"></script>
   <script defer src="computer-players/search.js"></script>
   <script defer src="computer-players/search-2.js"></script>
   <script defer src="computer-players/search-3.js"></script>
@@ -48,7 +49,7 @@
         <h2 id="experiment-workflow-title">AI tuning plan</h2>
         <span class="standard-pill" id="experiment-workflow-status-pill">READY</span>
       </div>
-      <p class="section-hint">Start the complete tuning workflow, pause it between or during its current phase, resume it, or restart from the baseline. Unsupported wider/deep and neural-search phases are clearly reported until those implementations exist.</p>
+      <p class="section-hint">The experimental workflow currently runs baseline and existing neural-tuning phases, then stops at the unimplemented architecture scheduler. Tuning candidates from this workflow are not automatically activated.</p>
       <div class="experiment-workflow-controls">
         <label class="comparison-field" for="experiment-pairs">
           <span class="field-label">Final validation pairs</span>

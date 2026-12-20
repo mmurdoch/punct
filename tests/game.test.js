@@ -151,11 +151,49 @@ test("the neural computer player returns reproducible legal moves", function () 
   const first = player.chooseAction(state, "white", {
     random: Tournament.createRandom(12345)
   });
+
   const second = player.chooseAction(state, "white", {
     random: Tournament.createRandom(12345)
   });
   assert.deepEqual(first, second);
   assert.equal(Game.validateAction(state, first, "white").valid, true);
+});
+
+test("neural-guided search makes deterministic legal moves and takes immediate wins", function () {
+  const player = ComputerPlayers.PLAYERS["connection-neural-search-1"];
+  function choose(state) {
+    return player.chooseAction(state, state.turn, {
+      random: Tournament.createRandom(123),
+      rootWidth: 2,
+      searchDepth: 2,
+      nodeLimit: 4
+    });
+  }
+  const initial = Game.createInitialState();
+  const first = choose(initial);
+  assert.deepEqual(first, choose(initial));
+  assert.equal(Game.validateAction(initial, first, "white").valid, true);
+  const winningState = createBlackConnectionThreatState("black");
+  assert.equal(Game.applyAction(winningState, choose(winningState), "black").valid, true);
+  assert.equal(winningState.winner, "black");
+  assert.throws(function () {
+    player.chooseAction(initial, "white", { nodeLimit: 0 });
+  }, /nodeLimit/);
+});
+
+test("neural-guided search participates in seeded color-swapped tournaments", async function () {
+  const result = await Tournament.run({
+    championId: "connection-neural-search-1",
+    challengerId: "connection-heuristic-1",
+    championOptions: { rootWidth: 1, nodeLimit: 1 },
+    pairs: 1,
+    maxPlies: 1,
+    seed: 33
+  });
+  assert.equal(result.matches.length, 2);
+  assert.deepEqual(result.matches.map(function (match) { return match.championColor; }),
+    ["white", "black"]);
+  assert.ok(result.matches.every(function (match) { return match.actions.length === 1; }));
 });
 
 test("the initial neural model uses the supplied optimized parameters", function () {

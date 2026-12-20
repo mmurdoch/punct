@@ -39,6 +39,7 @@ const STATIC_FILES = {
   "/computer-players/defensive.js": "computer-players/defensive.js",
   "/computer-players/index.js": "computer-players/index.js",
   "/computer-players/neural.js": "computer-players/neural.js",
+  "/computer-players/neural-search.js": "computer-players/neural-search.js",
   "/computer-players/search.js": "computer-players/search.js",
   "/computer-players/search-2.js": "computer-players/search-2.js",
   "/computer-players/search-3.js": "computer-players/search-3.js",
@@ -728,8 +729,8 @@ function createTournament(options) {
   const workerCount = options.workerCount === undefined
     ? getPreferredWorkerCount() : options.workerCount;
   if (options.workerCount !== undefined) savePreferredWorkerCount(workerCount);
-  const neuralModel = championId === "connection-neural-1" ||
-    challengerId === "connection-neural-1"
+  const neuralIds = ["connection-neural-1", "connection-neural-search-1"];
+  const neuralModel = neuralIds.includes(championId) || neuralIds.includes(challengerId)
     ? getNeuralModel()
     : null;
   const job = {
@@ -741,10 +742,10 @@ function createTournament(options) {
     pairSeeds: Tournament.createPairSeeds(seed, pairs),
     maxPlies: maxPlies,
     workerCount: workerCount,
-    championOptions: championId === "connection-neural-1"
+    championOptions: neuralIds.includes(championId)
       ? { model: neuralModel }
       : {},
-    challengerOptions: challengerId === "connection-neural-1"
+    challengerOptions: neuralIds.includes(challengerId)
       ? { model: neuralModel }
       : {},
     performanceDiagnostics: {
@@ -824,7 +825,7 @@ function getTuningJob(id) {
   };
 }
 
-function createTuningJob(options) {
+function createTuningJob(options, persistImprovements) {
   const normalized = WeightTuner.normalizeOptions(options);
   const completedJobs = Array.from(activeTuningJobs.values()).filter(function (job) {
     return ["completed", "cancelled", "failed"].includes(job.status);
@@ -875,6 +876,7 @@ function createTuningJob(options) {
     if (message.type === "progress") {
       job.progress = message.progress;
     } else if (message.type === "improvement") {
+      if (persistImprovements === false) return;
       try {
         saveNeuralModel(message.improvement.model);
         job.modelSaved = true;
@@ -1043,6 +1045,8 @@ function workflowProgress(job, phase) {
 function finishWorkflowPhase(job, child) {
   const phase = job.phases[job.phaseIndex];
   if (!phase || phase.status !== "running") return;
+  phase.completedJobId = phase.activeJobId;
+  if (phase.kind === "tuning" && child.result) phase.result = child.result;
   phase.finishedAt = new Date().toISOString();
   phase.activeJobId = null;
   if (phase.kind === "tournament") {
@@ -1099,17 +1103,16 @@ function startWorkflowPhase(job) {
     return;
   }
   if (phase.kind === "blocked") {
-    phase.status = "skipped";
-    phase.progress = 1;
+    phase.status = "blocked";
+    job.status = "blocked";
     phase.finishedAt = new Date().toISOString();
-    phase.conclusion = "Not run yet: this architecture or search implementation is not available.";
+    phase.conclusion = "The experimental scheduler for this phase is not yet implemented.";
     job.conclusions.push({
       phaseId: phase.id,
       at: phase.finishedAt,
       text: phase.conclusion
     });
     persistWorkflow(job);
-    advanceWorkflow(job);
     return;
   }
   phase.status = "running";
@@ -1131,7 +1134,7 @@ function startWorkflowPhase(job) {
       pairs: 5,
       workerCount: job.workerCount,
       seed: job.seed + job.phaseIndex
-    });
+    }, false);
     phase.activeJobId = child.id;
   }
   persistWorkflow(job);

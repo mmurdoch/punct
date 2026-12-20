@@ -164,12 +164,21 @@ function changedWeights(candidate, baseline) {
 }
 
 function copyModel(model) {
-  return {
+  const copy = {
     hiddenWeights: model.hiddenWeights.map(function (weights) { return weights.slice(); }),
     hiddenBiases: model.hiddenBiases.slice(),
     outputWeights: model.outputWeights.slice(),
     outputBias: model.outputBias
   };
+  if (model.extraHiddenLayers) {
+    copy.extraHiddenLayers = model.extraHiddenLayers.map(function (layer) {
+      return {
+        weights: layer.weights.map(function (weights) { return weights.slice(); }),
+        biases: layer.biases.slice()
+      };
+    });
+  }
+  return copy;
 }
 
 function createNeuralCandidates(trials, seed, baselineModel) {
@@ -184,18 +193,49 @@ function createNeuralCandidates(trials, seed, baselineModel) {
 
 function createNeuralCandidateGenerator(seed) {
   const random = Tournament.createRandom((seed ^ 0x85EBCA6B) >>> 0);
-  const locations = [];
-  for (let unit = 0; unit < 12; unit += 1) {
-    for (let input = 0; input < NEURAL_INPUT_NAMES.length; input += 1) {
-      locations.push({ group: "hiddenWeights", unit: unit, index: input });
-    }
-    locations.push({ group: "hiddenBiases", unit: unit });
-    locations.push({ group: "outputWeights", unit: unit });
-  }
   return {
     next: function (baselineModel) {
       const model = copyModel(baselineModel);
-      const availableLocations = locations.slice();
+      const availableLocations = [];
+      model.hiddenWeights.forEach(function (weights, unit) {
+        weights.forEach(function (_, index) {
+          availableLocations.push({
+            values: weights,
+            index: index,
+            name: "hiddenWeights[" + unit + "][" + index + "] (" +
+              NEURAL_INPUT_NAMES[index] + ")"
+          });
+        });
+        availableLocations.push({
+          values: model.hiddenBiases, index: unit, name: "hiddenBiases[" + unit + "]"
+        });
+        if (!model.extraHiddenLayers || model.extraHiddenLayers.length === 0) {
+          availableLocations.push({
+            values: model.outputWeights, index: unit, name: "outputWeights[" + unit + "]"
+          });
+        }
+      });
+      (model.extraHiddenLayers || []).forEach(function (layer, layerIndex) {
+        layer.weights.forEach(function (weights, unit) {
+          weights.forEach(function (_, index) {
+            availableLocations.push({
+              values: weights, index: index,
+              name: "extraHiddenLayers[" + layerIndex + "].weights[" + unit + "][" + index + "]"
+            });
+          });
+          availableLocations.push({
+            values: layer.biases, index: unit,
+            name: "extraHiddenLayers[" + layerIndex + "].biases[" + unit + "]"
+          });
+        });
+      });
+      if (model.extraHiddenLayers && model.extraHiddenLayers.length) {
+        model.outputWeights.forEach(function (_, unit) {
+          availableLocations.push({
+            values: model.outputWeights, index: unit, name: "outputWeights[" + unit + "]"
+          });
+        });
+      }
       const mutationCount = Math.min(6, availableLocations.length);
       const candidateChanges = [];
       for (let mutation = 0; mutation < mutationCount; mutation += 1) {
@@ -203,12 +243,8 @@ function createNeuralCandidateGenerator(seed) {
           Math.floor(random() * availableLocations.length),
           1
         )[0];
-        const values = location.group === "hiddenWeights"
-          ? model.hiddenWeights[location.unit]
-          : location.group === "hiddenBiases"
-            ? model.hiddenBiases
-            : model.outputWeights;
-        const index = location.group === "hiddenWeights" ? location.index : location.unit;
+        const values = location.values;
+        const index = location.index;
         const originalValue = values[index];
         const scale = Math.max(0.1, Math.abs(originalValue) * 0.25);
         const offset = random() * 2 - 1;
@@ -217,10 +253,7 @@ function createNeuralCandidateGenerator(seed) {
           ? originalValue + (offset < 0 ? -scale : scale)
           : changedValue;
         candidateChanges.push({
-          name: location.group === "hiddenWeights"
-            ? "hiddenWeights[" + location.unit + "][" + location.index + "] (" +
-              NEURAL_INPUT_NAMES[location.index] + ")"
-            : location.group + "[" + location.unit + "]",
+          name: location.name,
           before: originalValue,
           after: values[index]
         });

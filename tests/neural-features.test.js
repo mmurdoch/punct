@@ -127,3 +127,69 @@ test("18-input models discard only removed features and retain other weights", f
   const candidates = Tuner.createNeuralCandidates(1, 5678, legacy);
   assert.equal(candidates[0].model.hiddenWeights[0].length, 14);
 });
+
+test("wide and deep neural models evaluate each layer and validate its shape", function () {
+  const features = Object.fromEntries(NeuralPlayer.getInputNames().map(function (name) {
+    return [name, 0];
+  }));
+  features.opponentConnection = 2;
+  const model = {
+    hiddenWeights: [
+      [1].concat(new Array(13).fill(0)),
+      [-1].concat(new Array(13).fill(0)),
+      new Array(14).fill(0)
+    ],
+    hiddenBiases: [0, 0, 1],
+    extraHiddenLayers: [{
+      weights: [[2, 1, -1], [0, 1, 0]],
+      biases: [0, 3]
+    }],
+    outputWeights: [4, -1],
+    outputBias: 0.5
+  };
+  assert.equal(NeuralPlayer.predict(features, model), 9.5);
+  const malformed = structuredClone(model);
+  malformed.extraHiddenLayers[0].weights[0].pop();
+  assert.throws(function () { NeuralPlayer.validateModel(malformed); }, /consistent finite/);
+  const candidates = Tuner.createNeuralCandidates(30, 5678, model);
+  assert.ok(candidates.some(function (candidate) {
+    return candidate.changedParameters.some(function (change) {
+      return change.name.startsWith("extraHiddenLayers[0]");
+    });
+
+  }));
+  assert.equal(NeuralPlayer.predict(features, model), 9.5);
+  candidates.forEach(function (candidate) {
+    assert.ok(Number.isFinite(NeuralPlayer.predict(features, candidate.model)));
+  });
+});
+
+test("model initialization is seeded and output normalization preserves predictions", function () {
+  const Tournament = require("../tournament.js");
+  const features = Shared.extractPositionFeatures(Game.createInitialState(), "white");
+  const first = NeuralPlayer.createModel([32, 16], Tournament.createRandom(123), "he");
+  const second = NeuralPlayer.createModel([32, 16], Tournament.createRandom(123), "he");
+  assert.deepEqual(first, second);
+  assert.equal(first.hiddenWeights.length, 32);
+  assert.equal(first.extraHiddenLayers[0].weights.length, 16);
+  assert.ok(Number.isFinite(NeuralPlayer.predict(features, first)));
+  assert.throws(function () {
+    NeuralPlayer.createModel([0], Tournament.createRandom(1), "he");
+  }, /hidden layers/);
+
+  const baseline = NeuralPlayer.createInitialModel();
+  const normalized = NeuralPlayer.normalizeOutputWeights(baseline);
+  assert.ok(normalized.outputWeights.every(function (weight) { return Math.abs(weight) <= 1; }));
+  const variedFeatures = Object.fromEntries(NeuralPlayer.getInputNames().map(function (name, index) {
+    return [name, (index - 7) / 10];
+  }));
+  [features, variedFeatures].forEach(function (input) {
+    assert.ok(Math.abs(NeuralPlayer.predict(input, baseline) -
+      NeuralPlayer.predict(input, normalized)) < 1e-10);
+  });
+  first.outputWeights[0] = -50;
+  const normalizedDeep = NeuralPlayer.normalizeOutputWeights(first);
+  assert.ok(Math.abs(NeuralPlayer.predict(variedFeatures, first) -
+    NeuralPlayer.predict(variedFeatures, normalizedDeep)) < 1e-10);
+  assert.ok(Math.abs(baseline.outputWeights[0]) > 1);
+});

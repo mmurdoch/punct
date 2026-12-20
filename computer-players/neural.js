@@ -15,7 +15,6 @@
   "use strict";
 
   const INPUTS = Shared.getFeatureKeys();
-  const HIDDEN_SIZE = 12;
   const LEGACY_INPUT_SIZE = 5;
   const ACTION_INPUT_MODEL_SIZE = 18;
   const INITIAL_MODEL = {
@@ -249,23 +248,31 @@
   }
 
   function copyModel(model) {
-    return {
+    const copy = {
       hiddenWeights: model.hiddenWeights.map(function (weights) { return weights.slice(); }),
       hiddenBiases: model.hiddenBiases.slice(),
       outputWeights: model.outputWeights.slice(),
       outputBias: model.outputBias
     };
+    if (model.extraHiddenLayers) {
+      copy.extraHiddenLayers = model.extraHiddenLayers.map(function (layer) {
+        return {
+          weights: layer.weights.map(function (weights) { return weights.slice(); }),
+          biases: layer.biases.slice()
+        };
+      });
+    }
+    return copy;
   }
 
   function validateModel(model) {
     if (!model || !Array.isArray(model.hiddenWeights) ||
-        model.hiddenWeights.length !== HIDDEN_SIZE ||
+        model.hiddenWeights.length < 1 ||
         !Array.isArray(model.hiddenBiases) ||
-        model.hiddenBiases.length !== HIDDEN_SIZE ||
+        model.hiddenBiases.length !== model.hiddenWeights.length ||
         !Array.isArray(model.outputWeights) ||
-        model.outputWeights.length !== HIDDEN_SIZE ||
         !Number.isFinite(model.outputBias)) {
-      throw new Error("Neural model must contain 12 hidden units with finite weights.");
+      throw new Error("Neural model must contain hidden units with finite weights.");
     }
     const inputCount = model.hiddenWeights[0] && model.hiddenWeights[0].length;
     if (inputCount !== INPUTS.length && inputCount !== LEGACY_INPUT_SIZE &&
@@ -282,32 +289,112 @@
         !model.outputWeights.every(Number.isFinite)) {
       throw new Error("Neural model weights and biases must be finite numbers.");
     }
+    let previousSize = model.hiddenWeights.length;
+    if (model.extraHiddenLayers !== undefined) {
+      if (!Array.isArray(model.extraHiddenLayers)) {
+        throw new Error("Neural model extra hidden layers must be an array.");
+      }
+      model.extraHiddenLayers.forEach(function (layer) {
+        if (!layer || !Array.isArray(layer.weights) || layer.weights.length < 1 ||
+            !Array.isArray(layer.biases) || layer.biases.length !== layer.weights.length ||
+            !layer.biases.every(Number.isFinite) ||
+            !layer.weights.every(function (weights) {
+              return Array.isArray(weights) && weights.length === previousSize &&
+                weights.every(Number.isFinite);
+            })) {
+          throw new Error("Neural model extra hidden layers must have consistent finite weights.");
+        }
+        previousSize = layer.weights.length;
+      });
+    }
+    if (model.outputWeights.length !== previousSize) {
+      throw new Error("Neural model output weights must match the final hidden layer.");
+    }
     if (inputCount !== INPUTS.length) {
-      return {
-        hiddenWeights: model.hiddenWeights.map(function (weights) {
-          return inputCount === LEGACY_INPUT_SIZE
-            ? weights.concat(new Array(INPUTS.length - weights.length).fill(0))
-            : weights.slice(0, 9).concat(weights.slice(13));
-        }),
-        hiddenBiases: model.hiddenBiases.slice(),
-        outputWeights: model.outputWeights.slice(),
-        outputBias: model.outputBias
-      };
+      const migrated = copyModel(model);
+      migrated.hiddenWeights = model.hiddenWeights.map(function (weights) {
+        return inputCount === LEGACY_INPUT_SIZE
+          ? weights.concat(new Array(INPUTS.length - weights.length).fill(0))
+          : weights.slice(0, 9).concat(weights.slice(13));
+      });
+      return migrated;
     }
     return model;
   }
 
   function predict(features, model) {
-    const inputs = INPUTS.map(function (name) { return features[name]; });
-    let score = model.outputBias;
-    for (let unit = 0; unit < HIDDEN_SIZE; unit += 1) {
-      let activation = model.hiddenBiases[unit];
-      for (let input = 0; input < inputs.length; input += 1) {
-        activation += model.hiddenWeights[unit][input] * inputs[input];
-      }
-      score += Math.max(0, activation) * model.outputWeights[unit];
+    let inputs = INPUTS.map(function (name) { return features[name]; });
+    const layers = [{ weights: model.hiddenWeights, biases: model.hiddenBiases }]
+      .concat(model.extraHiddenLayers || []);
+    layers.forEach(function (layer) {
+      inputs = layer.weights.map(function (weights, unit) {
+        let activation = layer.biases[unit];
+        for (let input = 0; input < inputs.length; input += 1) {
+          activation += weights[input] * inputs[input];
+        }
+        return Math.max(0, activation);
+      });
+    });
+    return inputs.reduce(function (score, activation, unit) {
+      return score + activation * model.outputWeights[unit];
+    }, model.outputBias);
+  }
+
+  function createModel(widths, random, initialization) {
+    if (!Array.isArray(widths) || widths.length < 1 || widths.length > 4 ||
+        !widths.every(function (width) {
+          return Number.isInteger(width) && width >= 1 && width <= 64;
+        })) {
+      throw new Error("Choose one to four hidden layers with 1 to 64 units each.");
     }
-    return score;
+    if (typeof random !== "function" || !["he", "xavier"].includes(initialization)) {
+      throw new Error("Model initialization requires a random function and he or xavier initialization.");
+    }
+    function normal() {
+      const first = random();
+      const second = random();
+      if (!Number.isFinite(first) || first < 0 || first >= 1 ||
+          !Number.isFinite(second) || second < 0 || second >= 1) {
+        throw new Error("The model random function must return values in [0, 1).");
+      }
+      return Math.sqrt(-2 * Math.log(1 - first)) * Math.cos(2 * Math.PI * second);
+    }
+    let fanIn = INPUTS.length;
+    const layers = widths.map(function (width) {
+      const scale = initialization === "he"
+        ? Math.sqrt(2 / fanIn)
+        : Math.sqrt(2 / (fanIn + width));
+      const weights = Array.from({ length: width }, function () {
+        return Array.from({ length: fanIn }, function () { return normal() * scale; });
+      });
+      fanIn = width;
+      return { weights: weights, biases: new Array(width).fill(0) };
+    });
+    const first = layers.shift();
+    const outputScale = Math.sqrt(2 / (fanIn + 1));
+    const model = {
+      hiddenWeights: first.weights,
+      hiddenBiases: first.biases,
+      outputWeights: Array.from({ length: fanIn }, function () { return normal() * outputScale; }),
+      outputBias: 0
+    };
+    if (layers.length) model.extraHiddenLayers = layers;
+    return model;
+  }
+
+  function normalizeOutputWeights(model) {
+    const normalized = copyModel(validateModel(model));
+    const last = normalized.extraHiddenLayers && normalized.extraHiddenLayers.length
+      ? normalized.extraHiddenLayers[normalized.extraHiddenLayers.length - 1]
+      : { weights: normalized.hiddenWeights, biases: normalized.hiddenBiases };
+    normalized.outputWeights.forEach(function (weight, unit) {
+      const factor = Math.abs(weight);
+      if (factor <= 1) return;
+      last.weights[unit] = last.weights[unit].map(function (value) { return value * factor; });
+      last.biases[unit] *= factor;
+      normalized.outputWeights[unit] = weight / factor;
+    });
+    return validateModel(normalized);
   }
 
   let defaultModel = createInitialModel();
@@ -347,6 +434,8 @@
     name: "Neural connection evaluator",
     chooseAction: chooseAction,
     createInitialModel: createInitialModel,
+    createModel: createModel,
+    normalizeOutputWeights: normalizeOutputWeights,
     validateModel: validateModel,
     getInputNames: function () { return INPUTS.slice(); },
     getDefaultModel: function () { return copyModel(defaultModel); },

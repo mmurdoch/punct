@@ -7,6 +7,7 @@
       require("./balanced.js"),
       require("./defensive.js"),
       require("./neural.js"),
+      require("./neural-search.js"),
       require("./search.js"),
       require("./search-2.js"),
       require("./search-3.js")

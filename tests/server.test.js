@@ -130,6 +130,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
     "defensive.js",
     "index.js",
     "neural.js",
+    "neural-search.js",
     "search.js",
     "search-2.js",
     "search-3.js",

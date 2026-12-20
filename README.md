@@ -26,14 +26,20 @@ Choose each computer-controlled side's player in **Game setup**. Human-vs-comput
 
 Open **AI comparison** to run reproducible champion/challenger matches. Each color-swapped pair uses the same seed. Up to 1,000 pairs can be run at once; unfinished games are reported separately at the 200-ply limit. Results include color-specific wins, individual-game duration, median measured AI action time per ply, total wall-clock run duration, and whether a game was won by connecting opposite sides or by central-hexagon control. The selected worker count is remembered for future comparisons.
 
+The experimental AI tuning-plan controller currently stops at the architecture phase: its candidate scheduler, final validation, and full control UI are not yet implemented. Its neural-tuning phase does not automatically activate candidates. The separate **Player tuning** panel retains its existing automatic neural-model promotion behavior.
+
 ### Available computer players
 
 - **Balanced connection heuristic** (`connection-heuristic-1`): evaluates each candidate move with shortest-connection costs and central-space control. This is the default in regular play.
 - **Defensive connection heuristic** (`connection-heuristic-2-defense`): uses the same one-move evaluation with greater weight on disrupting the opponent and controlling central spaces.
 - **Neural connection evaluator** (`connection-neural-1`): scores candidate positions with a small 14-input, 12-unit ReLU network, initialized with the current best tuned parameters. Open **Neural network** to visualize the active model's nodes, weights, and biases.
+- **Neural-guided alpha-beta search** (`connection-neural-search-1`): ranks candidate moves and evaluates search leaves using the neural model. Seeded games use a deterministic node limit; regular play also uses a time budget. This player has not yet been validated as stronger than the existing players.
+
 - **Two-ply connection search** (`connection-search-1`): evaluates likely moves, then searches generated opponent replies and chooses the move with the best worst-case result. It searches up to six of its highest-ranked moves, considers at most 700 generated candidates per turn, and can take longer per turn.
 - **Three-ply alpha-beta search** (`connection-search-2`): searches one move, one opponent reply, and a follow-up move using alpha-beta pruning, iterative deepening, and a transposition table. It uses narrow move widths and a fixed search-node cap; regular play also has a 1.5-second time budget. Seeded tournaments use the deterministic node cap for repeatable results.
 - **Four-ply alpha-beta search** (`connection-search-3`): searches one move, an opponent reply, and two more alternating moves using the same pruning and transposition-table approach. It searches its two highest-ranked root moves, uses narrow move widths, a 24-node cap, and a 1.5-second regular-play time budget. Seeded tournaments use the deterministic node cap for repeatable results.
+
+Neural models can also represent wider and multiple ReLU hidden layers. Programmatic initialization supports seeded He and Xavier weights, and output weights can be normalized using ReLU's positive homogeneity without changing the model's evaluation. These candidate models are not automatically tested or promoted by the tuning-plan controller yet.
 
 Computer players live in `computer-players/`, separate from the rules engine. Each player module exports an object with a stable `id`, a display `name`, and `chooseAction(state, player, options)`, which returns a legal action or `null`. The optional `options.random` function supplies seeded randomness for repeatable comparisons; `options.timeBudgetMs` can override the search-based players' regular-play time budget. Shared candidate generation and position evaluation are in `computer-players/shared.js`; `computer-players/index.js` registers the players for browser play and tournaments. Keep player IDs stable for stored tournament history. Comparison results use engine version 5 so results from earlier player versions are not pooled with new runs.
 

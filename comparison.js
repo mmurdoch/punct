@@ -619,7 +619,8 @@
       running: "RUNNING",
       paused: "PAUSED",
       completed: "COMPLETED",
-      failed: "FAILED"
+      failed: "FAILED",
+      blocked: "BLOCKED"
     };
     elements.experimentStatusPill.textContent = statusLabels[workflow.status] || "READY";
     if (workflow.status === "running") {
@@ -633,6 +634,9 @@
     } else if (workflow.status === "completed") {
       elements.experimentStatus.textContent =
         "Plan complete · " + completed + " of " + phases.length + " phases finished or skipped";
+    } else if (workflow.status === "blocked") {
+      elements.experimentStatus.textContent =
+        "Plan blocked: the next experiment scheduler is not implemented.";
     } else {
       elements.experimentStatus.textContent = "Plan stopped.";
     }

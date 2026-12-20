@@ -849,7 +849,7 @@
       const currentState = state;
       const player = state.turn;
       const playerId = computerPlayerId(player);
-      if (playerId === NeuralPlayer.id) {
+      if (playerId === NeuralPlayer.id || playerId === "connection-neural-search-1") {
         try {
           const response = await Storage.request("/neural-model");
           NeuralPlayer.setDefaultModel(response.model);
