@@ -48,7 +48,7 @@
         stopTimer();
         setStatus("Architecture phase complete", "READY");
         phaseState.textContent = "COMPLETE · 100%";
-        phaseDetail.textContent = "Candidate 10/10 completed · awaiting search configuration";
+        phaseDetail.textContent = "Candidate 10/10 completed · planned search is next";
         addEvent("Architecture phase completed.");
       }
       progress.value = overall;

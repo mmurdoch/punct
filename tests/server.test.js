@@ -120,6 +120,11 @@ test("local server persists games and parallel comparison matches in SQLite", {
   }
   const mockupScriptResponse = await fetch(baseUrl + "/ai-control-mockup.js");
   assert.equal(mockupScriptResponse.status, 200);
+  const mockupResponse = await fetch(baseUrl + "/ai-control-mockup.html");
+  const mockupHtml = await mockupResponse.text();
+  const configurationPlan = mockupHtml.match(/<section class="control-panel control-config"[\s\S]*?<\/section>/);
+  assert.ok(configurationPlan, "the mockup should show a configuration plan");
+  assert.doesNotMatch(configurationPlan[0], /<(?:input|select|textarea|button)\b/i);
   for (const playerScript of [
     "balanced.js",
     "defensive.js",

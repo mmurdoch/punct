@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f3efe8">
   <title>PÜNCT — AI tuning control mockup</title>
-  <link rel="stylesheet" href="styles.css?v=control-mockup-1">
+  <link rel="stylesheet" href="styles.css?v=control-mockup-2">
   <script defer src="ai-control-mockup.js"></script>
 </head>
 <body>
@@ -30,6 +30,8 @@
       </div>
       <p class="intro-copy">Monitor and control all neural architecture, normalization, search, tuning, and final-validation work from one workflow.</p>
     </section>
+
+    <p class="control-mockup-notice">Mockup only: all progress, results, and statuses are illustrative. Controls do not run experiments or change models.</p>
 
     <section class="control-summary" aria-label="Workflow summary">
       <div class="control-summary-primary">
@@ -59,108 +61,30 @@
     <div class="control-grid">
       <section class="control-panel control-config" aria-labelledby="mock-config-title">
         <div class="section-title-row">
-          <h2 id="mock-config-title">Experiment configuration</h2>
-          <span class="standard-pill">EDITABLE BEFORE START</span>
+          <h2 id="mock-config-title">Planned configuration changes</h2>
+          <span class="standard-pill">READ-ONLY PLAN</span>
         </div>
-
-        <fieldset class="control-fieldset">
-          <legend>Normalization</legend>
-          <div class="control-radio-grid">
-            <label><input type="radio" name="normalization" value="normalized" checked> Normalize existing model</label>
-            <label><input type="radio" name="normalization" value="he"> He initialization</label>
-            <label><input type="radio" name="normalization" value="xavier"> Xavier initialization</label>
-            <label><input type="radio" name="normalization" value="sanitized"> Sanitized reset</label>
-          </div>
-        </fieldset>
-
-        <fieldset class="control-fieldset">
-          <legend>Network architecture</legend>
-          <div class="control-fields">
-            <label class="comparison-field">
-              <span class="field-label">Hidden layers</span>
-              <select id="mock-hidden-layers" class="select-input">
-                <option value="12">14–12–1</option>
-                <option value="24" selected>14–24–1</option>
-                <option value="32">14–32–1</option>
-                <option value="48">14–48–1</option>
-                <option value="64">14–64–1</option>
-                <option value="24-12">14–24–12–1</option>
-                <option value="32-32">14–32–32–1</option>
-                <option value="48-24">14–48–24–1</option>
-              </select>
-            </label>
-            <label class="comparison-field">
-              <span class="field-label">Training trials</span>
-              <input id="mock-trials" class="select-input" type="number" min="1" max="100" value="24">
-            </label>
-            <label class="comparison-field">
-              <span class="field-label">Screening pairs</span>
-              <input id="mock-pairs" class="select-input" type="number" min="1" max="1000" value="40">
-            </label>
-            <label class="comparison-field">
-              <span class="field-label">Parallel workers</span>
-              <input id="mock-workers" class="select-input" type="number" min="1" max="50" value="24">
-            </label>
-          </div>
-        </fieldset>
-
-        <fieldset class="control-fieldset">
-          <legend>Neural-guided search</legend>
-          <div class="control-fields">
-            <label class="comparison-field">
-              <span class="field-label">Root moves</span>
-              <select id="mock-root-moves" class="select-input">
-                <option>2</option>
-                <option selected>4</option>
-                <option>6</option>
-              </select>
-            </label>
-            <label class="comparison-field">
-              <span class="field-label">Search depth</span>
-              <select id="mock-search-depth" class="select-input">
-                <option>3</option>
-                <option selected>4</option>
-                <option>5</option>
-                <option>6</option>
-              </select>
-            </label>
-            <label class="comparison-field">
-              <span class="field-label">Node budget</span>
-              <input id="mock-node-budget" class="select-input" type="number" min="24" max="10000" value="500">
-            </label>
-            <label class="comparison-field">
-              <span class="field-label">Time budget</span>
-              <select id="mock-time-budget" class="select-input">
-                <option>500 ms</option>
-                <option selected>1.5 seconds</option>
-                <option>3 seconds</option>
-                <option>No time limit</option>
-              </select>
-            </label>
-          </div>
-        </fieldset>
-
-        <fieldset class="control-fieldset">
-          <legend>Validation</legend>
-          <div class="control-fields">
-            <label class="comparison-field">
-              <span class="field-label">Starting seed</span>
-              <input id="mock-seed" class="select-input" type="number" value="20261128">
-            </label>
-            <label class="comparison-field">
-              <span class="field-label">Final validation pairs</span>
-              <input id="mock-final-pairs" class="select-input" type="number" min="1" max="1000" value="1000">
-            </label>
-            <label class="comparison-field">
-              <span class="field-label">Maximum plies</span>
-              <input class="select-input" type="number" value="200" readonly>
-            </label>
-            <label class="comparison-field">
-              <span class="field-label">Confidence target</span>
-              <input class="select-input" type="text" value="95% boundary" readonly>
-            </label>
-          </div>
-        </fieldset>
+        <p class="control-plan-intro">Example snapshot of changes to be tested; the workflow controls execution, not these settings.</p>
+        <div class="control-change-list">
+          <article class="control-change">
+            <div class="control-change-heading"><h3>Normalize and reset weights</h3><span class="candidate-state candidate-state-promoted">COMPLETE</span></div>
+            <p>Compare the existing 14–12–1 model with normalized output weights, He and Xavier initialization, and a bounded reset.</p>
+          </article>
+          <article class="control-change control-change-active">
+            <div class="control-change-heading"><h3>Widen and deepen the network</h3><span class="candidate-state candidate-state-testing">IN PROGRESS</span></div>
+            <p><strong>Current example:</strong> 14–32–32–1. Compare wider 14–24–1, 14–32–1, 14–48–1 and 14–64–1 models, then deeper 14–24–12–1, 14–32–32–1 and 14–48–24–1 models.</p>
+          </article>
+          <article class="control-change">
+            <div class="control-change-heading"><h3>Add neural-guided search</h3><span class="candidate-state candidate-state-rejected">QUEUED</span></div>
+            <p>Rank moves with the network, search the strongest moves using alpha-beta, and use the network to evaluate leaf positions.</p>
+            <p>Initial trials (root moves / depth / node cap): 2 / 3 / 24, 4 / 4 / 100, 6 / 5 / 500 and 4 / 6 / 1,000. Seeded games use node caps; regular play uses a time budget.</p>
+          </article>
+          <article class="control-change">
+            <div class="control-change-heading"><h3>Evaluate and validate</h3><span class="candidate-state candidate-state-rejected">QUEUED</span></div>
+            <p>Screen candidates in color-swapped pairs, confirm finalists on fresh seeds, and validate against existing players with up to 1,000 pairs, a 200-ply limit and a 95% confidence sequence.</p>
+            <p>Example run: starting seed 20261128 · 24 workers · 40 screening pairs. Promotion requires independent evidence, not screening alone.</p>
+          </article>
+        </div>
       </section>
 
       <section class="control-panel control-phases" aria-labelledby="mock-phases-title">

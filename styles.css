@@ -484,6 +484,7 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .control-mockup-shell { max-width: 1440px; }
 .control-mockup-intro { padding-bottom: 24px; }
 .control-mockup-intro .eyebrow { margin: 0 0 8px; color: var(--ochre); font: 9px "DM Mono", monospace; letter-spacing: .12em; }
+.control-mockup-notice { margin: 0 0 16px; padding: 11px 14px; border: 1px solid #e1ccaa; border-radius: 7px; background: #f7efe1; color: #694b20; font-size: 11px; line-height: 1.5; }
 .control-summary { display: grid; grid-template-columns: 1fr auto; gap: 18px; align-items: center; margin-bottom: 16px; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
 .control-summary-heading { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
 .control-summary-heading strong { display: block; margin-top: 4px; font-size: 14px; }
@@ -498,13 +499,16 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .control-summary-actions { display: grid; grid-template-columns: repeat(2, minmax(90px, 1fr)); gap: 8px; }
 .control-grid { display: grid; grid-template-columns: minmax(420px, 0.92fr) minmax(520px, 1.08fr); gap: 16px; margin-top: 16px; }
 .control-grid-bottom { grid-template-columns: minmax(620px, 1.35fr) minmax(300px, .65fr); }
+.control-grid > .control-panel { min-width: 0; }
 .control-panel { padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
-.control-fieldset { margin: 14px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 7px; }
-.control-fieldset legend { padding: 0 6px; color: var(--green); font-size: 11px; font-weight: 700; }
-.control-radio-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.control-radio-grid label { color: var(--muted); font-size: 10px; }
-.control-radio-grid input { accent-color: var(--green); }
-.control-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.control-plan-intro { margin: 0 0 12px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.control-change-list { display: grid; gap: 8px; }
+.control-change { padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+.control-change-active { border-color: #93af96; background: #f5f8f4; }
+.control-change-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.control-change-heading h3 { margin: 0; color: var(--green); font-size: 11px; }
+.control-change p { margin: 7px 0 0; color: var(--muted); font-size: 10px; line-height: 1.55; }
+.control-change p strong { color: var(--ink); }
 .control-phase-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .control-phase { display: grid; grid-template-columns: 30px 1fr; gap: 9px; padding: 10px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
 .control-phase-running { border-color: #93af96; background: #f5f8f4; }
@@ -719,7 +723,7 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
   .control-panel { padding: 17px; }
   .comparison-panel, .records-toolbar, .records-list-section, .neural-network-panel { padding: 16px; }
   .experiment-workflow-controls { grid-template-columns: 1fr; }
-  .control-summary-metrics, .control-fields, .control-radio-grid { grid-template-columns: 1fr; }
+  .control-summary-metrics { grid-template-columns: 1fr; }
   .control-summary-metrics div { border-right: 0; border-bottom: 1px solid var(--line); padding: 6px 0; }
   .control-summary-metrics div:last-child { border-bottom: 0; }
   .control-summary-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
