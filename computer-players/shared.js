@@ -178,6 +178,108 @@
     return actions;
   }
 
+  function findImmediateWinningAction(state, player) {
+    const sideBits = new Uint8Array(Game.BOARD.length);
+    Game.SIDES.forEach(function (sides, index) {
+      sides.forEach(function (side, end) {
+        side.forEach(function (cellKey) {
+          sideBits[BOARD_INDEX_BY_KEY[cellKey]] |= 1 << (index * 2 + end);
+        });
+      });
+    });
+
+    function connectsSides(bits) {
+      return (bits & 3) === 3 || (bits & 12) === 12 || (bits & 48) === 48;
+    }
+
+    function connectionMasks(ignoredPieceId) {
+      // Remove the moving piece before measuring components, since its old cells may lose ownership.
+      const components = new Int16Array(Game.BOARD.length);
+      components.fill(-1);
+      const componentBits = [];
+      Game.BOARD.forEach(function (cell, start) {
+        const top = Game.getTop(state, cell.key, ignoredPieceId);
+        if (components[start] !== -1 || !top || top.owner !== player) return;
+        const component = componentBits.length;
+        const queue = [start];
+        let bits = 0;
+        components[start] = component;
+        for (let index = 0; index < queue.length; index += 1) {
+          const current = queue[index];
+          bits |= sideBits[current];
+          NEIGHBOR_INDICES[current].forEach(function (neighbor) {
+            if (components[neighbor] !== -1) return;
+            const neighborTop = Game.getTop(state, Game.BOARD[neighbor].key, ignoredPieceId);
+            if (neighborTop && neighborTop.owner === player) {
+              components[neighbor] = component;
+              queue.push(neighbor);
+            }
+          });
+        }
+        componentBits.push(bits);
+      });
+      const masks = Game.BOARD.map(function (_, index) {
+        // A placed piece joins every component touching any of its three connected cells.
+        let bits = sideBits[index];
+        if (components[index] !== -1) bits |= componentBits[components[index]];
+        NEIGHBOR_INDICES[index].forEach(function (neighbor) {
+          if (components[neighbor] !== -1) bits |= componentBits[components[neighbor]];
+        });
+        return bits;
+      });
+      return { masks: masks, alreadyConnected: componentBits.some(connectsSides) };
+    }
+
+    function checkActions(pieceId, type, masks) {
+      const definition = Game.getDefinition(pieceId);
+      const piece = state.pieces[pieceId];
+      const finalPlacement = type === "place" && state.inventory[player].length === 1 &&
+        state.inventory[opponentOf(player)].length === 0;
+      for (const cell of Game.BOARD) {
+        const anchor = { q: cell.q, r: cell.r };
+        if (piece && !Game.alignedMove(piece.anchor, anchor)) continue;
+        for (let orientation = 0; orientation < 6; orientation += 1) {
+          const cells = Game.translateCells(anchor, definition, orientation);
+          let bits = 0;
+          let onBoard = true;
+          for (const cellKey of cells) {
+            const index = BOARD_INDEX_BY_KEY[cellKey];
+            if (index === undefined) {
+              onBoard = false;
+              break;
+            }
+            bits |= masks.masks[index];
+          }
+          if (!onBoard || (!finalPlacement && !masks.alreadyConnected && !connectsSides(bits))) continue;
+          const action = { type: type, pieceId: pieceId, anchor: anchor, orientation: orientation };
+          if (!Game.validateAction(state, action, player).valid) continue;
+          const trial = Game.cloneState(state);
+          const result = Game.applyAction(trial, action, player);
+          if (result.valid && trial.winner === player) return action;
+        }
+      }
+      return null;
+    }
+
+    const placementMasks = connectionMasks();
+    const types = Object.create(null);
+    for (const pieceId of state.inventory[player]) {
+      const definition = Game.getDefinition(pieceId);
+      const type = definition.shape + ":" + definition.punctIndex;
+      if (types[type]) continue;
+      types[type] = true;
+      const action = checkActions(pieceId, "place", placementMasks);
+      if (action) return action;
+    }
+    for (const pieceId of Object.keys(state.pieces)) {
+      const piece = state.pieces[pieceId];
+      if (piece.owner !== player || !Game.pieceIsMovable(state, piece)) continue;
+      const action = checkActions(pieceId, "move", connectionMasks(pieceId));
+      if (action) return action;
+    }
+    return null;
+  }
+
   function shortestConnectionCost(owners, player, sides) {
     const distances = new Float64Array(Game.BOARD.length);
     distances.fill(Infinity);
@@ -393,6 +495,7 @@
     extractPositionFeatures: extractPositionFeatures,
     evaluateFeatures: evaluateFeatures,
     generateCandidates: generateCandidates,
+    findImmediateWinningAction: findImmediateWinningAction,
     chooseGreedy: chooseGreedy,
     rankActions: rankActions,
     resolveWeights: resolveWeights

@@ -247,7 +247,8 @@
     hidden: true,
     chooseAction: function (state, player, options) {
       return search.chooseAction(state, player, Object.assign({}, options, {
-        model: MODEL, rootWidth: 4, searchDepth: 6, nodeLimit: 1000, nodeBudgetOnly: true
+        model: MODEL, rootWidth: 4, searchDepth: 6, nodeLimit: 1000, nodeBudgetOnly: true,
+        checkImmediateWins: true
       }));
     }
   };

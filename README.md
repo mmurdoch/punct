@@ -22,7 +22,7 @@ Choose human vs. human, human vs. computer, or computer vs. computer from **Game
 
 Choose each computer-controlled side's player in **Game setup**. Human-vs-computer games let you select Black's computer; computer-vs-computer games let you choose one for each color. The default selection is the **Balanced connection heuristic**. A badge on the board shows when the computer is thinking. In computer-vs-computer mode, use **Pause computers** to stop between turns. If all pieces are played without a connection, the secondary space-control tiebreaker counts only the central hexagon.
 
-**Best AI (normalized baseline search 4/6/1000)** is the saved tuning finalist, with its own fixed model and up-to-six-ply, 1,000-node search. It is independent of later tuning or promotion and can take several minutes per move. Search runs in the background so the game controls stay responsive. Pausing during a search cancels it; resuming starts that move's search again. Its validation was inconclusive; the name is not a guarantee that it is the strongest player.
+**Best AI (normalized baseline search 4/6/1000)** is the saved tuning finalist, with its own fixed model and up-to-six-ply, 1,000-node search. It checks for immediate wins without the normal candidate-sampling limit at the root and non-leaf search positions. This does not guarantee that the search considers every defensive move. It is independent of later tuning or promotion and can take several minutes per move. Search runs in the background so the game controls stay responsive. Pausing during a search cancels it; resuming starts that move's search again. Its validation was inconclusive; the name is not a guarantee that it is the strongest player.
 
 ## AI comparison
 

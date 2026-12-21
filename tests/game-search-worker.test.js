@@ -9,7 +9,10 @@ const vm = require("node:vm");
 function createWorker() {
   const root = path.join(__dirname, "..");
   const messages = [];
-  const context = vm.createContext({ postMessage: function (message) { messages.push(message); } });
+  const context = vm.createContext({
+    performance: performance,
+    postMessage: function (message) { messages.push(message); }
+  });
   context.self = context;
   context.importScripts = function (...files) {
     files.forEach(function (file) {
@@ -45,4 +48,22 @@ test("the game search worker reports search failures", function () {
   };
   worker.context.onmessage({ data: { state: {}, player: "white" } });
   assert.equal(worker.messages[0].error, "search failed");
+});
+
+test("the game search worker takes an immediate win without sampled search", function () {
+  const worker = createWorker();
+  const game = worker.context.PunctGame;
+  const state = game.createInitialState();
+  state.turn = "black";
+  [
+    "-7,7", "-6,7", "-5,6", "-4,5", "-3,4", "-2,3", "-1,2", "0,1",
+    "1,0", "2,-1", "3,-2", "4,-3", "5,-4", "6,-5", "7,-6", "8,-7"
+  ].forEach(function (cellKey, index) {
+    state.stacks[cellKey].push({ id: "black-path-" + index, owner: "black", level: 0 });
+  });
+  worker.context.onmessage({ data: { state: state, player: "black" } });
+  assert.equal(worker.messages.length, 1);
+  assert.equal(worker.messages[0].error, undefined);
+  assert.equal(game.applyAction(state, worker.messages[0].action, "black").valid, true);
+  assert.equal(state.winner, "black");
 });

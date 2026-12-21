@@ -93,6 +93,15 @@
         if (alpha >= beta) return { complete: true, score: cached.score };
       }
       nodes += 1;
+      if (options.checkImmediateWins) {
+        const winningAction = Shared.findImmediateWinningAction(position, position.turn);
+        if (winningAction) {
+          return {
+            complete: true,
+            score: position.turn === player ? WIN_SCORE - ply - 1 : -WIN_SCORE + ply + 1
+          };
+        }
+      }
       const moves = ranked(position, position.turn, ply + 1);
       if (!moves.length) {
         return {
@@ -117,6 +126,10 @@
       return { complete: true, score: best };
     }
 
+    if (options.checkImmediateWins) {
+      const winningAction = Shared.findImmediateWinningAction(state, player);
+      if (winningAction) return winningAction;
+    }
     const rootMoves = ranked(state, player, 1);
     if (!rootMoves.length) return null;
     if (terminal(rootMoves[0].state, 1) === WIN_SCORE - 1) return rootMoves[0].action;
