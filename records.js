@@ -11,6 +11,7 @@
     clear: document.getElementById("clear-record-filters"),
     summary: document.getElementById("records-summary"),
     status: document.getElementById("records-status"),
+    loading: document.getElementById("records-loading"),
     list: document.getElementById("record-list")
   };
   let records = [];
@@ -18,6 +19,7 @@
   let loadError = "";
   let loadSequence = 0;
   let refreshTimer = null;
+  let migrating = true;
 
   function modeName(mode) {
     return {
@@ -150,6 +152,7 @@
   }
 
   function render() {
+    elements.loading.hidden = true;
     const completed = records.filter(function (record) { return record.status === "completed"; }).length;
     const interrupted = records.filter(function (record) { return record.status === "interrupted"; }).length;
     elements.summary.textContent = totalRecords
@@ -173,8 +176,10 @@
   }
 
   async function loadRecords() {
+    if (migrating) return;
     const sequence = ++loadSequence;
     loadError = "";
+    elements.loading.hidden = false;
     elements.status.textContent = "Loading records from the local SQLite database…";
     const params = new URLSearchParams({ limit: "10000" });
     const filters = [
@@ -223,6 +228,7 @@
   window.addEventListener("focus", loadRecords);
 
   Storage.migrateLegacyStorage().then(function (migration) {
+    migrating = false;
     if (window.location.protocol === "file:") {
       loadError = migration.imported
         ? "Legacy records were imported. Open http://127.0.0.1:4173/ to view them."
@@ -232,6 +238,7 @@
     }
     return loadRecords();
   }).catch(function (error) {
+    migrating = false;
     loadError = "Local SQLite storage is unavailable: " + error.message;
     render();
   });

@@ -683,6 +683,9 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .seed-input-row .button { flex: 0 0 auto; padding: 8px 10px; white-space: nowrap; }
 .record-win-method { margin: 7px 0 0; color: var(--green); font-size: 10px; font-weight: 600; }
 .records-status { margin: 12px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.records-status-row { display: flex; align-items: center; gap: 8px; }
+.records-status-row .ai-thinking-spinner { flex: 0 0 14px; }
+.records-status-row .ai-thinking-spinner[hidden] { display: none; }
 .records-list-section { padding: 20px; }
 .records-list-section .section-title-row { margin-bottom: 14px; }
 .record-list { display: grid; gap: 10px; }

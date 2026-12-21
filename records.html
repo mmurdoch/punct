@@ -78,7 +78,10 @@
         </label>
         <button class="button button-quiet records-reset" id="clear-record-filters" type="button">Clear filters</button>
       </div>
-      <p class="records-status" id="records-status" aria-live="polite"></p>
+      <p class="records-status records-status-row">
+        <span class="ai-thinking-spinner" id="records-loading" aria-hidden="true"></span>
+        <span id="records-status" aria-live="polite">Loading records from the local SQLite database…</span>
+      </p>
     </section>
 
     <section class="records-list-section" aria-labelledby="records-list-title">
