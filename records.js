@@ -58,22 +58,26 @@
     return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
   }
 
+  function formatAction(action) {
+    const shape = action.piece && action.piece.shape
+      ? action.piece.shape + " piece"
+      : "piece";
+    const verb = action.type === "place" ? "placed" : "moved";
+    const destination = action.to.anchor.q + ", " + action.to.anchor.r;
+    const from = action.from
+      ? " from (" + action.from.anchor.q + ", " + action.from.anchor.r + ")"
+      : "";
+    return action.ply + ". " + action.player + " " + verb + " a " +
+      shape + from + " to (" + destination + "), orientation " +
+      (action.to.orientation + 1) + ".";
+  }
+
   function createActionList(actions) {
     const list = document.createElement("ol");
     list.className = "record-actions";
     actions.forEach(function (action) {
       const item = document.createElement("li");
-      const shape = action.piece && action.piece.shape
-        ? action.piece.shape + " piece"
-        : "piece";
-      const verb = action.type === "place" ? "placed" : "moved";
-      const destination = action.to.anchor.q + ", " + action.to.anchor.r;
-      const from = action.from
-        ? " from (" + action.from.anchor.q + ", " + action.from.anchor.r + ")"
-        : "";
-      item.textContent = action.ply + ". " + action.player + " " + verb + " a " +
-        shape + from + " to (" + destination + "), orientation " +
-        (action.to.orientation + 1) + ".";
+      item.textContent = formatAction(action);
       list.appendChild(item);
     });
     return list;
@@ -148,6 +152,39 @@
       });
     });
     card.appendChild(details);
+
+    const copyRow = document.createElement("div");
+    copyRow.className = "record-copy-row";
+    const copyButton = document.createElement("button");
+    copyButton.type = "button";
+    copyButton.className = "button button-quiet";
+    copyButton.textContent = "Copy game";
+    const copyStatus = document.createElement("span");
+    copyStatus.className = "records-status";
+    copyStatus.setAttribute("role", "status");
+    copyButton.addEventListener("click", async function () {
+      copyButton.disabled = true;
+      copyStatus.textContent = "";
+      try {
+        if (!window.navigator.clipboard || !window.navigator.clipboard.writeText) {
+          throw new Error("Clipboard access is unavailable.");
+        }
+        const fullRecord = await Storage.request("/records/" + encodeURIComponent(record.id));
+        const lines = [title.textContent + " · " + outcome.textContent, metadata.textContent];
+        if (methodName) lines.push(methodName);
+        if (record.outcome && record.outcome.result) lines.push(record.outcome.result);
+        lines.push("", "Recorded moves:", ...(fullRecord.actions || []).map(formatAction));
+        await window.navigator.clipboard.writeText(lines.join("\n"));
+        copyStatus.textContent = "Game copied.";
+      } catch (error) {
+        copyStatus.textContent = "Game could not be copied: " + error.message;
+      } finally {
+        copyButton.disabled = false;
+      }
+    });
+    copyRow.appendChild(copyButton);
+    copyRow.appendChild(copyStatus);
+    card.appendChild(copyRow);
     return card;
   }
 

@@ -24,6 +24,7 @@ function createPage() {
   function element() {
     return {
       hidden: false, value: "", textContent: "", children: [], events: {},
+      setAttribute: function (name, value) { this[name] = value; },
       addEventListener: function (name, handler) { this.events[name] = handler; },
       appendChild: function (child) { this.children.push(child); },
       replaceChildren: function () { this.children = []; }
@@ -40,19 +41,21 @@ function createPage() {
     location: { protocol: "http:" },
     PunctStorage: {
       migrateLegacyStorage: function () { return migration.promise; },
-      request: function () {
+      request: function (path) {
         const request = deferred();
+        request.path = path;
         requests.push(request);
         return request.promise;
       }
     },
+    navigator: { clipboard: { writeText: async function () {} } },
     addEventListener: function (name, handler) { events[name] = handler; },
     setTimeout: setTimeout,
     clearTimeout: clearTimeout
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "records.js"), "utf8"),
     { document: document, window: window, URLSearchParams: URLSearchParams });
-  return { elements: elements, requests: requests, migration: migration, events: events };
+  return { elements: elements, requests: requests, migration: migration, events: events, window: window };
 }
 
 function nextTurn() {
@@ -94,4 +97,58 @@ test("loading indicator hides when migration fails", async function () {
   await nextTurn();
   assert.equal(page.elements.get("records-loading").hidden, true);
   assert.match(page.elements.get("records-status").textContent, /migration failed/);
+});
+
+test("copy game includes the selected record and its moves without opening them", async function () {
+  const page = createPage();
+  const copied = [];
+  page.window.navigator.clipboard.writeText = async function (text) { copied.push(text); };
+  page.migration.resolve({ imported: false });
+  await nextTurn();
+  const record = {
+    id: "game / 1", mode: "human-ai", status: "completed", startedAt: "2026-01-01",
+    actionCount: 1, engineVersion: "1", winMethod: "connection",
+    outcome: { winner: "white", result: "White connected." }
+  };
+  page.requests[0].resolve({ records: [record, { ...record, id: "other", mode: "ai-ai" }], total: 2 });
+  await nextTurn();
+  const cards = page.elements.get("record-list").children;
+  const row = cards[0].children[cards[0].children.length - 1];
+  const copy = row.children[0].events.click();
+  assert.equal(page.requests[1].path, "/records/game%20%2F%201");
+  assert.equal(row.children[0].disabled, true);
+  page.requests[1].resolve({ actions: [{
+    ply: 1, player: "white", type: "place", piece: { shape: "straight" },
+    to: { anchor: { q: 1, r: -2 }, orientation: 0 }
+  }] });
+  await copy;
+  assert.match(copied[0], /^Human vs\. computer · White wins\n/);
+  assert.match(copied[0], /Won by connecting opposite sides\nWhite connected\.\n\nRecorded moves:\n1\. white placed a straight piece to \(1, -2\), orientation 1\./);
+  assert.equal(row.children[1].textContent, "Game copied.");
+  assert.equal(row.children[0].disabled, false);
+  assert.equal(cards[0].children[4].children.length, 1);
+});
+
+test("copy failures are reported and can be retried", async function () {
+  const page = createPage();
+  page.migration.resolve({ imported: false });
+  await nextTurn();
+  page.requests[0].resolve({ records: [{
+    id: "1", mode: "human-human", status: "interrupted", startedAt: "2026-01-01", actionCount: 0
+  }], total: 1 });
+  await nextTurn();
+  const card = page.elements.get("record-list").children[0];
+  const row = card.children[card.children.length - 1];
+  let copy = row.children[0].events.click();
+  page.requests[1].reject(new Error("load failed"));
+  await copy;
+  assert.match(row.children[1].textContent, /load failed/);
+  assert.equal(row.children[0].disabled, false);
+
+  page.window.navigator.clipboard.writeText = async function () { throw new Error("permission denied"); };
+  copy = row.children[0].events.click();
+  page.requests[2].resolve({ actions: [] });
+  await copy;
+  assert.match(row.children[1].textContent, /permission denied/);
+  assert.equal(row.children[0].disabled, false);
 });

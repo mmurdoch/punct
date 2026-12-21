@@ -71,7 +71,7 @@ New comparisons analyze each fully completed color-swapped pair in seed order us
 
 ## Game records
 
-Open **Game records** to search and filter human games and AI comparison matches, including their recorded moves and win method. The archive is shared by browsers using this local server.
+Open **Game records** to search and filter human games and AI comparison matches, including their recorded moves and win method. Use **Copy game** to copy a game's details and recorded moves as text. The archive is shared by browsers using this local server.
 
 ## Test
 

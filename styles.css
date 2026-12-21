@@ -754,6 +754,8 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .record-actions { max-height: 320px; margin: 9px 0 0; padding: 0 0 0 27px; overflow-y: auto; }
 .record-actions li { padding: 4px 3px; color: #63645d; font-size: 10px; line-height: 1.45; }
 .record-actions li:nth-child(even) { background: #faf9f6; }
+.record-copy-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.record-copy-row .records-status { margin: 0; }
 .records-empty { margin: 0; padding: 28px 12px; color: var(--muted); font-size: 12px; text-align: center; }
 
 .page-footer {
