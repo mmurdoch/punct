@@ -148,9 +148,9 @@ test("tuner stops a candidate after it loses half of its games", async function 
       };
       matches.push(match);
       requestedMatches += 1;
-      options.onGameStart(Date.now(), options.pairs * 2);
-      options.onMove();
-      options.onMatch(match, matches.length, options.pairs * 2);
+      options.onGameStart(Date.now(), options.pairs * 2, Math.floor(index / 2), index % 2);
+      options.onMove(1, Math.floor(index / 2), index % 2);
+      options.onMatch(match, matches.length, options.pairs * 2, Math.floor(index / 2), index % 2);
     }
     return {
       cancelled: options.isCancelled(),
@@ -216,11 +216,18 @@ test("neural tuning evaluates a model in color-swapped tournament games", async 
   assert.ok(Number.isFinite(inProgressUpdate.currentCandidate.durationMs));
   assert.equal(inProgressUpdate.candidates[0].score.games, 2);
   assert.equal(inProgressUpdate.candidates[0].moves, 2);
+  assert.deepEqual(inProgressUpdate.candidates[0].gameMoves, [
+    { pairIndex: 0, gameIndex: 0, moves: 1, status: "finished" },
+    { pairIndex: 0, gameIndex: 1, moves: 1, status: "finished" }
+  ]);
   const firstMove = progressUpdates.find(function (progress) {
     return progress.currentCandidate && progress.currentCandidate.index === 1 &&
       progress.currentCandidate.completedGames === 0 && progress.currentCandidate.moves === 1;
   });
   assert.ok(firstMove, "move progress is reported before the first game ends");
+  assert.deepEqual(firstMove.currentCandidate.gameMoves, [
+    { pairIndex: 0, gameIndex: 0, moves: 1, status: "running" }
+  ]);
   assert.equal(inProgressUpdate.currentCandidate.moves, 1);
 });
 
@@ -281,6 +288,12 @@ test("tuner evaluates color-swapped pairs using the configured parallel workers"
   assert.equal(result.workerCount, 2);
   assert.equal(result.best.score.games, 4);
   assert.equal(result.best.moves, 8);
+  assert.deepEqual(result.best.gameMoves, [
+    { pairIndex: 0, gameIndex: 0, moves: 2, status: "finished" },
+    { pairIndex: 0, gameIndex: 1, moves: 2, status: "finished" },
+    { pairIndex: 1, gameIndex: 0, moves: 2, status: "finished" },
+    { pairIndex: 1, gameIndex: 1, moves: 2, status: "finished" }
+  ]);
   assert.equal(result.best.score.draws, 4);
   assert.ok(Number.isFinite(result.best.durationMs));
   assert.equal(result.best.score.games, progressUpdates
@@ -294,6 +307,13 @@ test("tuner evaluates color-swapped pairs using the configured parallel workers"
     return progress.currentCandidate && progress.currentCandidate.index === 0;
   }).map(function (progress) { return progress.currentCandidate.moves; });
   assert.deepEqual(Array.from(new Set(moveCounts)), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  progressUpdates.filter(function (progress) {
+    return progress.currentCandidate;
+  }).forEach(function (progress) {
+    assert.equal(progress.currentCandidate.moves, progress.currentCandidate.gameMoves.reduce(
+      function (total, game) { return total + game.moves; }, 0
+    ));
+  });
 });
 
 test("tuner retains in-progress move counts when cancelled", async function () {
@@ -314,6 +334,9 @@ test("tuner retains in-progress move counts when cancelled", async function () {
   assert.equal(result.cancelled, true);
   assert.equal(result.candidates.length, 0);
   assert.equal(progressUpdates.at(-1).currentCandidate.moves, 1);
+  assert.deepEqual(progressUpdates.at(-1).currentCandidate.gameMoves, [
+    { pairIndex: 0, gameIndex: 0, moves: 1, status: "interrupted" }
+  ]);
 });
 
 test("continuous neural tuning promotes improvements and mutates from the new baseline", async function () {

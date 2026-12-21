@@ -515,7 +515,7 @@
       const colors = ["white", "black"];
       for (let colorIndex = 0; colorIndex < colors.length; colorIndex += 1) {
         if (isCancelled()) break;
-        onGameStart(Date.now(), pairs * 2);
+        onGameStart(Date.now(), pairs * 2, pairIndex, colorIndex);
         const match = await playMatch(
           championId,
           challengerId,
@@ -525,10 +525,10 @@
           isCancelled,
           championOptions,
           challengerOptions,
-          onMove
+          function (moves) { onMove(moves, pairIndex, colorIndex); }
         );
         matches.push(match);
-        onMatch(match, matches.length, pairs * 2);
+        onMatch(match, matches.length, pairs * 2, pairIndex, colorIndex);
         if (match.interruptedReason === "cancelled") break;
       }
       if (isCancelled()) break;

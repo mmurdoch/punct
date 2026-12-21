@@ -356,6 +356,12 @@ test("local server persists games and parallel comparison matches in SQLite", {
   assert.equal(neuralTuning.status, "completed", neuralTuning.error || "Neural tuning did not complete.");
   assert.equal(neuralTuning.result.candidates[0].moves, 2);
   assert.equal(neuralTuning.progress.candidates[0].moves, 2);
+  assert.deepEqual(neuralTuning.result.candidates[0].gameMoves, [
+    { pairIndex: 0, gameIndex: 0, moves: 1, status: "finished" },
+    { pairIndex: 0, gameIndex: 1, moves: 1, status: "finished" }
+  ]);
+  assert.deepEqual(neuralTuning.progress.candidates[0].gameMoves,
+    neuralTuning.result.candidates[0].gameMoves);
   assert.equal(neuralTuning.result.modelSaved, false);
   assert.equal(neuralTuning.result.modelAutoUpdated, false);
   assert.equal(neuralTuning.result.modelSourceUpdated, false);

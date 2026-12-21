@@ -434,20 +434,20 @@ function runParallelTournament(options, workerCount) {
         if (settled) return;
         if (message.type === "game-start") {
           try {
-            options.onGameStart(message.startedAt);
+            options.onGameStart(message.startedAt, options.pairs * 2, pairIndex, message.gameIndex);
           } catch (error) {
             fail(error);
           }
         } else if (message.type === "move") {
           try {
-            options.onMove();
+            options.onMove(message.moves, pairIndex, message.gameIndex);
           } catch (error) {
             fail(error);
           }
         } else if (message.type === "match") {
           completedGames += 1;
           try {
-            options.onMatch(message.match, completedGames, options.pairs * 2);
+            options.onMatch(message.match, completedGames, options.pairs * 2, pairIndex, message.matchIndex);
             if (options.isCancelled()) cancelActiveWorkers();
           } catch (error) {
             fail(error);
@@ -526,6 +526,7 @@ async function tune(options) {
         changedParameters: result.changedParameters,
         score: result.score,
         moves: result.moves,
+        gameMoves: result.gameMoves,
         durationMs: result.durationMs,
         gameDurationsMs: result.gameDurationsMs,
         promoted: result.promoted
@@ -544,6 +545,7 @@ async function tune(options) {
       : { weights: candidate.weights };
     const candidateStartedAt = Date.now();
     const candidateMatches = [];
+    const gameMoves = new Map();
     let candidateMoves = 0;
     let candidateEliminated = false;
     let currentGameStartedAt = null;
@@ -557,6 +559,9 @@ async function tune(options) {
         completedGames: candidateMatches.length,
         totalGames: settings.pairs * 2,
         moves: candidateMoves,
+        gameMoves: Array.from(gameMoves.values()).sort(function (left, right) {
+          return left.pairIndex - right.pairIndex || left.gameIndex - right.gameIndex;
+        }).map(function (game) { return Object.assign({}, game); }),
         gameDurationsMs: candidateMatches.map(function (match) {
           return match.durationMs;
         }),
@@ -610,8 +615,9 @@ async function tune(options) {
       isCancelled: function () {
         return isCancelled() || candidateEliminated;
       },
-      onMove: function () {
+      onMove: function (moves, pairIndex, gameIndex) {
         candidateMoves += 1;
+        gameMoves.get(pairIndex * 2 + gameIndex).moves = moves;
         onProgress({
           phase: "evaluating",
           completedTrials: index,
@@ -621,8 +627,14 @@ async function tune(options) {
           candidates: progressCandidates()
         });
       },
-      onGameStart: function (startedAt) {
+      onGameStart: function (startedAt, totalGames, pairIndex, gameIndex) {
         currentGameStartedAt = startedAt;
+        gameMoves.set(pairIndex * 2 + gameIndex, {
+          pairIndex: pairIndex,
+          gameIndex: gameIndex,
+          moves: 0,
+          status: "running"
+        });
         onProgress({
           phase: "evaluating",
           completedTrials: index,
@@ -632,8 +644,10 @@ async function tune(options) {
           candidates: progressCandidates()
         });
       },
-      onMatch: function (match) {
+      onMatch: function (match, completedGames, totalGames, pairIndex, gameIndex) {
         candidateMatches.push(match);
+        const game = gameMoves.get(pairIndex * 2 + gameIndex);
+        if (game) game.status = match.interruptedReason === "cancelled" ? "interrupted" : "finished";
         currentGameStartedAt = null;
         candidateEliminated = candidateHasLostTooManyGames(
           candidateMatches,
@@ -668,6 +682,7 @@ async function tune(options) {
       baselineCandidateIndex: baselineCandidateIndex,
       score: score,
       moves: candidateMoves,
+      gameMoves: currentCandidateProgress().gameMoves,
       changedParameters: candidate.changedParameters,
       durationMs: durationMs,
       gameDurationsMs: tournament.matches.map(function (match) {

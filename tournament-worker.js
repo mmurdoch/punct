@@ -22,16 +22,16 @@ Tournament.run({
   seed: workerData.seed,
   maxPlies: workerData.maxPlies,
   isCancelled: function () { return cancelled; },
-  onMove: workerData.reportMoves ? function () {
-    parentPort.postMessage({ type: "move" });
+  onMove: workerData.reportMoves ? function (moves, pairIndex, gameIndex) {
+    parentPort.postMessage({ type: "move", gameIndex: gameIndex, moves: moves });
   } : undefined,
-  onGameStart: function (gameIndex, totalGames) {
+  onGameStart: function (startedAt, totalGames, pairIndex, gameIndex) {
     parentPort.postMessage({
       type: "game-start",
       pairIndex: workerData.pairIndex,
       gameIndex: gameIndex,
       totalGames: totalGames,
-      startedAt: Date.now()
+      startedAt: startedAt
     });
   },
   onMatch: function (match, index) {

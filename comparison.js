@@ -813,6 +813,19 @@
       values.forEach(function (value, index) {
         const cell = document.createElement("td");
         if (index === 1) cell.appendChild(parameters);
+        else if (index === 3) {
+          cell.textContent = String(value) + " total";
+          const breakdown = document.createElement("div");
+          breakdown.className = "tuning-game-moves";
+          candidate.gameMoves.forEach(function (game) {
+            const line = document.createElement("small");
+            line.textContent = "Pair " + (game.pairIndex + 1) + ", game " + (game.gameIndex + 1) +
+              " (candidate " + (game.gameIndex === 0 ? "black" : "white") + "): " +
+              game.moves + " · " + game.status;
+            breakdown.appendChild(line);
+          });
+          cell.appendChild(breakdown);
+        }
         else if (index >= 5 && index <= 7) {
           cell.textContent = String(value);
           const colorBreakdown = document.createElement("small");
