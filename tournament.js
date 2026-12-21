@@ -424,7 +424,8 @@
     maxPlies,
     isCancelled,
     championOptions,
-    challengerOptions
+    challengerOptions,
+    onMove
   ) {
     const players = championColor === "white"
       ? { white: PLAYERS[championId], black: PLAYERS[challengerId] }
@@ -454,6 +455,7 @@
       if (!applied.valid) throw new Error("Tournament player produced an illegal move: " + applied.reason);
       actions.push(actionRecord);
       plyDurationsMs.push(performance.now() - plyStartedAt);
+      onMove(state.moveCount);
       await new Promise(function (resolve) { setTimeout(resolve, 0); });
     }
 
@@ -488,6 +490,7 @@
     const isCancelled = options.isCancelled || function () { return false; };
     const onMatch = options.onMatch || function () {};
     const onGameStart = options.onGameStart || function () {};
+    const onMove = options.onMove || function () {};
     const championOptions = options.championOptions || {};
     const challengerOptions = options.challengerOptions || {};
 
@@ -521,7 +524,8 @@
           maxPlies,
           isCancelled,
           championOptions,
-          challengerOptions
+          challengerOptions,
+          onMove
         );
         matches.push(match);
         onMatch(match, matches.length, pairs * 2);

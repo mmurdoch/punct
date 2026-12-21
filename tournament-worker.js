@@ -22,6 +22,9 @@ Tournament.run({
   seed: workerData.seed,
   maxPlies: workerData.maxPlies,
   isCancelled: function () { return cancelled; },
+  onMove: workerData.reportMoves ? function () {
+    parentPort.postMessage({ type: "move" });
+  } : undefined,
   onGameStart: function (gameIndex, totalGames) {
     parentPort.postMessage({
       type: "game-start",

@@ -416,7 +416,8 @@ function runParallelTournament(options, workerCount) {
             challengerOptions: options.challengerOptions,
             pairIndex: pairIndex,
             seed: (options.seed + pairIndex) >>> 0,
-            maxPlies: options.maxPlies
+            maxPlies: options.maxPlies,
+            reportMoves: true
           }
         });
       } catch (error) {
@@ -434,6 +435,12 @@ function runParallelTournament(options, workerCount) {
         if (message.type === "game-start") {
           try {
             options.onGameStart(message.startedAt);
+          } catch (error) {
+            fail(error);
+          }
+        } else if (message.type === "move") {
+          try {
+            options.onMove();
           } catch (error) {
             fail(error);
           }
@@ -518,6 +525,7 @@ async function tune(options) {
         mutations: result.mutations || 0,
         changedParameters: result.changedParameters,
         score: result.score,
+        moves: result.moves,
         durationMs: result.durationMs,
         gameDurationsMs: result.gameDurationsMs,
         promoted: result.promoted
@@ -536,6 +544,7 @@ async function tune(options) {
       : { weights: candidate.weights };
     const candidateStartedAt = Date.now();
     const candidateMatches = [];
+    let candidateMoves = 0;
     let candidateEliminated = false;
     let currentGameStartedAt = null;
     const currentCandidateProgress = function () {
@@ -547,6 +556,7 @@ async function tune(options) {
         changedParameters: candidate.changedParameters,
         completedGames: candidateMatches.length,
         totalGames: settings.pairs * 2,
+        moves: candidateMoves,
         gameDurationsMs: candidateMatches.map(function (match) {
           return match.durationMs;
         }),
@@ -600,6 +610,17 @@ async function tune(options) {
       isCancelled: function () {
         return isCancelled() || candidateEliminated;
       },
+      onMove: function () {
+        candidateMoves += 1;
+        onProgress({
+          phase: "evaluating",
+          completedTrials: index,
+          totalTrials: settings.trials,
+          baselineCandidateIndex: baselineCandidateIndex,
+          currentCandidate: currentCandidateProgress(),
+          candidates: progressCandidates()
+        });
+      },
       onGameStart: function (startedAt) {
         currentGameStartedAt = startedAt;
         onProgress({
@@ -646,6 +667,7 @@ async function tune(options) {
       index: index,
       baselineCandidateIndex: baselineCandidateIndex,
       score: score,
+      moves: candidateMoves,
       changedParameters: candidate.changedParameters,
       durationMs: durationMs,
       gameDurationsMs: tournament.matches.map(function (match) {

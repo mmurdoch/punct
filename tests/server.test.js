@@ -354,6 +354,8 @@ test("local server persists games and parallel comparison matches in SQLite", {
     await new Promise(function (resolve) { setTimeout(resolve, 50); });
   }
   assert.equal(neuralTuning.status, "completed", neuralTuning.error || "Neural tuning did not complete.");
+  assert.equal(neuralTuning.result.candidates[0].moves, 2);
+  assert.equal(neuralTuning.progress.candidates[0].moves, 2);
   assert.equal(neuralTuning.result.modelSaved, false);
   assert.equal(neuralTuning.result.modelAutoUpdated, false);
   assert.equal(neuralTuning.result.modelSourceUpdated, false);

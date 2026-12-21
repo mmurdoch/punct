@@ -760,7 +760,7 @@
 
     const table = document.createElement("table");
     const header = document.createElement("tr");
-    ["Candidate", "Changed parameters", "Games", "Wall clock", "Wins", "Draws", "Losses", "Score", "Outcome"]
+    ["Candidate", "Changed parameters", "Games", "Moves", "Wall clock", "Wins", "Draws", "Losses", "Score", "Outcome"]
       .forEach(function (label) {
         const cell = document.createElement("th");
         cell.textContent = label;
@@ -798,6 +798,7 @@
             (unfinished ? " (unfinished)" : ""),
         null,
         games + (partial ? "/" + candidate.totalGames : ""),
+        candidate.moves,
         Number.isFinite(durationMs) ? formatDuration(durationMs) : "—",
         score.wins,
         score.draws,
@@ -812,16 +813,16 @@
       values.forEach(function (value, index) {
         const cell = document.createElement("td");
         if (index === 1) cell.appendChild(parameters);
-        else if (index >= 4 && index <= 6) {
+        else if (index >= 5 && index <= 7) {
           cell.textContent = String(value);
           const colorBreakdown = document.createElement("small");
           colorBreakdown.className = "tuning-color-breakdown";
-          const whiteCount = index === 4
+          const whiteCount = index === 5
             ? score.winsAsWhite
-            : index === 5 ? score.drawsAsWhite : score.lossesAsWhite;
-          const blackCount = index === 4
+            : index === 6 ? score.drawsAsWhite : score.lossesAsWhite;
+          const blackCount = index === 5
             ? score.winsAsBlack
-            : index === 5 ? score.drawsAsBlack : score.lossesAsBlack;
+            : index === 6 ? score.drawsAsBlack : score.lossesAsBlack;
           colorBreakdown.textContent = "White: " + (whiteCount || 0) +
             " · Black: " + (blackCount || 0);
           cell.appendChild(colorBreakdown);
@@ -1128,6 +1129,7 @@
           ? "candidate " + (currentCandidate.baselineCandidateIndex + 1)
           : "starting model") + ", game " +
         currentCandidate.completedGames + " of " + currentCandidate.totalGames +
+        ", " + currentCandidate.moves + " moves" +
         " (" + currentCandidate.score.wins + " wins, " +
         currentCandidate.score.draws + " draws, " +
         currentCandidate.score.losses + " losses)"
