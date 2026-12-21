@@ -219,17 +219,21 @@
     elements.remaining.textContent = remaining(workflow.estimatedRemainingMs);
     elements.promotionCount.textContent = promoted ? "1" : "0";
     elements.workers.textContent = (workflow.activeWorkers || 0) + " / " + workflow.workerCount;
-    const historical = !workflow.validationPolicy && ["completed", "restarted"].includes(workflow.status);
+    const historical = (!workflow.validationPolicy || !workflow.validationLimitVersion) &&
+      ["completed", "restarted"].includes(workflow.status);
     const opponents = workflow.validationOpponents
       ? workflow.validationOpponents.map(function (opponent) { return opponentNames[opponent.playerId] || opponent.playerId; }).join(" and ")
       : "selected from the baseline benchmark";
     elements.settings.textContent = "Run: " + workflow.screeningPairs + " screening pairs, " +
       workflow.finalPairs + " pairs per final opponent, " + workflow.maxPlies + "-ply limit, seed " + workflow.seed +
       " · " + workflow.workerCount + " workers. " + (historical
-        ? "This completed run used the previous validation rules."
-        : workflow.validationEnginePolicy !== "top-two-v1"
+        ? "This completed run used the previous validation settings."
+        : workflow.validationEnginePolicy !== "top-two-50-v1"
           ? "Restart the server to apply the updated validation rules."
-          : "Final opponents: " + opponents + (workflow.validationPolicy ? "." : "; updated rules apply when validation resumes."));
+          : "Final opponents: " + opponents +
+            (!workflow.validationPolicy || !workflow.validationLimitVersion
+              ? "; updated rules and the 50-pair limit apply when the run resumes."
+              : workflow.previousFinalPairs ? ". Previously saved pairs above 50 are retained." : "."));
     renderPhases(items);
     renderCandidates(tasks, workflow);
     renderProcesses(tasks);

@@ -19,6 +19,7 @@ const SEARCHES = [
   { rootWidth: 6, searchDepth: 5, nodeLimit: 500 },
   { rootWidth: 4, searchDepth: 6, nodeLimit: 1000 }
 ];
+const DEFAULT_FINAL_PAIRS = 50;
 const PHASES = [
   ["baseline", "Baseline benchmark"],
   ["normalization", "Normalization and resets"],
@@ -45,7 +46,10 @@ function summarizeTask(task) {
   const matches = Object.values(task.results).flat();
   const completedPairs = [];
   let excludedPairs = 0;
-  for (let index = 0; index < task.pairs; index += 1) {
+  const indexes = task.validationIncludeAllResults
+    ? Object.keys(task.results).map(Number).sort(function (a, b) { return a - b; })
+    : Array.from({ length: task.pairs }, function (_, index) { return index; });
+  for (const index of indexes) {
     if (!Object.prototype.hasOwnProperty.call(task.results, index)) break;
     const score = Tournament.scoreCompletedPair(task.results[index], task.championId, task.challengerId);
     if (score === null) excludedPairs += 1;
@@ -249,6 +253,32 @@ function createManager(database, getModel, options) {
     persist(job);
   }
 
+  function updateFinalLimit(job) {
+    if (job.validationLimitVersion) return;
+    if (job.finalPairs > DEFAULT_FINAL_PAIRS) {
+      job.previousFinalPairs = job.finalPairs;
+      job.finalPairs = DEFAULT_FINAL_PAIRS;
+    }
+    job.validationLimitVersion = "50-v1";
+    persist(job);
+  }
+
+  function updateValidationTasks(job) {
+    if (!job.previousFinalPairs) return;
+    const now = new Date().toISOString();
+    job.tasks.filter(function (entry) {
+      return entry.phase === "validation" && !entry.validationExcluded && entry.pairs > job.finalPairs &&
+        !entry.validationIncludeAllResults;
+    }).forEach(function (entry) {
+      const saved = Object.keys(entry.results).length;
+      entry.previousPairLimit = entry.pairs;
+      entry.pairs = Math.max(job.finalPairs, saved);
+      entry.validationIncludeAllResults = true;
+      entry.finishedAt = saved >= job.finalPairs ? entry.finishedAt || now : null;
+    });
+    persist(job);
+  }
+
   function decidePromotion(job, tasks) {
     if (job.promotion) return job.promotion;
     const validation = job.validationOpponents.map(function (opponent) {
@@ -369,10 +399,14 @@ function createManager(database, getModel, options) {
       Object.defineProperty(job, "inFlight", { value: new Map(), enumerable: false });
     }
     try {
+      updateFinalLimit(job);
       while (job.status === "running") {
         const phase = job.phases[job.phaseIndex];
         if (!phase) break;
-        if (phase.id === "validation") prepareValidation(job);
+        if (phase.id === "validation") {
+          prepareValidation(job);
+          updateValidationTasks(job);
+        }
         if (!job.tasks.some(function (entry) { return entry.phase === phase.id; })) {
           job.tasks.push.apply(job.tasks, createTasks(job, phase.id));
         }
@@ -382,11 +416,14 @@ function createManager(database, getModel, options) {
         const tasks = job.tasks.filter(function (entry) { return entry.phase === phase.id && !entry.validationExcluded; });
         const queue = [];
         tasks.forEach(function (entry) {
-          for (let index = 0; index < entry.pairs; index += 1) {
+          let remaining = entry.pairs - Object.keys(entry.results).length;
+          for (let index = 0; index < entry.seeds.length && remaining > 0; index += 1) {
             if (!Object.prototype.hasOwnProperty.call(entry.results, index)) {
               queue.push({ task: entry, index: index });
+              remaining -= 1;
             }
           }
+          if (remaining > 0) throw new Error("Not enough seeds to complete " + entry.label + ".");
         });
         let next = 0;
         let workerFailure = null;
@@ -469,7 +506,7 @@ function createManager(database, getModel, options) {
     if (active) throw new Error("A tuning plan is already running or paused.");
     const workerCount = settings.workerCount === undefined ? 10 : settings.workerCount;
     const screeningPairs = settings.screeningPairs === undefined ? 10 : settings.screeningPairs;
-    const finalPairs = settings.finalPairs === undefined ? 1000 : settings.finalPairs;
+    const finalPairs = settings.finalPairs === undefined ? DEFAULT_FINAL_PAIRS : settings.finalPairs;
     const maxPlies = settings.maxPlies === undefined ? 200 : settings.maxPlies;
     const seed = settings.seed === undefined ? 20261128 : settings.seed;
     for (const [name, value, max] of [["workerCount", workerCount, 50],
@@ -488,6 +525,7 @@ function createManager(database, getModel, options) {
         return { id: phase[0], name: phase[1], status: "queued" };
       }),
       phaseIndex: 0, tasks: [], conclusions: [], finalist: null, validationPolicy: "top-two-v1",
+      validationLimitVersion: "50-v1",
       completedPairs: 0, pairWallMs: 0
     };
     job.baselineHash = hash(job.baselineModel);
@@ -606,7 +644,8 @@ function createManager(database, getModel, options) {
         ? Array.from(job.inFlight.values()).reduce(function (sum, count) { return sum + count; }, 0)
         : 0,
       finalPairs: job.finalPairs, maxPlies: job.maxPlies, baselineHash: job.baselineHash,
-      validationEnginePolicy: "top-two-v1", validationPolicy: job.validationPolicy || null,
+      validationEnginePolicy: "top-two-50-v1", validationPolicy: job.validationPolicy || null,
+      validationLimitVersion: job.validationLimitVersion || null, previousFinalPairs: job.previousFinalPairs || null,
       validationOpponents: job.validationOpponents || null,
       phases: phases, tasks: tasks, conclusions: job.conclusions,
       promotion: job.promotion || null,

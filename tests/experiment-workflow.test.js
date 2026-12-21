@@ -47,6 +47,37 @@ async function waitFor(predicate) {
   throw new Error("Timed out waiting for workflow");
 }
 
+test("defaults final validation to 50 pairs per opponent", function () {
+  const db = database();
+  const workflow = manager(db, {});
+  const job = workflow.create({ screeningPairs: 1, workerCount: 1 });
+  assert.equal(job.finalPairs, 50);
+  workflow.action(job, "pause");
+  db.close();
+});
+
+test("updates the final-pair limit when an older run resumes before validation", async function () {
+  const db = database();
+  const pending = [];
+  const workflow = manager(db, {
+    runPair: function (data) {
+      return new Promise(function (resolve) { pending.push(function () { resolve(matches(data)); }); });
+    }
+  });
+  const job = workflow.create({ screeningPairs: 1, finalPairs: 1000, workerCount: 1 });
+  delete job.validationLimitVersion;
+  workflow.action(job, "pause");
+  workflow.action(job, "resume");
+  await waitFor(function () { return pending.length === 1; });
+  assert.equal(job.finalPairs, 50);
+  assert.equal(job.previousFinalPairs, 1000);
+  assert.equal(workflow.view(job).validationLimitVersion, "50-v1");
+  workflow.action(job, "pause");
+  pending.shift()();
+  await waitFor(function () { return job.status === "paused"; });
+  db.close();
+});
+
 test("runs every phase, persists evidence and promotes the winning player and search", async function () {
   const db = database();
   const calls = [];
@@ -356,7 +387,7 @@ test("stops validation if fewer than two baseline opponents have scored pairs", 
   db.close();
 });
 
-test("updates an unfinished legacy validation while retaining excluded evidence", async function () {
+test("limits unfinished legacy validation while retaining and scoring all saved pairs", async function () {
   const db = database();
   const pending = [];
   const initial = manager(db, {
@@ -379,6 +410,8 @@ test("updates an unfinished legacy validation while retaining excluded evidence"
   job.phaseIndex = 4;
   job.phases.forEach(function (phase, index) { phase.status = index === 4 ? "paused" : "completed"; });
   delete job.validationPolicy;
+  delete job.validationLimitVersion;
+  job.finalPairs = 1000;
   const legacy = job.tasks.map(function (baseline, index) {
     const entry = structuredClone(baseline);
     entry.id = "legacy-" + index;
@@ -386,9 +419,19 @@ test("updates an unfinished legacy validation while retaining excluded evidence"
     entry.label = "Legacy finalist vs " + entry.championId;
     entry.challengerId = "connection-neural-1";
     entry.challengerOptions = { model: model };
-    entry.results = index === 0 || index === 2 ? { 0: matches({ challengerId: entry.challengerId }) } : {};
-    entry.startedAt = index === 0 || index === 2 ? now : null;
-    entry.finishedAt = entry.startedAt;
+    entry.pairs = 1000;
+    entry.seeds = Tournament.createPairSeeds(20261128 + 510000 + index * 10000, 1000);
+    const indexes = index === 0
+      ? Array.from({ length: 50 }, function (_, i) { return i; }).filter(function (i) { return i !== 20; }).concat([60, 61])
+      : index === 1 ? Array.from({ length: 48 }, function (_, i) { return i; }).concat([100])
+        : index === 2 ? [0] : [];
+    entry.results = Object.fromEntries(indexes.map(function (i) {
+      const result = matches({ challengerId: entry.challengerId });
+      if (index === 0 && i === 61) result.forEach(function (match) { match.winnerId = entry.championId; });
+      return [i, result];
+    }));
+    entry.startedAt = indexes.length ? now : null;
+    entry.finishedAt = null;
     return entry;
   });
   const confirmation = structuredClone(legacy[0]);
@@ -406,7 +449,14 @@ test("updates an unfinished legacy validation while retaining excluded evidence"
   assert.equal(updated.status, "completed", updated.error);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].championId, "connection-heuristic-2-defense");
+  assert.equal(calls[0].pairIndex, 48);
+  assert.equal(updated.finalPairs, 50);
+  assert.equal(updated.previousFinalPairs, 1000);
   assert.equal(updated.promotion.status, "promoted");
+  assert.equal(updated.promotion.completedPairs, 101);
+  assert.equal(updated.promotion.score, 100 / 101);
+  assert.equal(updated.tasks.find(function (entry) { return entry.id === "legacy-0"; }).pairs, 51);
+  assert.equal(updated.tasks.find(function (entry) { return entry.id === "legacy-1"; }).pairs, 50);
   assert.equal(updated.tasks.find(function (entry) { return entry.id === "legacy-0"; }).results[0].length, 2);
   const excluded = updated.tasks.find(function (entry) { return entry.id === "legacy-2"; });
   assert.equal(excluded.validationExcluded, true);
@@ -415,6 +465,29 @@ test("updates an unfinished legacy validation while retaining excluded evidence"
   assert.ok(!restored.view(updated).tasks.some(function (entry) { return entry.id === excluded.id; }));
   const saved = JSON.parse(db.prepare("SELECT state_json FROM experiment_workflows WHERE id = ?").get(job.id).state_json);
   assert.equal(saved.tasks.find(function (entry) { return entry.id === excluded.id; }).results[0].length, 2);
+
+  db.prepare("DELETE FROM app_settings WHERE key = 'active'").run();
+  const selected = structuredClone(job);
+  selected.id += "-selected";
+  selected.validationPolicy = "top-two-v1";
+  selected.validationOpponents = [
+    { playerId: "connection-heuristic-1", incumbentScore: 1, completedPairs: 1 },
+    { playerId: "connection-heuristic-2-defense", incumbentScore: 1, completedPairs: 1 }
+  ];
+  selected.tasks.filter(function (entry) { return entry.phase === "validation"; }).forEach(function (entry) {
+    entry.validationExcluded = !["legacy-0", "legacy-1"].includes(entry.id);
+  });
+  db.prepare(`INSERT INTO experiment_workflows (id, started_at, updated_at, status, state_json)
+    VALUES (?, ?, ?, ?, ?)`).run(selected.id, selected.startedAt, selected.updatedAt, selected.status, JSON.stringify(selected));
+  calls.length = 0;
+  const selectedJob = restored.get(selected.id);
+  restored.action(selectedJob, "resume");
+  await waitFor(function () { return ["completed", "failed"].includes(selectedJob.status); });
+  assert.equal(selectedJob.status, "completed", selectedJob.error);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].pairIndex, 48);
+  assert.equal(selectedJob.promotion.completedPairs, 101);
+  assert.equal(selectedJob.promotion.score, 100 / 101);
   db.close();
 });
 

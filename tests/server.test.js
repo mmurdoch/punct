@@ -152,7 +152,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
   }
   assert.equal(promotionState.status, "completed", promotionState.error);
   assert.equal(promotionState.promotion.status, "promoted");
-  assert.equal(promotionState.validationEnginePolicy, "top-two-v1");
+  assert.equal(promotionState.validationEnginePolicy, "top-two-50-v1");
   assert.deepEqual(promotionState.validationOpponents.map(function (entry) { return entry.playerId; }),
     ["connection-heuristic-1", "connection-heuristic-2-defense"]);
   assert.deepEqual(promotionState.promotion.opponents.map(function (entry) { return entry.playerId; }),

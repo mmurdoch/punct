@@ -7,7 +7,7 @@
   <title>PÜNCT — AI tuning control</title>
   <link rel="stylesheet" href="styles.css?v=tuning-control-1">
   <script defer src="storage.js"></script>
-  <script defer src="ai-tuning.js?v=tuning-control-3"></script>
+  <script defer src="ai-tuning.js?v=tuning-control-4"></script>
 </head>
 <body>
   <main class="app-shell control-mockup-shell">
@@ -82,7 +82,7 @@
           <article class="control-change" data-phase="validation">
             <div class="control-change-heading"><h3>Evaluate and validate</h3><span class="candidate-state candidate-state-rejected">QUEUED</span></div>
             <p>Validate the finalist against the two opponents with the strongest baseline results. Promote if its combined score exceeds 50%, each opponent has at least one scored pair, and the active player has not changed. Unfinished pairs are excluded; statistical significance is not required. Select “Best neural player” to use the promoted model and search settings.</p>
-            <p id="run-settings">Default: 10 screening pairs, 1,000 pairs per final opponent, 200-ply limit, seed 20261128. Workers use the saved preference.</p>
+            <p id="run-settings">Default: 10 screening pairs, 50 pairs per final opponent, 200-ply limit, seed 20261128. Workers use the saved preference.</p>
           </article>
         </div>
       </section>
