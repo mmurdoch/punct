@@ -9,6 +9,13 @@
     { id: "search", name: "Neural-guided search" },
     { id: "validation", name: "Final validation" }
   ];
+  const opponentNames = {
+    "connection-heuristic-1": "Balanced heuristic",
+    "connection-heuristic-2-defense": "Defensive heuristic",
+    "connection-search-1": "Two-ply search",
+    "connection-search-2": "Three-ply search",
+    "connection-search-3": "Four-ply search"
+  };
   const byId = function (id) { return document.getElementById(id); };
   const elements = {
     status: byId("workflow-status"), pill: byId("workflow-pill"), error: byId("workflow-error"),
@@ -212,9 +219,17 @@
     elements.remaining.textContent = remaining(workflow.estimatedRemainingMs);
     elements.promotionCount.textContent = promoted ? "1" : "0";
     elements.workers.textContent = (workflow.activeWorkers || 0) + " / " + workflow.workerCount;
-    elements.settings.textContent = "Run: " + workflow.screeningPairs + " screening pairs, two 100-pair confirmations, " +
+    const historical = !workflow.validationPolicy && ["completed", "restarted"].includes(workflow.status);
+    const opponents = workflow.validationOpponents
+      ? workflow.validationOpponents.map(function (opponent) { return opponentNames[opponent.playerId] || opponent.playerId; }).join(" and ")
+      : "selected from the baseline benchmark";
+    elements.settings.textContent = "Run: " + workflow.screeningPairs + " screening pairs, " +
       workflow.finalPairs + " pairs per final opponent, " + workflow.maxPlies + "-ply limit, seed " + workflow.seed +
-      " · " + workflow.workerCount + " workers.";
+      " · " + workflow.workerCount + " workers. " + (historical
+        ? "This completed run used the previous validation rules."
+        : workflow.validationEnginePolicy !== "top-two-v1"
+          ? "Restart the server to apply the updated validation rules."
+          : "Final opponents: " + opponents + (workflow.validationPolicy ? "." : "; updated rules apply when validation resumes."));
     renderPhases(items);
     renderCandidates(tasks, workflow);
     renderProcesses(tasks);

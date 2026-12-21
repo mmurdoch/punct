@@ -51,7 +51,6 @@ test("runs every phase, persists evidence and promotes the winning player and se
   const db = database();
   const calls = [];
   const workflow = manager(db, {
-    confirmationPairs: 1,
     runPair: async function (data) {
       calls.push(data);
       const result = matches(data);
@@ -68,14 +67,13 @@ test("runs every phase, persists evidence and promotes the winning player and se
     ["completed", "completed", "completed", "completed", "completed"]);
   assert.deepEqual(job.phases.map(function (phase) {
     return job.tasks.filter(function (task) { return task.phase === phase.id; }).length;
-  }), [5, 12, 21, 5, 8]);
-  assert.equal(calls.length, 51);
+  }), [5, 12, 21, 5, 2]);
+  assert.equal(calls.length, 45);
   assert.equal(job.tasks.filter(function (task) {
     return task.phase === "search" && task.search;
   }).length, 4);
-  assert.equal(job.tasks.filter(function (task) {
-    return task.phase === "validation" && task.label.includes("confirmation");
-  }).length, 2);
+  assert.deepEqual(job.validationOpponents.map(function (entry) { return entry.playerId; }),
+    ["connection-heuristic-1", "connection-heuristic-2-defense"]);
   assert.equal(job.promotion.status, "promoted");
   assert.equal(job.promotion.score, 1);
   const active = JSON.parse(db.prepare("SELECT value FROM app_settings WHERE key = 'active'").get().value);
@@ -83,7 +81,7 @@ test("runs every phase, persists evidence and promotes the winning player and se
   assert.deepEqual(active.search, { rootWidth: 2, searchDepth: 3, nodeLimit: 24 });
   assert.deepEqual(active.model, job.finalist.model);
   const saved = JSON.parse(db.prepare("SELECT state_json FROM experiment_workflows WHERE id = ?").get(job.id).state_json);
-  assert.equal(saved.tasks.length, 51);
+  assert.equal(saved.tasks.length, 45);
   assert.equal(saved.tasks[0].results[0].length, 2);
   assert.equal(saved.tasks[0].parameterCount, 193);
   assert.equal(saved.tasks.find(function (entry) {
@@ -111,7 +109,6 @@ test("pause drains workers, resumes without duplicate pairs, and restart preserv
   const calls = [];
   let delayed = true;
   const workflow = manager(db, {
-    confirmationPairs: 1,
     runPair: function (data) {
       calls.push(data);
       if (!delayed) return Promise.resolve(matches(data));
@@ -134,7 +131,7 @@ test("pause drains workers, resumes without duplicate pairs, and restart preserv
   workflow.action(job, "resume");
   await waitFor(function () { return job.status === "completed" || job.status === "failed"; });
   assert.equal(job.status, "completed", job.error);
-  assert.equal(calls.length, 51);
+  assert.equal(calls.length, 45);
   const replacement = workflow.action(job, "restart");
   assert.notEqual(replacement.id, job.id);
   assert.equal(workflow.get(job.id).status, "restarted");
@@ -149,7 +146,6 @@ test("resuming a pending pause restores worker capacity without repeating pairs"
   const calls = [];
   let delayed = true;
   const workflow = manager(db, {
-    confirmationPairs: 1,
     runPair: function (data) {
       calls.push(data);
       if (!delayed) return Promise.resolve(matches(data));
@@ -175,7 +171,7 @@ test("resuming a pending pause restores worker capacity without repeating pairs"
   pending.splice(0).forEach(function (resolve) { resolve(); });
   await waitFor(function () { return job.status === "completed" || job.status === "failed"; });
   assert.equal(job.status, "completed", job.error);
-  assert.equal(calls.length, 137);
+  assert.equal(calls.length, 131);
   assert.equal(job.completedPairs, calls.length);
   assert.ok(job.tasks.every(function (task) { return Object.keys(task.results).length === task.pairs; }));
   db.close();
@@ -256,14 +252,16 @@ test("worker errors stop the plan and remain visible", async function () {
   db.close();
 });
 
-test("promotion requires a score above 50% and at least one completed pair", async function () {
+test("promotion requires a combined score above 50% and scored pairs against both opponents", async function () {
   for (const outcome of ["draw", "interrupted"]) {
     const db = database();
-    const finalSeed = Tournament.createPairSeeds(20261128 + 500000, 1)[0];
+    const finalSeeds = [1, 2].map(function (index) {
+      return Tournament.createPairSeeds(20261128 + 500000 + index * 10000, 1)[0];
+    });
     const workflow = manager(db, {
-      confirmationPairs: 1,
       runPair: async function (data) {
-        if (data.seed !== finalSeed) return matches(data);
+        if (!finalSeeds.includes(data.seed)) return matches(data);
+        if (outcome === "interrupted" && data.seed === finalSeeds[0]) return matches(data);
         const result = matches(data, outcome === "interrupted" ? "interrupted" : "completed");
         if (outcome === "draw") result.forEach(function (match) { match.winnerId = null; });
         return result;
@@ -273,10 +271,151 @@ test("promotion requires a score above 50% and at least one completed pair", asy
     await waitFor(function () { return ["completed", "failed"].includes(job.status); });
     assert.equal(job.status, "completed", job.error);
     assert.equal(job.promotion.status, "not-promoted");
-    assert.equal(job.promotion.score, outcome === "draw" ? 0.5 : null);
+    assert.equal(job.promotion.score, outcome === "draw" ? 0.5 : 1);
+    if (outcome === "interrupted") assert.match(job.promotion.reason, /each selected opponent/i);
     assert.equal(db.prepare("SELECT value FROM app_settings WHERE key = 'active'").get(), undefined);
     db.close();
   }
+});
+
+test("selects the strongest baseline opponents and weights their final scores by scored pairs", async function () {
+  const db = database();
+  const finalSeeds = [4, 5].map(function (index) {
+    return Tournament.createPairSeeds(20261128 + 500000 + index * 10000, 2);
+  });
+  const workflow = manager(db, {
+    runPair: async function (data) {
+      const result = matches(data);
+      if (data.challengerId === "connection-neural-best") {
+        if (["connection-search-2", "connection-search-3"].includes(data.championId)) {
+          result.forEach(function (match) { match.winnerId = data.championId; });
+        }
+      } else if (data.seed === finalSeeds[1][0]) {
+        result.forEach(function (match) { match.winnerId = data.championId; });
+      } else if (data.seed === finalSeeds[1][1]) {
+        return matches(data, "interrupted");
+      }
+      return result;
+    }
+  });
+  const job = workflow.create({ screeningPairs: 1, finalPairs: 2, workerCount: 2 });
+  await waitFor(function () { return ["completed", "failed"].includes(job.status); });
+  assert.equal(job.status, "completed", job.error);
+  assert.deepEqual(job.validationOpponents.map(function (entry) { return entry.playerId; }),
+    ["connection-search-2", "connection-search-3"]);
+  assert.equal(job.promotion.completedPairs, 3);
+  assert.equal(job.promotion.excludedPairs, 1);
+  assert.equal(job.promotion.score, 2 / 3);
+  assert.equal(job.promotion.status, "promoted");
+  db.close();
+});
+
+test("does not promote a mathematically tied combined score with unequal sample sizes", async function () {
+  const db = database();
+  const finalSeeds = [1, 2].map(function (index) {
+    return new Set(Tournament.createPairSeeds(20261128 + 500000 + index * 10000, 52));
+  });
+  const workflow = manager(db, {
+    runPair: async function (data) {
+      if (finalSeeds[0].has(data.seed)) {
+        if (data.pairIndex >= 2) return matches(data, "interrupted");
+        const result = matches(data);
+        result.forEach(function (match) { match.winnerId = data.championId; });
+        return result;
+      }
+      const result = matches(data);
+      if (finalSeeds[1].has(data.seed) && data.pairIndex >= 27) {
+        result.forEach(function (match) { match.winnerId = data.championId; });
+      }
+      return result;
+    }
+  });
+  const job = workflow.create({ screeningPairs: 1, finalPairs: 52, workerCount: 3 });
+  await waitFor(function () { return ["completed", "failed"].includes(job.status); });
+  assert.equal(job.status, "completed", job.error);
+  assert.equal(job.promotion.completedPairs, 54);
+  assert.equal(job.promotion.score, 0.5);
+  assert.equal(job.promotion.status, "not-promoted");
+  db.close();
+});
+
+test("stops validation if fewer than two baseline opponents have scored pairs", async function () {
+  const db = database();
+  const workflow = manager(db, {
+    runPair: async function (data) {
+      return data.challengerId === "connection-neural-best" && data.championId !== "connection-heuristic-1"
+        ? matches(data, "interrupted") : matches(data);
+    }
+  });
+  const job = workflow.create({ screeningPairs: 1, finalPairs: 1, workerCount: 2 });
+  await waitFor(function () { return ["completed", "failed"].includes(job.status); });
+  assert.equal(job.status, "failed");
+  assert.match(job.error, /fewer than two baseline comparisons have scored pairs/);
+  assert.equal(job.tasks.filter(function (entry) { return entry.phase === "validation"; }).length, 0);
+  assert.equal(db.prepare("SELECT value FROM app_settings WHERE key = 'active'").get(), undefined);
+  db.close();
+});
+
+test("updates an unfinished legacy validation while retaining excluded evidence", async function () {
+  const db = database();
+  const pending = [];
+  const initial = manager(db, {
+    runPair: function (data) {
+      return new Promise(function (resolve) { pending.push(function () { resolve(matches(data)); }); });
+    }
+  });
+  const job = initial.create({ screeningPairs: 1, finalPairs: 1, workerCount: 1 });
+  await waitFor(function () { return pending.length === 1; });
+  initial.action(job, "pause");
+  pending.shift()();
+  await waitFor(function () { return job.status === "paused"; });
+  const now = new Date().toISOString();
+  job.tasks.forEach(function (entry) {
+    entry.results = { 0: matches({ challengerId: entry.challengerId }) };
+    entry.startedAt = entry.finishedAt = now;
+  });
+  const model = job.baselineModel;
+  job.finalist = { label: "Legacy finalist", model: model, playerId: "connection-neural-1", search: null, score: 1 };
+  job.phaseIndex = 4;
+  job.phases.forEach(function (phase, index) { phase.status = index === 4 ? "paused" : "completed"; });
+  delete job.validationPolicy;
+  const legacy = job.tasks.map(function (baseline, index) {
+    const entry = structuredClone(baseline);
+    entry.id = "legacy-" + index;
+    entry.phase = "validation";
+    entry.label = "Legacy finalist vs " + entry.championId;
+    entry.challengerId = "connection-neural-1";
+    entry.challengerOptions = { model: model };
+    entry.results = index === 0 || index === 2 ? { 0: matches({ challengerId: entry.challengerId }) } : {};
+    entry.startedAt = index === 0 || index === 2 ? now : null;
+    entry.finishedAt = entry.startedAt;
+    return entry;
+  });
+  const confirmation = structuredClone(legacy[0]);
+  confirmation.id = "legacy-confirmation";
+  confirmation.championId = "connection-neural-baseline";
+  confirmation.label = "Legacy finalist independent confirmation 1";
+  job.tasks.push.apply(job.tasks, legacy.concat([confirmation]));
+  db.prepare("UPDATE experiment_workflows SET state_json = ? WHERE id = ?").run(JSON.stringify(job), job.id);
+
+  const calls = [];
+  const restored = manager(db, { runPair: async function (data) { calls.push(data); return matches(data); } });
+  const updated = restored.get(job.id);
+  restored.action(updated, "resume");
+  await waitFor(function () { return ["completed", "failed"].includes(updated.status); });
+  assert.equal(updated.status, "completed", updated.error);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].championId, "connection-heuristic-2-defense");
+  assert.equal(updated.promotion.status, "promoted");
+  assert.equal(updated.tasks.find(function (entry) { return entry.id === "legacy-0"; }).results[0].length, 2);
+  const excluded = updated.tasks.find(function (entry) { return entry.id === "legacy-2"; });
+  assert.equal(excluded.validationExcluded, true);
+  assert.equal(excluded.results[0].length, 2);
+  assert.equal(updated.tasks.find(function (entry) { return entry.id === "legacy-confirmation"; }).validationExcluded, true);
+  assert.ok(!restored.view(updated).tasks.some(function (entry) { return entry.id === excluded.id; }));
+  const saved = JSON.parse(db.prepare("SELECT state_json FROM experiment_workflows WHERE id = ?").get(job.id).state_json);
+  assert.equal(saved.tasks.find(function (entry) { return entry.id === excluded.id; }).results[0].length, 2);
+  db.close();
 });
 
 test("does not overwrite a newer active player and uses the incumbent's search in comparisons", async function () {
@@ -286,12 +425,11 @@ test("does not overwrite a newer active player and uses the incumbent's search i
     search: { rootWidth: 4, searchDepth: 4, nodeLimit: 100 }
   };
   db.prepare("INSERT INTO app_settings (key, value) VALUES ('active', ?)").run(JSON.stringify(original));
-  const finalSeed = Tournament.createPairSeeds(20261128 + 500000, 1)[0];
+  const finalSeed = Tournament.createPairSeeds(20261128 + 510000, 1)[0];
   const newer = structuredClone(original);
   newer.model.outputBias += 1;
   const calls = [];
   const workflow = manager(db, {
-    confirmationPairs: 1,
     runPair: async function (data) {
       calls.push(data);
       if (data.seed === finalSeed) {
@@ -306,7 +444,7 @@ test("does not overwrite a newer active player and uses the incumbent's search i
   assert.equal(job.promotion.status, "not-promoted");
   assert.match(job.promotion.reason, /changed/);
   assert.deepEqual(JSON.parse(db.prepare("SELECT value FROM app_settings WHERE key = 'active'").get().value), newer);
-  const comparison = calls.find(function (data) { return data.seed === finalSeed; });
+  const comparison = calls.find(function (data) { return data.championId === "connection-neural-baseline"; });
   assert.equal(comparison.championOptions.activePlayerId, original.playerId);
   assert.equal(comparison.championOptions.nodeLimit, 100);
   db.close();
@@ -316,7 +454,6 @@ test("promotion and workflow evidence commit atomically and can be retried after
   const db = database();
   let fail = true;
   const workflow = manager(db, {
-    confirmationPairs: 1,
     runPair: async function (data) { return matches(data); },
     saveActiveConfiguration: function (configuration) {
       db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('active', ?)").run(JSON.stringify(configuration));

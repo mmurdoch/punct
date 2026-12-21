@@ -35,8 +35,8 @@
         <li>A <strong>pair</strong> is two games on the same seed, with the players swapping colors. One ply is one player action. The default limit is 200 plies per game.</li>
         <li>A completed game scores 1 for a win, ½ for a draw and 0 for a loss. The candidate's pair score is its total divided by two; its comparison score is the mean over scored pairs.</li>
         <li>A pair is excluded from that score if either game is unfinished. During a run, the confidence analysis reads results in seed order and waits for gaps; completed later pairs may not yet be counted.</li>
-        <li>Defaults below describe a run started from the control page: 10 screening pairs per comparison, 100 pairs for each of two confirmations, 1,000 pairs per final opponent, and seed 20261128. Worker count comes from the saved preference.</li>
-        <li>The standard run schedules 6,630 pairs, or 13,260 games: 50 + 120 + 210 + 50 + 6,200 pairs across the five phases. This is a workload, not a duration guarantee.</li>
+        <li>Defaults below describe a run started from the control page: 10 screening pairs per comparison, 1,000 pairs per final opponent, and seed 20261128. Worker count comes from the saved preference.</li>
+        <li>The standard run schedules 2,430 pairs, or 4,860 games: 50 + 120 + 210 + 50 + 2,000 pairs across the five phases. This is a workload, not a duration guarantee.</li>
       </ul>
       <p class="section-hint">This describes the implemented plan, not completed experimental results. Open <a href="ai-tuning.html">AI tuning control</a> for the current run and its evidence.</p>
     </section>
@@ -89,16 +89,16 @@
     </section>
 
     <section class="comparison-panel" id="validation" aria-labelledby="validation-title">
-      <div class="section-title-row"><h2 id="validation-title">5. Final validation and promotion</h2><span class="standard-pill">6,200 DEFAULT PAIRS</span></div>
+      <div class="section-title-row"><h2 id="validation-title">5. Final validation and promotion</h2><span class="standard-pill">2,000 DEFAULT PAIRS</span></div>
       <p class="section-hint"><strong>Purpose:</strong> collect more evidence on the finalist using separately generated seeds and a broader opponent set, then apply the configured automatic promotion rule.</p>
       <ol class="plan-gate-list">
-        <li>Run two independent confirmation comparisons against the original incumbent, 100 pairs each by default. Each uses its own generated seed sequence and produces a reported score and confidence analysis.</li>
-        <li>Run six final comparisons, 1,000 pairs each by default: one against the original incumbent and one against each of the five baseline opponents. The finalist keeps its selected model and any search settings.</li>
-        <li>Promote only if a finalist exists, its final incumbent comparison finished, at least one pair was scored, its mean score is <strong>strictly above 50%</strong>, and the current active model, player type and search settings still match the snapshot. A 50% score does not qualify.</li>
-        <li>The confirmations and other five opponents are informative but are not promotion gates. The rule does not require the confidence interval to exclude 50%, so promotion alone is not proof of a statistically significant improvement.</li>
+        <li>Select the two opponents against which the incumbent scored lowest in phase 1. Ties follow the baseline opponent order. Each must have at least one scored pair; otherwise validation stops with an error. This measures strength against the incumbent, not a universal ranking.</li>
+        <li>Run one final comparison against each selected opponent, 1,000 pairs each by default, using separately generated seeds. There are no separate confirmation comparisons. The finalist keeps its selected model and any search settings.</li>
+        <li>Promote only if a finalist exists, both comparisons finished, each has at least one scored pair, the combined mean across all scored pairs is <strong>strictly above 50%</strong>, and the current active model, player type and search settings still match the snapshot. A 50% score does not qualify.</li>
+        <li>The combined score weights opponents by their number of scored pairs. The rule does not require confidence intervals to exclude 50%, so promotion alone is not proof of a statistically significant improvement.</li>
         <li>The promoted model and player/search configuration are saved together. Select <strong>Best neural player</strong> to use them. Undo promotion restores the original snapshot only if the promoted configuration is still active.</li>
       </ol>
-      <p class="section-hint">If no screening phase produces a scored candidate, validation still compares the original model, but there is no selected finalist to promote. Excluding unfinished pairs can bias scores; inspect the number excluded before drawing conclusions.</p>
+      <p class="section-hint">If no screening phase produces a scored candidate, validation still compares the original model, but there is no selected finalist to promote. Excluding unfinished pairs can bias scores; inspect the number excluded before drawing conclusions. When an older unfinished run reaches or resumes validation, already completed selected-opponent pairs are retained; other old validation tasks are excluded from the new decision but remain in full evidence. Completed historical runs retain their original decisions.</p>
     </section>
 
     <section class="comparison-panel" aria-labelledby="evidence-title">

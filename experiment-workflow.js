@@ -56,7 +56,8 @@ function summarizeTask(task) {
     excludedPairs: excludedPairs,
     stopReason: task.finishedAt ? "pair-limit" : null
   });
-  return { summary: summary, analysis: analysis, completedPairs: completedPairs.length };
+  return { summary: summary, analysis: analysis, completedPairs: completedPairs.length,
+    totalScore: completedPairs.reduce(function (sum, score) { return sum + score; }, 0) };
 }
 
 function createManager(database, getModel, options) {
@@ -207,35 +208,77 @@ function createManager(database, getModel, options) {
           screening, seed ^ 0x38291177);
       }));
     }
-    const confirmations = [1, 2].map(function (index) {
-      return task(job, phase, candidate.label + " independent confirmation " + index,
-        candidate.model, candidate.playerId || "connection-neural-1", baselineOpponent,
-        candidate.search, options.confirmationPairs || 100, seed + 400000 + index * 10000);
+    return job.validationOpponents.map(function (opponent) {
+      return task(job, phase, candidate.label + " vs " + opponent.playerId, candidate.model,
+        candidate.playerId || "connection-neural-1", opponent.playerId, candidate.search,
+        job.finalPairs, seed + 500000 + OPPONENTS.indexOf(opponent.playerId) * 10000);
     });
-    return confirmations.concat(OPPONENTS.map(function (opponent, index) {
-      return task(job, phase, candidate.label + " vs " + opponent, candidate.model,
-        candidate.playerId || "connection-neural-1", opponent, candidate.search,
-        job.finalPairs, seed + 500000 + index * 10000);
-    }));
+  }
+
+  function prepareValidation(job) {
+    if (job.validationOpponents) return;
+    const ranked = job.tasks.filter(function (entry) {
+      return entry.phase === "baseline" && OPPONENTS.slice(1).includes(entry.championId);
+    }).map(function (entry) {
+      const analysis = summarizeTask(entry).analysis;
+      return { playerId: entry.championId, incumbentScore: analysis.challengerScore,
+        completedPairs: analysis.completedPairs };
+    }).filter(function (entry) {
+      return entry.completedPairs > 0 && entry.incumbentScore !== null;
+    }).sort(function (a, b) {
+      return a.incumbentScore - b.incumbentScore ||
+        OPPONENTS.indexOf(a.playerId) - OPPONENTS.indexOf(b.playerId);
+    });
+    if (ranked.length < 2) {
+      throw new Error("Cannot select two validation opponents: fewer than two baseline comparisons have scored pairs.");
+    }
+    job.validationOpponents = ranked.slice(0, 2);
+    job.validationPolicy = "top-two-v1";
+    const existing = job.tasks.filter(function (entry) { return entry.phase === "validation"; });
+    const expected = createTasks(job, "validation");
+    existing.forEach(function (entry) {
+      entry.validationExcluded = !expected.some(function (target) {
+        return entry.championId === target.championId && entry.label === target.label;
+      });
+    });
+    expected.forEach(function (target) {
+      if (!existing.some(function (entry) { return !entry.validationExcluded && entry.championId === target.championId; })) {
+        job.tasks.push(target);
+      }
+    });
+    persist(job);
   }
 
   function decidePromotion(job, tasks) {
     if (job.promotion) return job.promotion;
-    const validation = tasks.find(function (entry) {
-      return entry.championId === "connection-neural-baseline" &&
-        entry.label.endsWith(" vs connection-neural-baseline");
+    const validation = job.validationOpponents.map(function (opponent) {
+      return tasks.find(function (entry) { return entry.championId === opponent.playerId; });
     });
-    if (!job.finalist || !validation || !validation.finishedAt) {
-      return { status: "not-promoted", reason: "No finalist or completed final baseline comparison." };
+    if (!job.finalist || validation.some(function (entry) { return !entry || !entry.finishedAt; })) {
+      return { status: "not-promoted", reason: "No finalist or completed comparison against each selected opponent." };
     }
-    const analysis = summarizeTask(validation).analysis;
+    const results = validation.map(function (entry) {
+      const summary = summarizeTask(entry);
+      const analysis = summary.analysis;
+      return { playerId: entry.championId, taskId: entry.id, score: analysis.challengerScore,
+        completedPairs: analysis.completedPairs, excludedPairs: analysis.excludedPairs, totalScore: summary.totalScore };
+    });
+    const completed = results.reduce(function (sum, entry) { return sum + entry.completedPairs; }, 0);
+    const points = results.reduce(function (sum, entry) {
+      return sum + entry.totalScore;
+    }, 0);
     const result = {
-      status: "not-promoted", score: analysis.challengerScore,
-      completedPairs: analysis.completedPairs, excludedPairs: analysis.excludedPairs,
-      taskId: validation.id
+      status: "not-promoted", score: completed ? points / completed : null,
+      completedPairs: completed,
+      excludedPairs: results.reduce(function (sum, entry) { return sum + entry.excludedPairs; }, 0),
+      opponents: results
     };
-    if (analysis.challengerScore === null || analysis.challengerScore <= 0.5) {
-      result.reason = "Final baseline score did not exceed 50% on completed pairs.";
+    if (results.some(function (entry) { return entry.completedPairs === 0; })) {
+      result.reason = "Each selected opponent must have at least one scored pair.";
+      return result;
+    }
+    if (points * 2 <= completed) {
+      result.reason = "Combined score against the selected opponents did not exceed 50% on completed pairs.";
       return result;
     }
     database.exec("BEGIN IMMEDIATE");
@@ -256,7 +299,7 @@ function createManager(database, getModel, options) {
           model: job.finalist.model, playerId: job.finalist.playerId, search: job.finalist.search
         });
         result.status = "promoted";
-        result.reason = "Final baseline score exceeded 50% on completed pairs.";
+        result.reason = "Combined score against the selected opponents exceeded 50% on completed pairs.";
       }
       result.at = new Date().toISOString();
       job.promotion = result;
@@ -274,7 +317,7 @@ function createManager(database, getModel, options) {
     const phase = job.phases[job.phaseIndex];
     phase.status = "completed";
     phase.finishedAt = new Date().toISOString();
-    const tasks = job.tasks.filter(function (entry) { return entry.phase === phase.id; });
+    const tasks = job.tasks.filter(function (entry) { return entry.phase === phase.id && !entry.validationExcluded; });
     if (phase.id === "normalization" || phase.id === "architecture" || phase.id === "search") {
       const scored = tasks.map(function (entry) {
         const result = summarizeTask(entry);
@@ -297,14 +340,14 @@ function createManager(database, getModel, options) {
         phase.conclusion = "No completed color-swapped pairs; no candidate can be ranked.";
       }
     } else if (phase.id === "validation") {
-      const confirmations = tasks.slice(0, 2).map(function (entry, index) {
+      const comparisons = tasks.map(function (entry) {
         const analysis = summarizeTask(entry).analysis;
         const score = analysis.challengerScore === null ? "no completed pairs"
           : (analysis.challengerScore * 100).toFixed(1) + "% score";
-        return "confirmation " + (index + 1) + ": " + score + " (" + analysis.status + ")";
+        return entry.championId + ": " + score + " (" + analysis.status + ")";
       });
       job.promotion = decidePromotion(job, tasks);
-      phase.conclusion = "Fresh-seed " + confirmations.join("; ") + ". " +
+      phase.conclusion = "Final comparisons: " + comparisons.join("; ") + ". " +
         (job.promotion.status === "promoted" ? "Finalist automatically promoted. " : "Finalist not promoted. ") +
         job.promotion.reason + " Unfinished pairs are excluded; a score above 50% does not establish statistical significance.";
     } else {
@@ -329,13 +372,14 @@ function createManager(database, getModel, options) {
       while (job.status === "running") {
         const phase = job.phases[job.phaseIndex];
         if (!phase) break;
+        if (phase.id === "validation") prepareValidation(job);
         if (!job.tasks.some(function (entry) { return entry.phase === phase.id; })) {
           job.tasks.push.apply(job.tasks, createTasks(job, phase.id));
         }
         phase.status = "running";
         phase.startedAt = phase.startedAt || new Date().toISOString();
         persist(job);
-        const tasks = job.tasks.filter(function (entry) { return entry.phase === phase.id; });
+        const tasks = job.tasks.filter(function (entry) { return entry.phase === phase.id && !entry.validationExcluded; });
         const queue = [];
         tasks.forEach(function (entry) {
           for (let index = 0; index < entry.pairs; index += 1) {
@@ -443,7 +487,7 @@ function createManager(database, getModel, options) {
       phases: PHASES.map(function (phase) {
         return { id: phase[0], name: phase[1], status: "queued" };
       }),
-      phaseIndex: 0, tasks: [], conclusions: [], finalist: null,
+      phaseIndex: 0, tasks: [], conclusions: [], finalist: null, validationPolicy: "top-two-v1",
       completedPairs: 0, pairWallMs: 0
     };
     job.baselineHash = hash(job.baselineModel);
@@ -523,7 +567,7 @@ function createManager(database, getModel, options) {
   }
 
   function view(job) {
-    const tasks = job.tasks.map(function (entry) {
+    const tasks = job.tasks.filter(function (entry) { return !entry.validationExcluded; }).map(function (entry) {
       const result = summarizeTask(entry);
       const completed = Object.keys(entry.results).length;
       return {
@@ -562,6 +606,8 @@ function createManager(database, getModel, options) {
         ? Array.from(job.inFlight.values()).reduce(function (sum, count) { return sum + count; }, 0)
         : 0,
       finalPairs: job.finalPairs, maxPlies: job.maxPlies, baselineHash: job.baselineHash,
+      validationEnginePolicy: "top-two-v1", validationPolicy: job.validationPolicy || null,
+      validationOpponents: job.validationOpponents || null,
       phases: phases, tasks: tasks, conclusions: job.conclusions,
       promotion: job.promotion || null,
       finalist: job.finalist ? {

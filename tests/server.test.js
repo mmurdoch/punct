@@ -123,15 +123,21 @@ test("local server persists games and parallel comparison matches in SQLite", {
     baselineSearch: null, baselineHash: "baseline", phaseIndex: 0,
     phases: [{ id: "validation", name: "Final validation", status: "paused" }],
     conclusions: [], finalist: finalist, completedPairs: 1, pairWallMs: 1,
-    tasks: [{
-      id: "test-task", phase: "validation", label: "Test finalist vs connection-neural-baseline",
-      championId: "connection-neural-baseline", challengerId: finalist.playerId,
-      championOptions: { model: neuralModel.model }, challengerOptions: { model: candidateModel },
-      modelHash: "candidate", search: activeSearch.search, pairs: 1, seeds: [1],
-      results: { 0: ["white", "black"].map(function (color) {
-        return { status: "completed", championColor: color, winnerId: finalist.playerId };
-      }) }, pairWallMs: 1, startedAt: now, finishedAt: now
-    }]
+    tasks: ["connection-heuristic-1", "connection-heuristic-2-defense"].flatMap(function (opponent, index) {
+      return ["baseline", "validation"].map(function (phase) {
+        const challenger = phase === "baseline" ? "connection-neural-best" : finalist.playerId;
+        return {
+          id: phase + "-" + index, phase: phase,
+          label: phase === "baseline" ? "Current player vs " + opponent : "Test finalist vs " + opponent,
+          championId: opponent, challengerId: challenger, championOptions: {},
+          challengerOptions: { model: candidateModel }, modelHash: "candidate",
+          search: activeSearch.search, pairs: 1, seeds: [index + 1],
+          results: { 0: ["white", "black"].map(function (color) {
+            return { status: "completed", championColor: color, winnerId: challenger };
+          }) }, pairWallMs: 1, startedAt: now, finishedAt: now
+        };
+      });
+    })
   };
   settingsDatabase.prepare(`INSERT INTO experiment_workflows (id, started_at, updated_at, status, state_json)
     VALUES (?, ?, ?, ?, ?)`).run(promotionJob.id, now, now, promotionJob.status, JSON.stringify(promotionJob));
@@ -146,6 +152,11 @@ test("local server persists games and parallel comparison matches in SQLite", {
   }
   assert.equal(promotionState.status, "completed", promotionState.error);
   assert.equal(promotionState.promotion.status, "promoted");
+  assert.equal(promotionState.validationEnginePolicy, "top-two-v1");
+  assert.deepEqual(promotionState.validationOpponents.map(function (entry) { return entry.playerId; }),
+    ["connection-heuristic-1", "connection-heuristic-2-defense"]);
+  assert.deepEqual(promotionState.promotion.opponents.map(function (entry) { return entry.playerId; }),
+    ["connection-heuristic-1", "connection-heuristic-2-defense"]);
   assert.deepEqual(promotionState.finalist.architecture, [14, 12, 1]);
   const exportedFinalist = await (await fetch(promotionUrl + "/candidate-model")).json();
   assert.deepEqual(exportedFinalist.model, candidateModel);

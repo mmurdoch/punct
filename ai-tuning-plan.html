@@ -37,7 +37,7 @@
         <h2 id="plan-summary-title">Overall status</h2>
         <span class="standard-pill">IMPLEMENTED</span>
       </div>
-      <p class="section-hint">The scheduler automatically promotes a finalist scoring over 50% against the original active player in final validation, provided that player has not changed. This threshold does not require statistical significance.</p>
+      <p class="section-hint">The scheduler selects the two strongest baseline opponents and promotes a finalist scoring over 50% across their completed pairs, provided each has a scored pair and the active player has not changed. This threshold does not require statistical significance.</p>
       <p class="section-hint"><a href="ai-tuning-phases.html">Read the detailed five-phase guide</a> for the experiments, selection rules, workload and interpretation.</p>
     </section>
 
@@ -106,7 +106,7 @@
           <span class="plan-phase-state">IMPLEMENTED</span>
           <div>
             <h3>Final validation</h3>
-            <p>Run two fresh-seed confirmations and compare the exploratory finalist with all six opponents. Promote based on the final comparison against the snapshotted active player.</p>
+            <p>Compare the exploratory finalist with the two strongest baseline opponents on fresh seeds. Promote based on the combined completed-pair score.</p>
           </div>
         </li>
       </ol>
@@ -154,8 +154,8 @@
       </div>
       <ol class="plan-gate-list">
         <li>Pass existing tests and add focused tests for the new model or player.</li>
-        <li>Select the exploratory leader and run two independent confirmations and final opponent comparisons.</li>
-        <li>Automatically promote only when the final comparison against the original active player scores above 50% on completed pairs and the active player has not changed.</li>
+        <li>Select the exploratory leader and compare it with the two strongest baseline opponents.</li>
+        <li>Automatically promote only when the combined score exceeds 50%, both opponents have scored pairs, and the active player has not changed.</li>
         <li>Review confidence bounds, excluded unfinished pairs, wall-clock cost and action time. The promotion rule does not require statistical significance.</li>
         <li>Select "Best neural player" to use the promoted model and search configuration.</li>
       </ol>
