@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const test = require("node:test");
 const Game = require("../game.js");
 const ComputerPlayers = require("../computer-players/index.js");
@@ -174,6 +175,28 @@ test("best neural player dispatches the saved player and search options", functi
   assert.throws(function () {
     best.chooseAction(state, "white", { activePlayerId: "unknown" });
   }, /Invalid active neural player/);
+});
+
+test("the normalized finalist uses its frozen model and full search budget", function (context) {
+  const search = ComputerPlayers.PLAYERS["connection-neural-search-1"];
+  const saved = ComputerPlayers.PLAYERS["connection-neural-normalized-search-4-6-1000"];
+  const searchCall = context.mock.method(search, "chooseAction", function () { return "search"; });
+  const state = Game.createInitialState();
+  const random = function () { return 0.5; };
+  assert.equal(Game.chooseComputerAction(state, "white", {
+    playerId: saved.id, model: {}, rootWidth: 1, searchDepth: 1, nodeLimit: 1,
+    nodeBudgetOnly: false, random: random
+  }), "search");
+  const [actualState, player, options] = searchCall.mock.calls[0].arguments;
+  assert.equal(actualState, state);
+  assert.equal(player, "white");
+  assert.deepEqual(
+    { rootWidth: options.rootWidth, searchDepth: options.searchDepth, nodeLimit: options.nodeLimit,
+      nodeBudgetOnly: options.nodeBudgetOnly, random: options.random },
+    { rootWidth: 4, searchDepth: 6, nodeLimit: 1000, nodeBudgetOnly: true, random: random }
+  );
+  assert.equal(crypto.createHash("sha256").update(JSON.stringify(options.model)).digest("hex"),
+    "11aad5785c39e4feb6cdf9b4597051699626ffe5cfdfbe47f7a815dec760dc30");
 });
 
 test("neural-guided search makes deterministic legal moves and takes immediate wins", function () {

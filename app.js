@@ -5,6 +5,7 @@
   const ComputerPlayers = window.PunctComputerPlayers;
   const Storage = window.PunctStorage;
   const NeuralPlayer = ComputerPlayers.PLAYERS["connection-neural-1"];
+  const SAVED_FINALIST_ID = "connection-neural-normalized-search-4-6-1000";
   const CURRENT_RECORD_KEY = "punct.standard.current-record.v1";
   const SVG_NS = "http://www.w3.org/2000/svg";
   const COLORS = {
@@ -57,6 +58,7 @@
   let recordSaveQueue = Promise.resolve();
   let aiTimer = null;
   let aiPaused = false;
+  let cancelSearch = null;
 
   function isGameOver() {
     return !!state.result;
@@ -80,7 +82,7 @@
     const players = Object.keys(ComputerPlayers.PLAYERS).map(function (id) {
       return ComputerPlayers.PLAYERS[id];
     }).filter(function (player) {
-      return !player.hidden;
+      return !player.hidden || player.id === SAVED_FINALIST_ID;
     }).sort(function (left, right) {
       return left.name.localeCompare(right.name);
     });
@@ -630,7 +632,10 @@
     elements.whiteComputerPlayerField.hidden = !isComputer("white");
     elements.blackComputerPlayerField.hidden = !isComputer("black");
     if (!isGameOver() && isComputer(state.turn)) {
-      updateStatus(aiPaused ? "Computer game paused." : "Computer is choosing a move…");
+      updateStatus(aiPaused ? "Computer game paused." :
+        computerPlayerId(state.turn) === SAVED_FINALIST_ID
+          ? "Computer is choosing a move. This search can take several minutes."
+          : "Computer is choosing a move…");
     }
     else if (!isGameOver() && !activeAction) updateStatus(label + " (" + playerType + ") — place a piece or move one already in play.");
     elements.overlay.hidden = !isGameOver();
@@ -841,6 +846,38 @@
     if (!isGameOver()) scheduleComputerTurn();
   }
 
+  function chooseFinalistAction(position, player) {
+    return new Promise(function (resolve, reject) {
+      const worker = new Worker("game-search-worker.js");
+      let finished = false;
+      function finish(error, action) {
+        if (finished) return;
+        finished = true;
+        cancelSearch = null;
+        worker.terminate();
+        if (error) reject(error);
+        else resolve(action);
+      }
+      cancelSearch = function () { finish(null, null); };
+      worker.onmessage = function (event) {
+        if (event.data.error) finish(new Error(event.data.error));
+        else finish(null, event.data.action);
+      };
+      worker.onerror = function (event) {
+        event.preventDefault();
+        finish(new Error(event.message || "The search worker failed."));
+      };
+      worker.onmessageerror = function () {
+        finish(new Error("The search worker returned an invalid response."));
+      };
+      try {
+        worker.postMessage({ state: position, player: player });
+      } catch (error) {
+        finish(error);
+      }
+    });
+  }
+
   function scheduleComputerTurn() {
     if (aiTimer) window.clearTimeout(aiTimer);
     if (isGameOver() || aiPaused || !isComputer(state.turn)) return;
@@ -861,24 +898,35 @@
             });
           }
         } catch (error) {
-          updateStatus("Neural model could not be loaded: " + error.message);
           render();
+          updateStatus("Neural model could not be loaded: " + error.message);
           return;
         }
       }
       if (state !== currentState || state.turn !== player || aiPaused) return;
-      const action = Game.chooseComputerAction(state, player, playerOptions);
-      if (!action) {
-        updateStatus("No legal action was found for the computer.");
+      let action;
+      try {
+        action = playerId === SAVED_FINALIST_ID
+          ? await chooseFinalistAction(state, player)
+          : Game.chooseComputerAction(state, player, playerOptions);
+      } catch (error) {
+        if (state !== currentState || state.turn !== player || aiPaused) return;
         render();
+        updateStatus("Computer move failed: " + error.message);
+        return;
+      }
+      if (state !== currentState || state.turn !== player || aiPaused) return;
+      if (!action) {
+        render();
+        updateStatus("No legal action was found for the computer.");
         return;
       }
       const description = actionDescription(action);
       const actionRecord = makeActionRecord(action, player);
       const result = Game.applyAction(state, action, player);
       if (!result.valid) {
-        updateStatus("Computer move failed: " + result.reason);
         render();
+        updateStatus("Computer move failed: " + result.reason);
         return;
       }
       if (actionRecord) saveActionRecord(actionRecord);
@@ -893,6 +941,7 @@
     archiveInterruptedGame();
     if (aiTimer) window.clearTimeout(aiTimer);
     aiTimer = null;
+    if (cancelSearch) cancelSearch();
     aiPaused = false;
     gameMode = elements.mode.value;
     state = Game.createInitialState();
@@ -952,6 +1001,7 @@
     aiPaused = !aiPaused;
     if (aiTimer) window.clearTimeout(aiTimer);
     aiTimer = null;
+    if (cancelSearch) cancelSearch();
     render();
     if (!aiPaused) scheduleComputerTurn();
   });

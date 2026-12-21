@@ -166,7 +166,8 @@ test("local server persists games and parallel comparison matches in SQLite", {
   assert.deepEqual({ playerId: promotedPlayer.playerId, search: promotedPlayer.search }, activeSearch);
   assert.equal((await fetch(promotionUrl + "/rollback", { method: "POST" })).status, 202);
   assert.deepEqual(await (await fetch(baseUrl + "/api/neural-model")).json(), neuralModel);
-  for (const page of ["/neural-network.html", "/neural-network.js"]) {
+  for (const page of ["/neural-network.html", "/neural-network.js", "/game-search-worker.js",
+    "/computer-players/normalized-baseline-search.js"]) {
     const response = await fetch(baseUrl + page);
     assert.equal(response.status, 200, page + " should be served");
   }

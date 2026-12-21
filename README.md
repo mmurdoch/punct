@@ -22,6 +22,8 @@ Choose human vs. human, human vs. computer, or computer vs. computer from **Game
 
 Choose each computer-controlled side's player in **Game setup**. Human-vs-computer games let you select Black's computer; computer-vs-computer games let you choose one for each color. The default selection is the **Balanced connection heuristic**. In computer-vs-computer mode, use **Pause computers** to stop between turns. If all pieces are played without a connection, the secondary space-control tiebreaker counts only the central hexagon.
 
+**Best AI (normalized baseline search 4/6/1000)** is the saved tuning finalist, with its own fixed model and up-to-six-ply, 1,000-node search. It is independent of later tuning or promotion and can take several minutes per move. Search runs in the background so the game controls stay responsive. Pausing during a search cancels it; resuming starts that move's search again. Its validation was inconclusive; the name is not a guarantee that it is the strongest player.
+
 ## AI comparison
 
 Open **AI comparison** to run reproducible champion/challenger matches. Each color-swapped pair uses the same seed. Up to 1,000 pairs can be run at once; unfinished games are reported separately at the 200-ply limit. Results include color-specific wins, individual-game duration, median measured AI action time per ply, total wall-clock run duration, and whether a game was won by connecting opposite sides or by central-hexagon control. The selected worker count is remembered for future comparisons.
