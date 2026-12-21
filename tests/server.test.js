@@ -198,6 +198,8 @@ test("local server persists games and parallel comparison matches in SQLite", {
   const comparisonHtml = await (await fetch(baseUrl + "/ai-comparison.html")).text();
   assert.doesNotMatch(comparisonHtml, /id="experiment-workflow-title"/);
   assert.match(comparisonHtml, /id="tuning-title"/);
+  assert.match(comparisonHtml, /value="connection-neural-normalized-search-4-6-1000" selected/);
+  assert.doesNotMatch(comparisonHtml, /value="connection-neural-1" selected/);
   const mockupScriptResponse = await fetch(baseUrl + "/ai-control-mockup.js");
   assert.equal(mockupScriptResponse.status, 200);
   const mockupResponse = await fetch(baseUrl + "/ai-control-mockup.html");

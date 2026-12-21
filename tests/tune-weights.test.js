@@ -7,6 +7,7 @@ const Tournament = require("../tournament.js");
 const Game = require("../game.js");
 const Shared = require("../computer-players/shared.js");
 const NeuralPlayer = require("../computer-players/neural.js");
+const GAME_PLAYER_ID = "connection-neural-normalized-search-4-6-1000";
 
 test("weight candidates are repeatable and include the current baseline", function () {
   const first = Tuner.createCandidates(10, 1234);
@@ -211,6 +212,46 @@ test("neural tuning evaluates a model in color-swapped tournament games", async 
   assert.ok(Number.isFinite(inProgressUpdate.currentCandidate.startedAt));
   assert.ok(Number.isFinite(inProgressUpdate.currentCandidate.durationMs));
   assert.equal(inProgressUpdate.candidates[0].score.games, 2);
+});
+
+test("Best AI tuning uses its model in real color-swapped tournaments", async function (context) {
+  const search = Tournament.PLAYERS["connection-neural-search-1"];
+  const calls = context.mock.method(search, "chooseAction", function (state, player, options) {
+    return Shared.generateCandidates(state, player, options.random)[0];
+  });
+  const best = Tournament.PLAYERS[GAME_PLAYER_ID];
+  const result = await Tuner.tune({
+    playerId: GAME_PLAYER_ID, trials: 1, pairs: 1, workerCount: 1, seed: 1, maxPlies: 1
+  });
+  assert.deepEqual(result.baselineModel, best.getModel());
+  assert.equal(result.opponentId, GAME_PLAYER_ID + "-tuning-baseline");
+  assert.equal(result.candidates[0].score.games, 2);
+  assert.notDeepEqual(result.candidates[0].model, result.baselineModel);
+  assert.equal(calls.mock.calls.length, 2);
+  const models = calls.mock.calls.map(function (call) { return call.arguments[2].model; });
+  assert.ok(models.some(function (model) { return JSON.stringify(model) === JSON.stringify(result.baselineModel); }));
+  assert.ok(models.some(function (model) { return JSON.stringify(model) === JSON.stringify(result.candidates[0].model); }));
+});
+
+test("Best AI tuning improvements become only the next tuning baseline", async function (context) {
+  const calls = [];
+  context.mock.method(Tournament, "run", async function (options) {
+    calls.push(options);
+    const matches = [
+      { status: "completed", winnerId: options.challengerId, championColor: "white" },
+      { status: "completed", winnerId: options.challengerId, championColor: "black" }
+    ];
+    matches.forEach(function (match) { options.onMatch(match); });
+    return { cancelled: false, matches: matches };
+  });
+  const best = Tournament.PLAYERS[GAME_PLAYER_ID];
+  const original = best.getModel();
+  const result = await Tuner.tune({
+    playerId: GAME_PLAYER_ID, trials: 2, pairs: 1, workerCount: 1, seed: 2, maxPlies: 1
+  });
+  assert.equal(result.candidates[0].promoted, true);
+  assert.deepEqual(calls[1].championOptions.model, calls[0].challengerOptions.model);
+  assert.deepEqual(best.getModel(), original);
 });
 
 test("tuner evaluates color-swapped pairs using the configured parallel workers", async function () {

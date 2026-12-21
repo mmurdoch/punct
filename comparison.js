@@ -710,7 +710,7 @@
         const weights = document.createElement("pre");
         weights.className = "tuning-best-weights";
         weights.textContent = result.best.model
-          ? "Neural model (options.model):\n" + JSON.stringify(result.best.model, null, 2)
+          ? "Neural model:\n" + JSON.stringify(result.best.model, null, 2)
           : JSON.stringify(result.best.weights, null, 2);
         summary.appendChild(weights);
         const score = document.createElement("p");
@@ -1113,7 +1113,9 @@
               (job.result.sourceUpdateError || "unknown error")
           : job.options.playerId === "connection-neural-1"
             ? "Tuning complete; no candidate beat the previous best neural model, so it remains unchanged."
-            : "Tuning complete; review the candidate settings below."
+            : job.options.playerId === "connection-neural-normalized-search-4-6-1000"
+              ? "Tuning complete; results are shown below. The Game player was not changed."
+              : "Tuning complete; review the candidate settings below."
         : job.status === "cancelled"
           ? "Tuning finished; completed games and candidates are shown below."
           : "Tuning failed: " + (job.error || "see the server log.");
@@ -1157,7 +1159,7 @@
 
   async function startTuning() {
     if (running || tuningRunning) return;
-    const isNeural = elements.tuningPlayer.value === "connection-neural-1";
+    const isNeural = elements.tuningPlayer.value === "connection-neural-normalized-search-4-6-1000";
     const trialsValue = elements.tuningTrials.value.trim();
     const trials = trialsValue ? Number(trialsValue) : null;
     const pairs = Number(elements.tuningPairs.value);

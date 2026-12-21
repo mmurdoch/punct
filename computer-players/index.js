@@ -21,6 +21,18 @@
   implementations.forEach(function (player) {
     players[player.id] = player;
   });
+  const gamePlayer = players["connection-neural-normalized-search-4-6-1000"];
+  if (gamePlayer) {
+    ["baseline", "candidate"].forEach(function (role) {
+      const id = gamePlayer.id + "-tuning-" + role;
+      players[id] = {
+        id: id,
+        name: gamePlayer.name + " tuning " + role,
+        hidden: true,
+        chooseAction: gamePlayer.chooseActionWithModel
+      };
+    });
+  }
   const neuralPlayer = players["connection-neural-1"];
   if (neuralPlayer) {
     function chooseConfiguredNeural(state, player, options) {

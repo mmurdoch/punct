@@ -918,7 +918,7 @@ function createTuningJob(options, persistImprovements) {
     if (message.type === "progress") {
       job.progress = message.progress;
     } else if (message.type === "improvement") {
-      if (persistImprovements === false) return;
+      if (persistImprovements === false || normalized.playerId !== "connection-neural-1") return;
       try {
         saveNeuralModel(message.improvement.model);
         job.modelSaved = true;

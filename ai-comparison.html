@@ -51,14 +51,14 @@
         <h2 id="tuning-title">Player tuning</h2>
         <span class="standard-pill">EXPERIMENTAL</span>
       </div>
-      <p class="section-hint">Search heuristic weights or neural-network parameters by playing matches against the player's current baseline. Each neural candidate plays color-swapped matches against the active best neural model, held fixed throughout that tuning run. A candidate is saved as the new active model only if it beats that baseline.</p>
+      <p class="section-hint">Search heuristic weights or Best AI's neural-network parameters. Best AI candidates play color-swapped matches against the current tuning baseline; improvements become the baseline for later candidates in this run. Results are reported only and do not change the Game player.</p>
       <div class="comparison-fields">
         <label class="comparison-field" for="tuning-player">
           <span class="field-label">Computer player</span>
           <select id="tuning-player" class="select-input">
             <option value="connection-heuristic-1">Balanced connection heuristic</option>
             <option value="connection-heuristic-2-defense">Defensive connection heuristic</option>
-            <option value="connection-neural-1" selected>Neural connection evaluator</option>
+            <option value="connection-neural-normalized-search-4-6-1000" selected>Best AI (normalized baseline search 4/6/1000)</option>
           </select>
         </label>
         <label class="comparison-field" for="tuning-trials">

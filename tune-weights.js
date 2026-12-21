@@ -27,6 +27,7 @@ const MAX_PAIRS = 50;
 const MAX_WORKERS = 50;
 const DEFAULT_WORKERS = 10;
 const NEURAL_PLAYER_ID = "connection-neural-1";
+const GAME_PLAYER_ID = "connection-neural-normalized-search-4-6-1000";
 const NEURAL_INPUT_NAMES = NeuralPlayer.getInputNames();
 
 function parseInteger(value, name, minimum, maximum) {
@@ -79,9 +80,9 @@ function parseArgs(args) {
 function normalizeOptions(options) {
   options = options || {};
   const playerId = options.playerId || "connection-heuristic-1";
-  if (playerId !== NEURAL_PLAYER_ID &&
+  if (playerId !== NEURAL_PLAYER_ID && playerId !== GAME_PLAYER_ID &&
       !Object.prototype.hasOwnProperty.call(DEFAULT_WEIGHTS, playerId)) {
-    throw new Error("Choose a connection heuristic or the neural evaluator to tune.");
+    throw new Error("Choose a connection heuristic or the neural evaluator or Best AI to tune.");
   }
   const trials = options.trials === undefined ? 8 : options.trials;
   const pairs = options.pairs === undefined ? 2 : options.pairs;
@@ -92,8 +93,8 @@ function normalizeOptions(options) {
   const maxPlies = options.maxPlies === undefined
     ? Tournament.DEFAULT_MAX_PLIES
     : options.maxPlies;
-  if (trials === null && playerId !== NEURAL_PLAYER_ID) {
-    throw new Error("Continuous tuning is only available for the neural evaluator.");
+  if (trials === null && playerId !== NEURAL_PLAYER_ID && playerId !== GAME_PLAYER_ID) {
+    throw new Error("Continuous tuning is only available for the neural evaluator or Best AI.");
   }
   if (trials !== null &&
       (!Number.isInteger(trials) || trials < 1 || trials > MAX_TRIALS)) {
@@ -478,17 +479,19 @@ function runParallelTournament(options, workerCount) {
 
 async function tune(options) {
   const settings = normalizeOptions(options);
-  const isNeural = settings.playerId === NEURAL_PLAYER_ID;
+  const isGamePlayer = settings.playerId === GAME_PLAYER_ID;
+  const isNeural = settings.playerId === NEURAL_PLAYER_ID || isGamePlayer;
   const baselineWeights = isNeural ? null : DEFAULT_WEIGHTS[settings.playerId];
   const baselineModel = isNeural
     ? NeuralPlayer.validateModel(options && options.baselineModel ||
-      NeuralPlayer.createInitialModel())
+      (isGamePlayer ? Tournament.PLAYERS[GAME_PLAYER_ID].getModel() : NeuralPlayer.createInitialModel()))
     : null;
   let currentBaselineModel = isNeural ? copyModel(baselineModel) : null;
   let baselineCandidateIndex = null;
-  const championId = isNeural ? "connection-neural-baseline" : settings.playerId;
-  const challengerId = isNeural
-    ? NEURAL_PLAYER_ID
+  const championId = isGamePlayer ? GAME_PLAYER_ID + "-tuning-baseline"
+    : isNeural ? "connection-neural-baseline" : settings.playerId;
+  const challengerId = isGamePlayer ? GAME_PLAYER_ID + "-tuning-candidate"
+    : isNeural ? NEURAL_PLAYER_ID
     : settings.playerId === "connection-heuristic-1"
       ? "connection-heuristic-2-defense"
       : "connection-heuristic-1";
@@ -692,7 +695,8 @@ async function tune(options) {
   const result = {
     playerId: settings.playerId,
     opponentId: championId,
-    opponentName: isNeural ? "Neural evaluator baseline" : Tournament.PLAYERS[championId].name,
+    opponentName: isGamePlayer ? "Best AI tuning baseline"
+      : isNeural ? "Neural evaluator baseline" : Tournament.PLAYERS[championId].name,
     seed: settings.seed,
     pairsPerCandidate: settings.pairs,
     workerCount: settings.workerCount,

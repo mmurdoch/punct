@@ -202,6 +202,31 @@ test("the normalized finalist uses its frozen model and full search budget", fun
     "11aad5785c39e4feb6cdf9b4597051699626ffe5cfdfbe47f7a815dec760dc30");
 });
 
+test("Best AI tuning players use candidate models without changing the Game player", function (context) {
+  const search = ComputerPlayers.PLAYERS["connection-neural-search-1"];
+  const best = ComputerPlayers.PLAYERS["connection-neural-normalized-search-4-6-1000"];
+  const call = context.mock.method(search, "chooseAction", function () { return "search"; });
+  const model = best.getModel();
+  model.hiddenWeights[0][0] += 1;
+  for (const role of ["baseline", "candidate"]) {
+    const tuningPlayer = ComputerPlayers.PLAYERS[best.id + "-tuning-" + role];
+    assert.equal(tuningPlayer.hidden, true);
+    tuningPlayer.chooseAction({}, "white", {
+      model: model, rootWidth: 1, searchDepth: 1, nodeLimit: 1
+    });
+    const options = call.mock.calls.at(-1).arguments[2];
+    assert.equal(options.model, model);
+    assert.equal(options.rootWidth, 4);
+    assert.equal(options.searchDepth, 6);
+    assert.equal(options.nodeLimit, 1000);
+    assert.equal(options.checkImmediateWins, true);
+    assert.equal(options.checkImmediateDefenses, true);
+  }
+  best.chooseAction({}, "white", { model: model });
+  assert.notDeepEqual(call.mock.calls.at(-1).arguments[2].model, model);
+  assert.notDeepEqual(best.getModel(), model);
+});
+
 test("the normalized finalist finds an immediate win omitted by sampled candidates", function () {
   const state = Game.createInitialState();
   const moves = [
