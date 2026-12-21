@@ -79,6 +79,7 @@ function createApp(startingPlayer, finishOnMove) {
   document.getElementById("white-player").value = "human";
   document.getElementById("black-player").value = "human";
   document.getElementById("ai-thinking").hidden = true;
+  document.getElementById("human-thinking").hidden = true;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8"),
     { document: document, window: window, Worker: Worker });
   return {
@@ -180,7 +181,7 @@ test("game-over message can be dismissed without changing the finished game", as
   assert.equal(app.elements.get("history-count").textContent, "1");
 });
 
-test("thinking indicator hides after an AI move and on a new human game", async function () {
+test("thinking indicator switches to the human after an AI move and on a new human game", async function () {
   const app = createApp("black");
   const white = app.elements.get("white-player");
   const black = app.elements.get("black-player");
@@ -195,7 +196,8 @@ test("thinking indicator hides after an AI move and on a new human game", async 
   app.workers[0].onmessage({ data: { action: action } });
   await turn;
   assert.equal(thinking.hidden, true);
-  assert.equal(app.activeIntervals(), 0);
+  assert.equal(app.elements.get("human-thinking").hidden, false);
+  assert.equal(app.activeIntervals(), 1);
   white.value = "ai";
   white.events.change();
   assert.equal(thinking.hidden, false);
@@ -203,7 +205,49 @@ test("thinking indicator hides after an AI move and on a new human game", async 
   white.value = "human";
   white.events.change();
   assert.equal(thinking.hidden, true);
-  assert.equal(app.activeIntervals(), 0);
+  assert.equal(app.elements.get("human-thinking").hidden, false);
+  assert.equal(app.activeIntervals(), 1);
+});
+
+test("human thinking time starts on load, continues during selection, and resets each turn", function () {
+  const app = createApp();
+  const human = app.elements.get("human-thinking");
+  const time = app.elements.get("human-thinking-time");
+  assert.equal(human.hidden, false);
+  assert.equal(time.textContent, "0s");
+  app.advanceClock(2500);
+  assert.equal(time.textContent, "2s");
+  app.elements.get("reserve-list").children[0].events.click();
+  app.advanceClock(1200);
+  assert.equal(time.textContent, "3s");
+  app.elements.get("board").events.click({
+    target: { closest: function () { return { getAttribute: function () { return "-5,0"; } }; } }
+  });
+  app.elements.get("confirm-action").events.click();
+  assert.equal(human.hidden, false);
+  assert.equal(time.textContent, "0s");
+  assert.equal(app.activeIntervals(), 1);
+  app.advanceClock(2000);
+  assert.equal(time.textContent, "2s");
+  app.elements.get("new-game-top").events.click();
+  assert.equal(time.textContent, "0s");
+  assert.equal(app.activeIntervals(), 1);
+});
+
+test("human thinking switches to AI and stops when a human move ends the game", function () {
+  for (const finishOnMove of [false, true]) {
+    const app = createApp("white", finishOnMove);
+    app.elements.get("black-player").value = "ai";
+    app.elements.get("black-player").events.change();
+    app.elements.get("reserve-list").children[0].events.click();
+    app.elements.get("board").events.click({
+      target: { closest: function () { return { getAttribute: function () { return "-5,0"; } }; } }
+    });
+    app.elements.get("confirm-action").events.click();
+    assert.equal(app.elements.get("human-thinking").hidden, true);
+    assert.equal(app.elements.get("ai-thinking").hidden, finishOnMove);
+    assert.equal(app.activeIntervals(), finishOnMove ? 0 : 1);
+  }
 });
 
 test("thinking time resets for consecutive computer turns", async function () {

@@ -25,6 +25,8 @@
     aiControl: document.getElementById("ai-control"),
     aiThinking: document.getElementById("ai-thinking"),
     aiThinkingTime: document.getElementById("ai-thinking-time"),
+    humanThinking: document.getElementById("human-thinking"),
+    humanThinkingTime: document.getElementById("human-thinking-time"),
     status: document.getElementById("status-message"),
     turnTitle: document.getElementById("turn-title"),
     turnIndicator: document.getElementById("turn-indicator"),
@@ -817,7 +819,7 @@
     history.push({ player: player, text: description });
     activeAction = null;
     render();
-    if (!isGameOver()) scheduleComputerTurn();
+    scheduleComputerTurn();
   }
 
   function chooseFinalistAction(position, player) {
@@ -856,20 +858,29 @@
     if (thinkingTimer !== null) window.clearInterval(thinkingTimer);
     thinkingTimer = null;
     elements.aiThinking.hidden = true;
+    elements.humanThinking.hidden = true;
+  }
+
+  function startThinking(indicator, time) {
+    const startedAt = window.performance.now();
+    time.textContent = "0s";
+    indicator.hidden = false;
+    thinkingTimer = window.setInterval(function () {
+      time.textContent = Math.floor((window.performance.now() - startedAt) / 1000) + "s";
+    }, 1000);
   }
 
   function scheduleComputerTurn() {
     if (aiTimer) window.clearTimeout(aiTimer);
+    aiTimer = null;
     stopThinking();
-    if (isGameOver() || aiPaused || !isComputer(state.turn)) {
+    if (isGameOver()) return;
+    if (!isComputer(state.turn)) {
+      startThinking(elements.humanThinking, elements.humanThinkingTime);
       return;
     }
-    const startedAt = window.performance.now();
-    elements.aiThinkingTime.textContent = "0s";
-    elements.aiThinking.hidden = false;
-    thinkingTimer = window.setInterval(function () {
-      elements.aiThinkingTime.textContent = Math.floor((window.performance.now() - startedAt) / 1000) + "s";
-    }, 1000);
+    if (aiPaused) return;
+    startThinking(elements.aiThinking, elements.aiThinkingTime);
     aiTimer = window.setTimeout(async function () {
       aiTimer = null;
       const currentState = state;
@@ -986,9 +997,9 @@
     if (aiTimer) window.clearTimeout(aiTimer);
     aiTimer = null;
     if (cancelSearch) cancelSearch();
-    stopThinking();
+    if (isComputer(state.turn) || isGameOver()) stopThinking();
     render();
-    if (!aiPaused) scheduleComputerTurn();
+    if (!aiPaused && isComputer(state.turn)) scheduleComputerTurn();
   });
 
   elements.recordStorageStatus.textContent =
@@ -1019,4 +1030,5 @@
     elements.recordStorageStatus.textContent = storageWarning;
   });
   render();
+  scheduleComputerTurn();
 })();
