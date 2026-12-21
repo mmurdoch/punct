@@ -2,17 +2,18 @@
   "use strict";
 
   const isNode = typeof module !== "undefined" && module.exports;
+  const Game = root.PunctGame || (isNode ? require("../game.js") : null);
   const Shared = root.PunctComputerPlayerShared || (isNode ? require("./shared.js") : null);
   const Neural = isNode
     ? require("./neural.js")
     : root.PunctComputerPlayerModules["connection-neural-1"];
-  const player = factory(Shared, Neural);
+  const player = factory(Game, Shared, Neural);
   if (isNode) module.exports = player;
   if (root) {
     root.PunctComputerPlayerModules = root.PunctComputerPlayerModules || Object.create(null);
     root.PunctComputerPlayerModules[player.id] = player;
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function (Shared, Neural) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (Game, Shared, Neural) {
   "use strict";
 
   const WIN_SCORE = 100000;
@@ -135,6 +136,42 @@
     if (terminal(rootMoves[0].state, 1) === WIN_SCORE - 1) return rootMoves[0].action;
     const selected = rootMoves.slice(0, rootWidth);
     let bestAction = selected[0].action;
+    if (options.checkImmediateDefenses) {
+      function isSafe(move) {
+        const outcome = terminal(move.state, 1);
+        return outcome === null
+          ? !Shared.findImmediateWinningAction(move.state, move.state.turn)
+          : outcome >= 0;
+      }
+
+      const shortlistedDefense = selected.find(isSafe);
+      if (shortlistedDefense) {
+        bestAction = shortlistedDefense.action;
+      } else {
+        let defense = rootMoves.slice(rootWidth).find(isSafe);
+        if (!defense) {
+          const seen = new Set(rootMoves.map(function (move) {
+            return JSON.stringify(move.action);
+          }));
+          const actions = Shared.generateCandidates(state, player, random, true);
+          for (const action of actions) {
+            if (seen.has(JSON.stringify(action))) continue;
+            const trial = Game.cloneState(state);
+            const result = Game.applyAction(trial, action, player);
+            if (!result.valid) throw new Error("Generated invalid defense: " + result.reason);
+            const move = { action: action, state: trial };
+            if (isSafe(move)) {
+              defense = move;
+              break;
+            }
+          }
+        }
+        if (defense) {
+          selected[selected.length - 1] = defense;
+          bestAction = defense.action;
+        }
+      }
+    }
     for (let depth = 2; depth <= maxDepth; depth += 1) {
       let alpha = -Infinity;
       let iterationAction = null;

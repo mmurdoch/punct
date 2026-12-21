@@ -193,9 +193,10 @@ test("the normalized finalist uses its frozen model and full search budget", fun
   assert.deepEqual(
     { rootWidth: options.rootWidth, searchDepth: options.searchDepth, nodeLimit: options.nodeLimit,
       nodeBudgetOnly: options.nodeBudgetOnly, checkImmediateWins: options.checkImmediateWins,
+      checkImmediateDefenses: options.checkImmediateDefenses,
       random: options.random },
     { rootWidth: 4, searchDepth: 6, nodeLimit: 1000, nodeBudgetOnly: true,
-      checkImmediateWins: true, random: random }
+      checkImmediateWins: true, checkImmediateDefenses: true, random: random }
   );
   assert.equal(crypto.createHash("sha256").update(JSON.stringify(options.model)).digest("hex"),
     "11aad5785c39e4feb6cdf9b4597051699626ffe5cfdfbe47f7a815dec760dc30");
@@ -231,6 +232,82 @@ test("the normalized finalist finds an immediate win omitted by sampled candidat
   assert.deepEqual(state, before);
   assert.equal(Game.applyAction(state, action, "white").valid, true);
   assert.equal(state.winner, "white");
+});
+
+test("the normalized finalist finds a defense outside its losing shortlist", function () {
+  const state = Game.createInitialState();
+  const moves = [
+    ["W-angle-middle-0", 4, 0, 0], ["B-angle-end-b-0", 4, 2, 2],
+    ["W-line-end-0", 3, 2, 1], ["B-line-end-0", 3, 5, 3],
+    ["W-triangle-0", 4, 3, 0], ["B-line-middle-0", -1, 6, 5],
+    ["W-line-end-1", 3, -1, 4], ["B-line-end-1", -8, 7, 0],
+    ["W-line-end-2", -3, 2, 3], ["B-angle-end-a-0", -5, 7, 0],
+    ["W-line-end-3", 5, 0, 0], ["B-line-middle-1", -7, 3, 1],
+    ["W-angle-end-a-0", -6, -2, 0], ["B-line-end-2", -6, 4, 2],
+    ["W-angle-end-a-1", -5, 0, 0], ["B-angle-end-b-1", -6, 1, 0],
+    ["W-line-end-2", -1, 0, 3, "move"]
+  ];
+  moves.forEach(function ([pieceId, q, r, orientation, type]) {
+    const result = Game.applyAction(state, {
+      type: type || "place", pieceId: pieceId, anchor: { q: q, r: r }, orientation: orientation
+    }, state.turn);
+    assert.equal(result.valid, true, result.reason);
+  });
+  const before = Game.cloneState(state);
+  for (const seed of [1, 2, 3]) {
+    const action = ComputerPlayers.PLAYERS["connection-neural-normalized-search-4-6-1000"]
+      .chooseAction(state, "black", { random: Tournament.createRandom(seed) });
+    assert.deepEqual(state, before);
+    const trial = Game.cloneState(state);
+    const result = Game.applyAction(trial, action, "black");
+    assert.equal(result.valid, true, result.reason);
+    assert.equal(ComputerPlayerShared.findImmediateWinningAction(trial, "white"), null);
+  }
+});
+
+test("defense fallback considers moves outside the sampled candidates", function (context) {
+  const state = Game.createInitialState();
+  const unsafe = {
+    type: "place", pieceId: "W-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0
+  };
+  const safe = {
+    type: "place", pieceId: "W-line-middle-0", anchor: { q: 5, r: -3 }, orientation: 0
+  };
+  const unsafeState = Game.cloneState(state);
+  assert.equal(Game.applyAction(unsafeState, unsafe, "white").valid, true);
+  const features = ComputerPlayerShared.extractPositionFeatures(unsafeState, "white");
+  context.mock.method(ComputerPlayerShared, "rankActions", function (position) {
+    return position === state ? [{ action: unsafe, state: unsafeState, features: features }] : [];
+  });
+  let candidates = [unsafe, safe];
+  const generate = context.mock.method(ComputerPlayerShared, "generateCandidates", function () {
+    return candidates;
+  });
+  context.mock.method(ComputerPlayerShared, "findImmediateWinningAction", function (position) {
+    return position.lastAction && position.lastAction.anchor.r === 0 ? { type: "win" } : null;
+  });
+  const action = ComputerPlayers.PLAYERS["connection-neural-search-1"].chooseAction(state, "white", {
+    random: Tournament.createRandom(1), rootWidth: 1, searchDepth: 2, nodeLimit: 1,
+    checkImmediateWins: true, checkImmediateDefenses: true
+  });
+  assert.deepEqual(action, safe);
+  assert.equal(generate.mock.calls[0].arguments[3], true);
+  candidates = [unsafe];
+  assert.deepEqual(ComputerPlayers.PLAYERS["connection-neural-search-1"].chooseAction(state, "white", {
+    random: Tournament.createRandom(1), rootWidth: 1, searchDepth: 2, nodeLimit: 1,
+    checkImmediateWins: true, checkImmediateDefenses: true
+  }), unsafe);
+});
+
+test("complete candidate generation includes legal moves omitted by sampling", function () {
+  const state = Game.createInitialState();
+  const sampled = ComputerPlayerShared.generateCandidates(state, "white", Tournament.createRandom(1));
+  const all = ComputerPlayerShared.generateCandidates(state, "white", Tournament.createRandom(1), true);
+  const sampledKeys = new Set(sampled.map(JSON.stringify));
+  assert.ok(all.length > 700);
+  const extra = all.find(function (action) { return !sampledKeys.has(JSON.stringify(action)); });
+  assert.ok(extra);
+  assert.equal(Game.validateAction(state, extra, "white").valid, true);
 });
 
 test("the immediate-win check finds placements and does not invent an opening win", function () {
@@ -300,6 +377,30 @@ test("neural search recognizes an opponent's immediate win beyond its sampled re
   assert.ok(check.mock.calls.some(function (call) {
     return call.arguments[0] === unsafe && call.arguments[1] === "black";
   }));
+});
+
+test("defense survives an incomplete search iteration", function (context) {
+  const search = ComputerPlayers.PLAYERS["connection-neural-search-1"];
+  const state = Game.createInitialState();
+  const unsafe = Game.cloneState(state);
+  const safe = Game.cloneState(state);
+  unsafe.turn = "black";
+  safe.turn = "black";
+  const features = ComputerPlayerShared.extractPositionFeatures(state, "white");
+  const unsafeAction = { type: "unsafe" };
+  const safeAction = { type: "safe" };
+  context.mock.method(ComputerPlayerShared, "rankActions", function (position) {
+    return position === state ? [
+      { action: unsafeAction, state: unsafe, features: features },
+      { action: safeAction, state: safe, features: features }
+    ] : [];
+  });
+  context.mock.method(ComputerPlayerShared, "findImmediateWinningAction",
+    function (position) { return position === unsafe ? { type: "win" } : null; });
+  assert.equal(search.chooseAction(state, "white", {
+    random: Tournament.createRandom(1), rootWidth: 2, searchDepth: 2, nodeLimit: 1,
+    checkImmediateWins: true, checkImmediateDefenses: true
+  }), safeAction);
 });
 
 test("neural-guided search makes deterministic legal moves and takes immediate wins", function () {

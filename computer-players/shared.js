@@ -60,13 +60,15 @@
     return player === "white" ? "black" : "white";
   }
 
-  function generateCandidates(state, player, random) {
+  function generateCandidates(state, player, random, includeAll) {
     random = random || Math.random;
     const candidateAnchors = Object.create(null);
     const occupied = Game.BOARD.filter(function (cell) {
       return !!Game.getTop(state, cell.key);
     });
-    if (occupied.length === 0) {
+    if (includeAll) {
+      Game.BOARD.forEach(function (cell) { candidateAnchors[cell.key] = cell; });
+    } else if (occupied.length === 0) {
       const shuffled = Game.BOARD.slice().sort(function () { return random() - 0.5; });
       shuffled.slice(0, 30).forEach(function (cell) { candidateAnchors[cell.key] = cell; });
     } else {
@@ -151,7 +153,7 @@
       }
     });
 
-    if (actions.length > 700) {
+    if (!includeAll && actions.length > 700) {
       const urgent = [];
       const rest = [];
       actions.forEach(function (action) {

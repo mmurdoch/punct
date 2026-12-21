@@ -90,6 +90,7 @@
             <span class="best-ai-label">THE LOOKAHEAD</span>
             <h3>Search possible replies</h3>
             <p>Search up to four top-ranked first moves, then up to two moves per position, alternating between the player and opponent. Immediate wins are also checked at non-leaf positions.</p>
+            <p>If every shortlisted first move allows an immediate opponent win, check the remaining sampled moves and then all legal moves for a defense. Add a defense to the shortlist if one exists.</p>
             <p>Alpha-beta pruning skips branches that cannot improve the choice; a transposition table reuses previously searched positions. The same neural network scores positions throughout the search.</p>
           </div>
           <span class="best-ai-tag">UP TO 6 PLIES · 1,000 NODES</span>
@@ -105,7 +106,7 @@
         </div>
       </div>
       <div class="best-ai-notes">
-        <p><strong>Why the limits?</strong> The search deepens one ply at a time and stops at its node budget. Sampling and narrow search mean it can miss defensive moves.</p>
+        <p><strong>Why the limits?</strong> The search deepens one ply at a time and stops at its node budget. The immediate-defense check can take longer and does not guarantee safety against later threats.</p>
         <p><strong>About the model.</strong> Best AI uses a frozen finalist model. The Neural network page shows the current active model, which may have different weights. “Best” is a name, not a guarantee of playing strength.</p>
       </div>
     </section>
