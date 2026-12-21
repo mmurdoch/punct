@@ -18,9 +18,9 @@ Older browser-local game and comparison records are imported automatically when 
 
 ## Play
 
-Choose human vs. human, human vs. computer, or computer vs. computer from **Game setup**. For a move, select a reserve piece or an uncovered piece already on the board, choose its PÜNCT space, rotate as needed, and confirm.
+Choose **Human** or **AI** independently for White and Black in **Game setup**. For a move, select a reserve piece or an uncovered piece already on the board, choose its PÜNCT space, rotate as needed, and confirm.
 
-Choose each computer-controlled side's player in **Game setup**. Human-vs-computer games let you select Black's computer; computer-vs-computer games let you choose one for each color. The default selection is the **Balanced connection heuristic**. A badge on the board shows when the computer is thinking. In computer-vs-computer mode, use **Pause computers** to stop between turns. If all pieces are played without a connection, the secondary space-control tiebreaker counts only the central hexagon.
+Each AI-controlled side uses **Best AI (normalized baseline search 4/6/1000)**. A badge on the board shows when the computer is thinking. In computer-vs-computer mode, use **Pause computers** to stop between turns. If all pieces are played without a connection, the secondary space-control tiebreaker counts only the central hexagon.
 
 **Best AI (normalized baseline search 4/6/1000)** is the saved tuning finalist, with its own fixed model and up-to-six-ply, 1,000-node search. It checks for immediate wins without the normal candidate-sampling limit at the root and non-leaf search positions. This does not guarantee that the search considers every defensive move. It is independent of later tuning or promotion and can take several minutes per move. Search runs in the background so the game controls stay responsive. Pausing during a search cancels it; resuming starts that move's search again. Its validation was inconclusive; the name is not a guarantee that it is the strongest player.
 
@@ -32,11 +32,11 @@ The **AI tuning** page runs a fixed, parallel experiment: baseline comparisons; 
 
 The page displays exploratory leaders, per-comparison win/draw/loss counts, incomplete games, 95% confidence sequences, parameter counts and median action time. Download the JSON evidence for models, mutations, configurations, seeds, individual game records and the promotion decision. The two final opponents are those against which the snapshotted active player had the lowest scores in the baseline benchmark; validation fails if fewer than two opponents have scored pairs. The finalist is automatically promoted if its combined final score exceeds 50%, each opponent has at least one scored pair, and the active player has not changed. Unfinished pairs are excluded, which can bias results. This rule does not require statistical significance: screening involves multiple comparisons and even fresh-seed validation can be inconclusive.
 
-Select **Best neural player** in a game or comparison to use the promoted model and player configuration. Search finalists use their selected node budget in regular games without the ordinary time limit, so moves may take longer. The model and search configuration are saved in SQLite, not written to source defaults. **Undo promotion** restores the pre-run player only if the promoted player is still active. The separate **Player tuning** panel retains its existing automatic neural-model promotion behavior.
+Select **Best neural player** in a comparison to use the promoted model and player configuration. The model and search configuration are saved in SQLite, not written to source defaults. **Undo promotion** restores the pre-run player only if the promoted player is still active. The separate **Player tuning** panel retains its existing automatic neural-model promotion behavior.
 
 ### Available computer players
 
-- **Balanced connection heuristic** (`connection-heuristic-1`): evaluates each candidate move with shortest-connection costs and central-space control. This is the default in regular play.
+- **Balanced connection heuristic** (`connection-heuristic-1`): evaluates each candidate move with shortest-connection costs and central-space control.
 - **Defensive connection heuristic** (`connection-heuristic-2-defense`): uses the same one-move evaluation with greater weight on disrupting the opponent and controlling central spaces.
 - **Neural connection evaluator** (`connection-neural-1`): scores candidate positions with a small 14-input, 12-unit ReLU network, initialized with the current best tuned parameters. Open **Neural network** to visualize the active model's nodes, weights, and biases.
 - **Neural-guided alpha-beta search** (`connection-neural-search-1`): ranks candidate moves and evaluates search leaves using the neural model. Seeded games use a deterministic node limit; regular play also uses a time budget. This player has not yet been validated as stronger than the existing players.

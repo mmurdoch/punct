@@ -8,10 +8,11 @@ const vm = require("node:vm");
 const Game = require("../game.js");
 const ComputerPlayers = require("../computer-players/index.js");
 
-function createApp(startingPlayer, request) {
+function createApp(startingPlayer) {
   const elements = new Map();
   const timers = new Map();
   const workers = [];
+  const records = [];
   let nextTimer = 0;
   function element() {
     return {
@@ -43,8 +44,7 @@ function createApp(startingPlayer, request) {
     PunctComputerPlayers: ComputerPlayers,
     PunctStorage: {
       migrateLegacyStorage: function () { return Promise.resolve(); },
-      saveRecord: function () { return Promise.resolve(); },
-      request: request
+      saveRecord: function (record) { records.push(record); return Promise.resolve(); }
     },
     sessionStorage: { getItem: function () { return null; }, setItem: function () {} },
     setTimeout: function (callback) { timers.set(++nextTimer, callback); return nextTimer; },
@@ -52,16 +52,18 @@ function createApp(startingPlayer, request) {
   };
   class Worker {
     constructor() { workers.push(this); }
-    postMessage() {}
+    postMessage(message) { this.message = message; }
     terminate() { this.terminated = true; }
   }
-  document.getElementById("game-mode").value = "human-human";
+  document.getElementById("white-player").value = "human";
+  document.getElementById("black-player").value = "human";
   document.getElementById("ai-thinking").hidden = true;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8"),
     { document: document, window: window, Worker: Worker });
   return {
     elements: elements,
     workers: workers,
+    records: records,
     runTimer: function () {
       const [id, callback] = timers.entries().next().value;
       timers.delete(id);
@@ -72,13 +74,15 @@ function createApp(startingPlayer, request) {
 
 test("thinking indicator follows pause, resume, and worker errors", async function () {
   const app = createApp();
-  const mode = app.elements.get("game-mode");
+  const white = app.elements.get("white-player");
+  const black = app.elements.get("black-player");
   const thinking = app.elements.get("ai-thinking");
   const control = app.elements.get("ai-control");
   assert.equal(thinking.hidden, true);
-  app.elements.get("white-computer-player").value = "connection-neural-normalized-search-4-6-1000";
-  mode.value = "ai-ai";
-  mode.events.change();
+  black.value = "ai";
+  black.events.change();
+  white.value = "ai";
+  white.events.change();
   assert.equal(thinking.hidden, false);
   const firstTurn = app.runTimer();
   control.events.click();
@@ -96,11 +100,11 @@ test("thinking indicator follows pause, resume, and worker errors", async functi
 
 test("thinking indicator hides after an AI move and on a new human game", async function () {
   const app = createApp("black");
-  const mode = app.elements.get("game-mode");
+  const white = app.elements.get("white-player");
+  const black = app.elements.get("black-player");
   const thinking = app.elements.get("ai-thinking");
-  app.elements.get("black-computer-player").value = "connection-neural-normalized-search-4-6-1000";
-  mode.value = "human-ai";
-  mode.events.change();
+  black.value = "ai";
+  black.events.change();
   const turn = app.runTimer();
   const position = Game.createInitialState();
   position.turn = "black";
@@ -109,31 +113,48 @@ test("thinking indicator hides after an AI move and on a new human game", async 
   app.workers[0].onmessage({ data: { action: action } });
   await turn;
   assert.equal(thinking.hidden, true);
-  mode.value = "ai-ai";
-  mode.events.change();
+  white.value = "ai";
+  white.events.change();
   assert.equal(thinking.hidden, false);
-  mode.value = "human-human";
-  mode.events.change();
+  black.value = "human";
+  white.value = "human";
+  white.events.change();
   assert.equal(thinking.hidden, true);
 });
 
-test("an obsolete model request cannot hide a new game's thinking indicator", async function () {
-  let rejectRequest;
-  const app = createApp("white", function () {
-    return new Promise(function (resolve, reject) { rejectRequest = reject; });
-  });
-  const mode = app.elements.get("game-mode");
-  const white = app.elements.get("white-computer-player");
+test("changing players cancels an active search and starts the new game", async function () {
+  const app = createApp();
+  const white = app.elements.get("white-player");
   const thinking = app.elements.get("ai-thinking");
-  white.value = "connection-neural-1";
-  mode.value = "ai-ai";
-  mode.events.change();
-  const oldTurn = app.runTimer();
-  white.value = "connection-neural-normalized-search-4-6-1000";
+  white.value = "ai";
   white.events.change();
-  assert.equal(thinking.hidden, false);
-  rejectRequest(new Error("obsolete request"));
+  const oldTurn = app.runTimer();
+  white.value = "human";
+  white.events.change();
   await oldTurn;
-  assert.equal(thinking.hidden, false);
-  assert.doesNotMatch(app.elements.get("status-message").textContent, /obsolete request/);
+  assert.equal(app.workers[0].terminated, true);
+  assert.equal(thinking.hidden, true);
+});
+
+test("either color can use the saved finalist and records identify the AI side", async function () {
+  for (const color of ["white", "black"]) {
+    const app = createApp(color);
+    const select = app.elements.get(color + "-player");
+    select.value = "ai";
+    select.events.change();
+    assert.equal(app.elements.get("ai-control").hidden, true);
+    const turn = app.runTimer();
+    assert.equal(app.workers[0].message.player, color);
+    const position = Game.createInitialState();
+    position.turn = color;
+    const action = { type: "place", pieceId: position.inventory[color][0], anchor: { q: -5, r: 0 }, orientation: 0 };
+    app.workers[0].onmessage({ data: { action: action } });
+    await turn;
+    await new Promise(function (resolve) { setImmediate(resolve); });
+    assert.equal(app.records[0].mode, "human-ai");
+    assert.equal(app.records[0].aiVersion, color + ":connection-neural-normalized-search-4-6-1000");
+    assert.match(app.records[0].players[color], /Best AI/);
+    assert.equal(app.records[0].players[color === "white" ? "black" : "white"], "human");
+    assert.equal(app.records[0].actions[0].controller, "computer");
+  }
 });

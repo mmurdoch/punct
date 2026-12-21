@@ -4,7 +4,6 @@
   const Game = window.PunctGame;
   const ComputerPlayers = window.PunctComputerPlayers;
   const Storage = window.PunctStorage;
-  const NeuralPlayer = ComputerPlayers.PLAYERS["connection-neural-1"];
   const SAVED_FINALIST_ID = "connection-neural-normalized-search-4-6-1000";
   const CURRENT_RECORD_KEY = "punct.standard.current-record.v1";
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -15,11 +14,8 @@
   const PIXELS_PER_STEP = 56;
   const elements = {
     board: document.getElementById("board"),
-    mode: document.getElementById("game-mode"),
-    whiteComputerPlayerField: document.getElementById("white-computer-player-field"),
-    blackComputerPlayerField: document.getElementById("black-computer-player-field"),
-    whiteComputerPlayer: document.getElementById("white-computer-player"),
-    blackComputerPlayer: document.getElementById("black-computer-player"),
+    whitePlayer: document.getElementById("white-player"),
+    blackPlayer: document.getElementById("black-player"),
     newGame: document.getElementById("new-game-top"),
     playAgain: document.getElementById("play-again"),
     whiteChip: document.getElementById("white-chip"),
@@ -51,7 +47,7 @@
   };
 
   let state = Game.createInitialState();
-  let gameMode = elements.mode.value;
+  let players = { white: elements.whitePlayer.value, black: elements.blackPlayer.value };
   let activeAction = null;
   let history = [];
   let currentRecord = null;
@@ -66,36 +62,13 @@
   }
 
   function isComputer(player) {
-    return gameMode === "ai-ai" || (gameMode === "human-ai" && player === "black");
+    return players[player] === "ai";
   }
 
-  function computerPlayerId(player) {
-    return player === "white"
-      ? elements.whiteComputerPlayer.value
-      : elements.blackComputerPlayer.value;
-  }
-
-  function computerPlayer(player) {
-    return ComputerPlayers.PLAYERS[computerPlayerId(player)];
-  }
-
-  function populateComputerPlayerSelects() {
-    const players = Object.keys(ComputerPlayers.PLAYERS).map(function (id) {
-      return ComputerPlayers.PLAYERS[id];
-    }).filter(function (player) {
-      return !player.hidden || player.id === SAVED_FINALIST_ID;
-    }).sort(function (left, right) {
-      return left.name.localeCompare(right.name);
-    });
-    [elements.whiteComputerPlayer, elements.blackComputerPlayer].forEach(function (select) {
-      players.forEach(function (player) {
-        const option = document.createElement("option");
-        option.value = player.id;
-        option.textContent = player.name;
-        select.appendChild(option);
-      });
-      select.value = ComputerPlayers.DEFAULT_PLAYER_ID;
-    });
+  function gameMode() {
+    if (isComputer("white") && isComputer("black")) return "ai-ai";
+    if (isComputer("white") || isComputer("black")) return "human-ai";
+    return "human-human";
   }
 
   function currentAction() {
@@ -628,15 +601,11 @@
     const playerType = isComputer(state.turn) ? "computer" : "player";
     elements.turnTitle.textContent = isGameOver() ? "Game complete" : label + " to move";
     elements.moveCount.textContent = "Move " + (Math.floor(state.moveCount / 2) + 1);
-    elements.aiControl.hidden = gameMode !== "ai-ai" || isGameOver();
+    elements.aiControl.hidden = gameMode() !== "ai-ai" || isGameOver();
     elements.aiControl.textContent = aiPaused ? "Resume computers" : "Pause computers";
-    elements.whiteComputerPlayerField.hidden = !isComputer("white");
-    elements.blackComputerPlayerField.hidden = !isComputer("black");
     if (!isGameOver() && isComputer(state.turn)) {
       updateStatus(aiPaused ? "Computer game paused." :
-        computerPlayerId(state.turn) === SAVED_FINALIST_ID
-          ? "Computer is choosing a move. This search can take several minutes."
-          : "Computer is choosing a move…");
+        "Computer is choosing a move. This search can take several minutes.");
     }
     else if (!isGameOver() && !activeAction) updateStatus(label + " (" + playerType + ") — place a piece or move one already in play.");
     elements.overlay.hidden = !isGameOver();
@@ -697,7 +666,7 @@
   function makeGameRecord() {
     const now = new Date().toISOString();
     const computerIds = ["white", "black"].filter(isComputer).map(function (player) {
-      return player + ":" + computerPlayerId(player);
+      return player + ":" + SAVED_FINALIST_ID;
     });
     return {
       schemaVersion: 1,
@@ -705,10 +674,10 @@
       ruleset: "standard",
       engineVersion: "2",
       aiVersion: computerIds.length ? computerIds.join(", ") : null,
-      mode: gameMode,
+      mode: gameMode(),
       players: {
-        white: isComputer("white") ? "computer (" + computerPlayer("white").name + ")" : "human",
-        black: isComputer("black") ? "computer (" + computerPlayer("black").name + ")" : "human"
+        white: isComputer("white") ? "computer (" + ComputerPlayers.PLAYERS[SAVED_FINALIST_ID].name + ")" : "human",
+        black: isComputer("black") ? "computer (" + ComputerPlayers.PLAYERS[SAVED_FINALIST_ID].name + ")" : "human"
       },
       startedAt: now,
       endedAt: null,
@@ -890,32 +859,9 @@
       aiTimer = null;
       const currentState = state;
       const player = state.turn;
-      const playerId = computerPlayerId(player);
-      let playerOptions = { playerId: playerId };
-      if (playerId === NeuralPlayer.id || playerId === "connection-neural-search-1" ||
-          playerId === "connection-neural-best") {
-        try {
-          const response = await Storage.request("/neural-model");
-          NeuralPlayer.setDefaultModel(response.model);
-          if (playerId === "connection-neural-best") {
-            playerOptions = Object.assign(playerOptions, response.search || {}, {
-              activePlayerId: response.playerId, nodeBudgetOnly: true
-            });
-          }
-        } catch (error) {
-          if (state !== currentState || state.turn !== player || aiPaused) return;
-          elements.aiThinking.hidden = true;
-          render();
-          updateStatus("Neural model could not be loaded: " + error.message);
-          return;
-        }
-      }
-      if (state !== currentState || state.turn !== player || aiPaused) return;
       let action;
       try {
-        action = playerId === SAVED_FINALIST_ID
-          ? await chooseFinalistAction(state, player)
-          : Game.chooseComputerAction(state, player, playerOptions);
+        action = await chooseFinalistAction(state, player);
       } catch (error) {
         if (state !== currentState || state.turn !== player || aiPaused) return;
         elements.aiThinking.hidden = true;
@@ -953,7 +899,7 @@
     if (cancelSearch) cancelSearch();
     elements.aiThinking.hidden = true;
     aiPaused = false;
-    gameMode = elements.mode.value;
+    players = { white: elements.whitePlayer.value, black: elements.blackPlayer.value };
     state = Game.createInitialState();
     currentRecord = makeGameRecord();
     try {
@@ -1004,9 +950,8 @@
   });
   elements.newGame.addEventListener("click", newGame);
   elements.playAgain.addEventListener("click", newGame);
-  elements.mode.addEventListener("change", newGame);
-  elements.whiteComputerPlayer.addEventListener("change", newGame);
-  elements.blackComputerPlayer.addEventListener("change", newGame);
+  elements.whitePlayer.addEventListener("change", newGame);
+  elements.blackPlayer.addEventListener("change", newGame);
   elements.aiControl.addEventListener("click", function () {
     aiPaused = !aiPaused;
     if (aiTimer) window.clearTimeout(aiTimer);
@@ -1019,7 +964,6 @@
 
   elements.recordStorageStatus.textContent =
     "Game records are saved in the local SQLite database.";
-  populateComputerPlayerSelects();
   let previousRecordId = null;
   try {
     previousRecordId = window.sessionStorage.getItem(CURRENT_RECORD_KEY);

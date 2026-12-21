@@ -38,10 +38,7 @@
       <button class="button button-quiet" id="new-game-top" type="button">New game</button>
     </header>
 
-    <section class="intro">
-      <div>
-        <p class="eyebrow">GIPF project · Standard rules</p>
-      </div>
+    <section class="intro game-intro">
       <p class="intro-copy">Connect opposite sides with your visible pieces. Place, move, rotate, and stack — every level can change the shape of the game.</p>
     </section>
 
@@ -92,23 +89,23 @@
             <h2>Game setup</h2>
             <span class="standard-pill">STANDARD</span>
           </div>
-          <label class="field-label" for="game-mode">Players</label>
-          <select id="game-mode" class="select-input">
-            <option value="human-human">Human vs. human</option>
-            <option value="human-ai">Human vs. computer</option>
-            <option value="ai-ai">Computer vs. computer</option>
-          </select>
           <div class="computer-player-fields">
-            <label id="white-computer-player-field" class="computer-player-field" hidden>
-              <span class="field-label">White computer player</span>
-              <select id="white-computer-player" class="select-input"></select>
+            <label class="computer-player-field">
+              <span class="field-label">White Player</span>
+              <select id="white-player" class="select-input">
+                <option value="human">Human</option>
+                <option value="ai">AI</option>
+              </select>
             </label>
-            <label id="black-computer-player-field" class="computer-player-field" hidden>
-              <span class="field-label">Black computer player</span>
-              <select id="black-computer-player" class="select-input"></select>
+            <label class="computer-player-field">
+              <span class="field-label">Black Player</span>
+              <select id="black-player" class="select-input">
+                <option value="human">Human</option>
+                <option value="ai">AI</option>
+              </select>
             </label>
           </div>
-          <p class="setup-note">Changing the mode or a computer player starts a new game.</p>
+          <p class="setup-note">Changing a player starts a new game.</p>
         </div>
 
         <div class="turn-card" id="turn-card">

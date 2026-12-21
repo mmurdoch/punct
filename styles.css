@@ -139,6 +139,7 @@ h1 em { color: var(--green); font-weight: 500; }
   font-size: 13px;
   line-height: 1.8;
 }
+.game-intro .intro-copy { width: 100%; margin: 0; }
 
 .game-layout {
   display: grid;
@@ -335,9 +336,8 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
   color: var(--ink);
   font-size: 11px;
 }
-.computer-player-fields { display: grid; gap: 10px; margin-top: 12px; }
+.computer-player-fields { display: grid; gap: 10px; }
 .computer-player-field { display: block; min-width: 0; }
-.computer-player-field[hidden] { display: none; }
 .setup-note { margin: 9px 0 0; color: var(--muted); font-size: 9px; line-height: 1.4; }
 .tournament-actions { display: flex; align-items: center; gap: 8px; }
 .tournament-actions .button { min-height: 34px; padding: 8px 10px; font-size: 10px; }
@@ -739,6 +739,7 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
   .topbar > .button { padding: 8px 9px; font-size: 10px; }
   .intro { padding: 40px 0 27px; display: block; }
   .intro-copy { width: min(420px, 100%); margin: 16px 0 0; }
+  .game-intro .intro-copy { width: 100%; margin: 0; }
   .game-layout { grid-template-columns: 1fr; }
   .board-panel { padding: 13px 10px 12px; }
   .board-wrap { margin-top: 8px; }
