@@ -24,6 +24,8 @@ Each AI-controlled side uses **Best AI (normalized baseline search 4/6/1000)**. 
 
 **Best AI (normalized baseline search 4/6/1000)** is the saved tuning finalist, with its own fixed model and up-to-six-ply, 1,000-node search. It checks for immediate wins without the normal candidate-sampling limit at the root and non-leaf search positions. This does not guarantee that the search considers every defensive move. It is independent of later tuning or promotion and can take several minutes per move. Search runs in the background so the game controls stay responsive. Pausing during a search cancels it; resuming starts that move's search again. Its validation was inconclusive; the name is not a guarantee that it is the strongest player.
 
+Open **Best AI** for a visual guide to its decision process. Its neural-network link opens the separately active model, which may differ from Best AI's frozen model.
+
 ## AI comparison
 
 Open **AI comparison** to run reproducible champion/challenger matches. Each color-swapped pair uses the same seed. Up to 1,000 pairs can be run at once; unfinished games are reported separately at the 200-ply limit. Results include color-specific wins, individual-game duration, median measured AI action time per ply, total wall-clock run duration, and whether a game was won by connecting opposite sides or by central-hexagon control. The selected worker count is remembered for future comparisons.
