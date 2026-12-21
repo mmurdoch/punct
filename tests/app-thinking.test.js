@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const Game = require("../game.js");
 const ComputerPlayers = require("../computer-players/index.js");
 
-function createApp(startingPlayer) {
+function createApp(startingPlayer, finishOnMove) {
   const elements = new Map();
   const timers = new Map();
   const intervals = new Map();
@@ -23,10 +23,14 @@ function createApp(startingPlayer) {
       setAttribute: function () {},
       appendChild: function (child) { this.children.push(child); },
       replaceChildren: function () { this.children = []; },
+      contains: function (child) { return this.children.includes(child); },
+      focus: function () { this.focused = true; },
       addEventListener: function (name, handler) { this.events[name] = handler; }
     };
   }
   const document = {
+    events: {},
+    addEventListener: function (name, handler) { this.events[name] = handler; },
     getElementById: function (id) {
       if (!elements.has(id)) elements.set(id, element());
       return elements.get(id);
@@ -39,6 +43,18 @@ function createApp(startingPlayer) {
       const state = Game.createInitialState();
       state.turn = startingPlayer || "white";
       return state;
+    },
+    applyAction: function (state, action, player) {
+      const result = Game.applyAction(state, action, player);
+      if (result.valid && finishOnMove) {
+        state.winner = player;
+        state.result = "White wins";
+      }
+      return result;
+    },
+    getOutcome: function (state) {
+      if (finishOnMove && state.result) return { winner: state.winner, result: state.result };
+      return Game.getOutcome(state);
     }
   });
   const window = {
@@ -67,6 +83,7 @@ function createApp(startingPlayer) {
     { document: document, window: window, Worker: Worker });
   return {
     elements: elements,
+    document: document,
     workers: workers,
     records: records,
     advanceClock: function (milliseconds) {
@@ -114,6 +131,53 @@ test("thinking indicator follows pause, resume, and worker errors", async functi
   assert.equal(thinking.hidden, true);
   assert.equal(app.activeIntervals(), 0);
   assert.match(app.elements.get("status-message").textContent, /search failed/);
+});
+
+test("game-over message can be dismissed without changing the finished game", async function () {
+  const app = createApp("white", true);
+  const white = app.elements.get("white-player");
+  const overlay = app.elements.get("board-overlay");
+  const action = {
+    type: "place", pieceId: Game.createInitialState().inventory.white[0],
+    anchor: { q: -5, r: 0 }, orientation: 0
+  };
+  async function finishGame() {
+    white.value = "ai";
+    white.events.change();
+    const turn = app.runTimer();
+    app.workers[app.workers.length - 1].onmessage({ data: { action: action } });
+    await turn;
+  }
+
+  await finishGame();
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.equal(overlay.hidden, false);
+  assert.equal(app.elements.get("result-text").textContent, "White wins");
+  assert.equal(app.records[0].status, "completed");
+  assert.equal(app.records[0].actions.length, 1);
+  app.document.events.keydown({ key: "Enter" });
+  assert.equal(overlay.hidden, false);
+  overlay.appendChild(app.elements.get("close-result"));
+  app.document.activeElement = app.elements.get("close-result");
+  app.elements.get("close-result").events.click();
+  assert.equal(overlay.hidden, true);
+  assert.equal(app.elements.get("new-game-top").focused, true);
+  app.elements.get("board").events.click({
+    target: { closest: function () { return { getAttribute: function () { return "-5,0"; } }; } }
+  });
+  app.elements.get("ai-control").events.click();
+  assert.equal(overlay.hidden, true);
+  assert.equal(app.elements.get("turn-title").textContent, "Game complete");
+  assert.equal(app.elements.get("history-count").textContent, "1");
+  assert.ok(app.elements.get("reserve-list").children.every(function (piece) { return piece.disabled; }));
+
+  await finishGame();
+  assert.equal(overlay.hidden, false);
+  app.document.events.keydown({ key: "Escape" });
+  assert.equal(overlay.hidden, true);
+  app.elements.get("ai-control").events.click();
+  assert.equal(overlay.hidden, true);
+  assert.equal(app.elements.get("history-count").textContent, "1");
 });
 
 test("thinking indicator hides after an AI move and on a new human game", async function () {

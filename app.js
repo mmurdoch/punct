@@ -18,6 +18,7 @@
     blackPlayer: document.getElementById("black-player"),
     newGame: document.getElementById("new-game-top"),
     playAgain: document.getElementById("play-again"),
+    closeResult: document.getElementById("close-result"),
     whiteChip: document.getElementById("white-chip"),
     blackChip: document.getElementById("black-chip"),
     moveCount: document.getElementById("move-count"),
@@ -58,6 +59,7 @@
   let thinkingTimer = null;
   let aiPaused = false;
   let cancelSearch = null;
+  let resultDismissed = false;
 
   function isGameOver() {
     return !!state.result;
@@ -610,7 +612,7 @@
         "Computer is choosing a move. This search can take several minutes.");
     }
     else if (!isGameOver() && !activeAction) updateStatus(label + " (" + playerType + ") — place a piece or move one already in play.");
-    elements.overlay.hidden = !isGameOver();
+    elements.overlay.hidden = !isGameOver() || resultDismissed;
     if (isGameOver()) elements.result.textContent = state.result;
   }
 
@@ -912,6 +914,7 @@
     if (cancelSearch) cancelSearch();
     stopThinking();
     aiPaused = false;
+    resultDismissed = false;
     players = { white: elements.whitePlayer.value, black: elements.blackPlayer.value };
     state = Game.createInitialState();
     currentRecord = makeGameRecord();
@@ -939,6 +942,19 @@
       event.preventDefault();
       handleBoardSpace(target.getAttribute("data-cell"));
     }
+  });
+
+  function dismissResult() {
+    if (elements.overlay.hidden) return;
+    const focusWasInside = elements.overlay.contains(document.activeElement);
+    resultDismissed = true;
+    elements.overlay.hidden = true;
+    if (focusWasInside) elements.newGame.focus();
+  }
+
+  elements.closeResult.addEventListener("click", dismissResult);
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") dismissResult();
   });
 
   elements.rotateLeft.addEventListener("click", function () {
