@@ -26,6 +26,7 @@
     blackChip: document.getElementById("black-chip"),
     moveCount: document.getElementById("move-count"),
     aiControl: document.getElementById("ai-control"),
+    aiThinking: document.getElementById("ai-thinking"),
     status: document.getElementById("status-message"),
     turnTitle: document.getElementById("turn-title"),
     turnIndicator: document.getElementById("turn-indicator"),
@@ -880,7 +881,11 @@
 
   function scheduleComputerTurn() {
     if (aiTimer) window.clearTimeout(aiTimer);
-    if (isGameOver() || aiPaused || !isComputer(state.turn)) return;
+    if (isGameOver() || aiPaused || !isComputer(state.turn)) {
+      elements.aiThinking.hidden = true;
+      return;
+    }
+    elements.aiThinking.hidden = false;
     aiTimer = window.setTimeout(async function () {
       aiTimer = null;
       const currentState = state;
@@ -898,6 +903,8 @@
             });
           }
         } catch (error) {
+          if (state !== currentState || state.turn !== player || aiPaused) return;
+          elements.aiThinking.hidden = true;
           render();
           updateStatus("Neural model could not be loaded: " + error.message);
           return;
@@ -911,11 +918,13 @@
           : Game.chooseComputerAction(state, player, playerOptions);
       } catch (error) {
         if (state !== currentState || state.turn !== player || aiPaused) return;
+        elements.aiThinking.hidden = true;
         render();
         updateStatus("Computer move failed: " + error.message);
         return;
       }
       if (state !== currentState || state.turn !== player || aiPaused) return;
+      elements.aiThinking.hidden = true;
       if (!action) {
         render();
         updateStatus("No legal action was found for the computer.");
@@ -942,6 +951,7 @@
     if (aiTimer) window.clearTimeout(aiTimer);
     aiTimer = null;
     if (cancelSearch) cancelSearch();
+    elements.aiThinking.hidden = true;
     aiPaused = false;
     gameMode = elements.mode.value;
     state = Game.createInitialState();
@@ -1002,6 +1012,7 @@
     if (aiTimer) window.clearTimeout(aiTimer);
     aiTimer = null;
     if (cancelSearch) cancelSearch();
+    elements.aiThinking.hidden = true;
     render();
     if (!aiPaused) scheduleComputerTurn();
   });

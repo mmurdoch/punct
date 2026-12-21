@@ -206,6 +206,36 @@ h1 em { color: var(--green); font-weight: 500; }
   background-size: 9px 9px, auto;
 }
 
+.ai-thinking {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border: 1px solid #d3e0d4;
+  border-radius: 6px;
+  background: #f1f5f0;
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+}
+.ai-thinking[hidden] { display: none; }
+.ai-thinking-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #b7cbb9;
+  border-top-color: var(--green);
+  border-radius: 50%;
+  animation: ai-thinking-spin .8s linear infinite;
+}
+@keyframes ai-thinking-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .ai-thinking-spinner { animation: none; }
+}
+
 #board {
   display: block;
   width: min(100%, 790px);
