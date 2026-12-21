@@ -244,7 +244,7 @@
     exportLink(elements.modelEvidence, workflow, "/evidence", "punct-evidence-" + workflow.id + ".json", true);
     elements.start.hidden = true;
     elements.pause.hidden = workflow.status !== "running";
-    elements.resume.hidden = !["paused", "failed"].includes(workflow.status);
+    elements.resume.hidden = !["pausing", "paused", "failed"].includes(workflow.status);
     elements.restart.hidden = !["paused", "failed", "completed"].includes(workflow.status);
     elements.rollback.hidden = workflow.status !== "completed" || !promoted;
   }

@@ -7,7 +7,7 @@
   <title>PÜNCT — AI tuning control</title>
   <link rel="stylesheet" href="styles.css?v=tuning-control-1">
   <script defer src="storage.js"></script>
-  <script defer src="ai-tuning.js?v=tuning-control-1"></script>
+  <script defer src="ai-tuning.js?v=tuning-control-2"></script>
 </head>
 <body>
   <main class="app-shell control-mockup-shell">
@@ -65,7 +65,7 @@
           <h2 id="config-title">Planned configuration changes</h2>
           <span class="standard-pill">READ-ONLY PLAN</span>
         </div>
-        <p class="control-plan-intro">The workflow controls execution, not these settings. Pause finishes in-flight pairs. Progress is phase-weighted, not a measure of elapsed time.</p>
+        <p class="control-plan-intro">The workflow controls execution, not these settings. Pause finishes in-flight pairs; Resume can cancel a pending pause. Progress is phase-weighted, not a measure of elapsed time.</p>
         <div class="control-change-list">
           <article class="control-change" data-phase="normalization">
             <div class="control-change-heading"><h3>Normalize and reset weights</h3><span class="candidate-state candidate-state-rejected">QUEUED</span></div>

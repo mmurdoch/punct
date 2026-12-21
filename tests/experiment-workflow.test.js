@@ -143,6 +143,44 @@ test("pause drains workers, resumes without duplicate pairs, and restart preserv
   db.close();
 });
 
+test("resuming a pending pause restores worker capacity without repeating pairs", async function () {
+  const db = database();
+  const pending = [];
+  const calls = [];
+  let delayed = true;
+  const workflow = manager(db, {
+    confirmationPairs: 1,
+    runPair: function (data) {
+      calls.push(data);
+      if (!delayed) return Promise.resolve(matches(data));
+      return new Promise(function (resolve) { pending.push(function () { resolve(matches(data)); }); });
+    }
+  });
+  const job = workflow.create({ screeningPairs: 3, finalPairs: 1, workerCount: 3 });
+  await waitFor(function () { return pending.length === 3; });
+  workflow.action(job, "pause");
+  assert.equal(job.status, "pausing");
+  workflow.action(job, "resume");
+  assert.equal(job.status, "running");
+  assert.equal(calls.length, 3);
+
+  workflow.action(job, "pause");
+  pending.shift()();
+  await waitFor(function () { return workflow.view(job).activeWorkers === 2; });
+  assert.equal(calls.length, 3);
+  workflow.action(job, "resume");
+  assert.equal(workflow.view(job).activeWorkers, 3);
+  assert.equal(calls.length, 4);
+  delayed = false;
+  pending.splice(0).forEach(function (resolve) { resolve(); });
+  await waitFor(function () { return job.status === "completed" || job.status === "failed"; });
+  assert.equal(job.status, "completed", job.error);
+  assert.equal(calls.length, 137);
+  assert.equal(job.completedPairs, calls.length);
+  assert.ok(job.tasks.every(function (task) { return Object.keys(task.results).length === task.pairs; }));
+  db.close();
+});
+
 test("phase estimates account for slower tasks and never undercut a known task estimate", async function () {
   const db = database();
   const pending = [];

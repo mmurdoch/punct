@@ -346,47 +346,55 @@ function createManager(database, getModel, options) {
         });
         let next = 0;
         let workerFailure = null;
-        async function consume() {
-          while (job.status === "running" && !workerFailure && next < queue.length) {
-            const item = queue[next++];
-            const entry = item.task;
-            entry.startedAt = entry.startedAt || new Date().toISOString();
-            const started = Date.now();
-            let matches;
-            job.inFlight.set(entry.id, (job.inFlight.get(entry.id) || 0) + 1);
-            try {
-              matches = await runPair({
-                championId: entry.championId, challengerId: entry.challengerId,
-                championOptions: entry.championOptions, challengerOptions: entry.challengerOptions,
-                pairIndex: item.index, seed: entry.seeds[item.index], maxPlies: job.maxPlies
-              });
-              if (!Array.isArray(matches) || matches.length !== 2) {
-                throw new Error("A pair finished without both color-swapped games.");
-              }
-              entry.results[item.index] = matches;
-              const elapsed = Date.now() - started;
-              entry.pairWallMs = (entry.pairWallMs || 0) + elapsed;
-              job.pairWallMs += elapsed;
-              job.completedPairs += 1;
-              if (Object.keys(entry.results).length === entry.pairs) {
-                entry.finishedAt = new Date().toISOString();
-              }
-              persist(job);
-            } catch (error) {
-              workerFailure = error;
-              throw error;
-            } finally {
-              const remaining = job.inFlight.get(entry.id) - 1;
-              if (remaining) job.inFlight.set(entry.id, remaining);
-              else job.inFlight.delete(entry.id);
+        const workers = new Set();
+        async function consume(item) {
+          const entry = item.task;
+          entry.startedAt = entry.startedAt || new Date().toISOString();
+          const started = Date.now();
+          let matches;
+          job.inFlight.set(entry.id, (job.inFlight.get(entry.id) || 0) + 1);
+          try {
+            matches = await runPair({
+              championId: entry.championId, challengerId: entry.challengerId,
+              championOptions: entry.championOptions, challengerOptions: entry.challengerOptions,
+              pairIndex: item.index, seed: entry.seeds[item.index], maxPlies: job.maxPlies
+            });
+            if (!Array.isArray(matches) || matches.length !== 2) {
+              throw new Error("A pair finished without both color-swapped games.");
             }
+            entry.results[item.index] = matches;
+            const elapsed = Date.now() - started;
+            entry.pairWallMs = (entry.pairWallMs || 0) + elapsed;
+            job.pairWallMs += elapsed;
+            job.completedPairs += 1;
+            if (Object.keys(entry.results).length === entry.pairs) {
+              entry.finishedAt = new Date().toISOString();
+            }
+            persist(job);
+          } catch (error) {
+            workerFailure = error;
+          } finally {
+            const remaining = job.inFlight.get(entry.id) - 1;
+            if (remaining) job.inFlight.set(entry.id, remaining);
+            else job.inFlight.delete(entry.id);
           }
         }
-        const workers = await Promise.allSettled(
-          Array.from({ length: Math.min(job.workerCount, queue.length) }, consume)
-        );
-        const failed = workers.find(function (result) { return result.status === "rejected"; });
-        if (failed) throw failed.reason;
+        function refillWorkers() {
+          while (job.status === "running" && !workerFailure &&
+              workers.size < job.workerCount && next < queue.length) {
+            const item = queue[next++];
+            const worker = consume(item).finally(function () { workers.delete(worker); });
+            workers.add(worker);
+          }
+        }
+        Object.defineProperty(job, "refillWorkers", { value: refillWorkers, configurable: true, enumerable: false });
+        refillWorkers();
+        while (workers.size) {
+          await Promise.race(workers);
+          refillWorkers();
+        }
+        delete job.refillWorkers;
+        if (workerFailure) throw workerFailure;
         if (job.status === "pausing") {
           job.status = "paused";
           phase.status = "paused";
@@ -406,6 +414,7 @@ function createManager(database, getModel, options) {
         console.error("Could not save failed experiment workflow:", persistError);
       }
     } finally {
+      delete job.refillWorkers;
       job.executing = false;
     }
   }
@@ -448,13 +457,15 @@ function createManager(database, getModel, options) {
     if (operation === "pause" && job.status === "running") {
       job.status = job.executing ? "pausing" : "paused";
       persist(job);
-    } else if (operation === "resume" && ["paused", "failed"].includes(job.status)) {
+    } else if (operation === "resume" && ["pausing", "paused", "failed"].includes(job.status)) {
+      const wasPausing = job.status === "pausing";
       const active = database.prepare("SELECT id FROM experiment_workflows WHERE id != ? AND status IN ('running','pausing','paused') AND json_extract(state_json, '$.schemaVersion') = 2 LIMIT 1").get(job.id);
       if (active) throw new Error("Another tuning plan is already running or paused.");
       job.status = "running";
       job.error = null;
       persist(job);
-      setImmediate(function () { execute(job); });
+      if (wasPausing && job.refillWorkers) job.refillWorkers();
+      else setImmediate(function () { execute(job); });
     } else if (operation === "rollback" && ["completed", "restarted"].includes(job.status) &&
         job.promotion && job.promotion.status === "promoted" && !job.promotion.rolledBackAt) {
       database.exec("BEGIN IMMEDIATE");
