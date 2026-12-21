@@ -104,7 +104,7 @@
     <section class="comparison-panel" aria-labelledby="evidence-title">
       <div class="section-title-row"><h2 id="evidence-title">Progress, evidence and interpretation</h2></div>
       <ul class="plan-gate-list">
-        <li>The dashboard shows phase-weighted progress, not a time-weighted forecast. Task and phase estimates are rough; individual task estimates exclude queue wait, and an overall ETA is not currently calculated.</li>
+        <li>The dashboard shows phase-weighted progress, not a time-weighted forecast. Phase estimates use each task's own average pair time where available, and the phase-wide average for tasks without results. They cannot be less than a known task estimate, but remain rough; individual task estimates exclude queue wait, and an overall ETA is not currently calculated.</li>
         <li>Pause lets in-flight pairs finish and saves their results. Resume continues unfinished work; after a server restart, the run is paused for resumption. Restart creates a new run and retains the old evidence.</li>
         <li>Download the summary and full evidence JSON from the control page. Full evidence includes the model and mutation details, configurations, seeds, individual game records, timings, conclusions and promotion decision; the selected finalist model can also be downloaded separately.</li>
         <li>Review completed and excluded pairs, win/draw/loss counts, 95% confidence sequences, parameter counts and median action time alongside scores. Screening tests many candidates and selects a leader, so apparent screening wins can be due to chance; the displayed intervals do not remove that selection bias.</li>

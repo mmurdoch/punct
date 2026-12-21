@@ -143,6 +143,42 @@ test("pause drains workers, resumes without duplicate pairs, and restart preserv
   db.close();
 });
 
+test("phase estimates account for slower tasks and never undercut a known task estimate", async function () {
+  const db = database();
+  const pending = [];
+  const workflow = manager(db, {
+    runPair: function (data) {
+      return new Promise(function (resolve) { pending.push(function () { resolve(matches(data)); }); });
+    }
+  });
+  const job = workflow.create({ screeningPairs: 10, finalPairs: 1, workerCount: 8 });
+  await waitFor(function () { return pending.length === 8; });
+  assert.equal(workflow.view(job).phases[0].estimatedRemainingMs, null);
+  workflow.action(job, "pause");
+  pending.splice(0).forEach(function (resolve) { resolve(); });
+  await waitFor(function () { return job.status === "paused"; });
+
+  const fast = job.tasks[0];
+  const slow = job.tasks[1];
+  fast.results = Object.fromEntries(Array.from({ length: 10 }, function (_, index) {
+    return [index, matches({ challengerId: fast.challengerId })];
+  }));
+  fast.startedAt = fast.finishedAt = new Date().toISOString();
+  fast.pairWallMs = 1000;
+  slow.results = { 0: matches({ challengerId: slow.challengerId }), 1: matches({ challengerId: slow.challengerId }) };
+  slow.startedAt = new Date().toISOString();
+  slow.pairWallMs = 20000;
+
+  const view = workflow.view(job);
+  assert.equal(view.tasks[1].estimatedRemainingMs, 10000);
+  assert.equal(view.phases[0].estimatedRemainingMs, 16563);
+  assert.ok(view.phases[0].estimatedRemainingMs >= view.tasks[1].estimatedRemainingMs);
+  assert.equal(view.phases[1].estimatedRemainingMs, null);
+  job.tasks = [fast, slow];
+  assert.equal(workflow.view(job).phases[0].estimatedRemainingMs, 10000);
+  db.close();
+});
+
 test("recovers interrupted jobs and excludes unfinished and out-of-order pairs", async function () {
   const db = database();
   const workflow = manager(db, {

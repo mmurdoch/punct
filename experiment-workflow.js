@@ -532,11 +532,15 @@ function createManager(database, getModel, options) {
       const total = phaseTasks.reduce(function (sum, entry) { return sum + entry.pairs; }, 0);
       const done = phaseTasks.reduce(function (sum, entry) { return sum + entry.finishedPairs; }, 0);
       const elapsed = phaseTasks.reduce(function (sum, entry) { return sum + entry.pairWallMs; }, 0);
+      const remainingWork = done ? phaseTasks.reduce(function (sum, entry) {
+        const average = entry.finishedPairs ? entry.pairWallMs / entry.finishedPairs : elapsed / done;
+        return sum + (entry.pairs - entry.finishedPairs) * average;
+      }, 0) : 0;
       return Object.assign({}, phase, {
         progress: total ? done / total : 0,
         finishedPairs: done, totalPairs: total,
         estimatedRemainingMs: total && done
-          ? Math.ceil((total - done) * elapsed / done / job.workerCount) : null
+          ? Math.ceil(remainingWork / job.workerCount) : null
       });
     });
     return {
