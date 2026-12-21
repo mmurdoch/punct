@@ -408,7 +408,7 @@
       }
     }
 
-    if (state.inventory.white.length === 0 && state.inventory.black.length === 0) {
+    if (state.inventory.white.length === 0 || state.inventory.black.length === 0) {
       const score = countControlledSpaces(state);
       if (score.white === score.black) {
         return {

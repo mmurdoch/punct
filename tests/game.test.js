@@ -342,7 +342,7 @@ test("the immediate-win check finds a connection by stacking over an opponent", 
 test("the immediate-win check handles the final placement's space-control tiebreaker", function () {
   const state = Game.createInitialState();
   state.inventory.white = ["W-triangle-0"];
-  state.inventory.black = [];
+  state.inventory.black = ["B-triangle-0"];
   state.stacks["0,0"].push({ id: "control", owner: "white", level: 0 });
   const action = ComputerPlayerShared.findImmediateWinningAction(state, "white");
   const result = Game.applyAction(state, action, "white");
@@ -863,6 +863,18 @@ test("a visible connection between opposite sides wins", function () {
     state.stacks[key].push({ id: "path-" + index, owner: "white", level: 0 });
   });
   assert.equal(Game.getOutcome(state).winner, "white");
+});
+
+test("the space-control tiebreaker starts when either player runs out of reserve pieces", function () {
+  for (const player of ["white", "black"]) {
+    const state = Game.createInitialState();
+    assert.equal(Game.getOutcome(state).result, null);
+    state.inventory[player] = [];
+    state.stacks["0,0"].push({ id: "control", owner: player, level: 0 });
+    const outcome = Game.getOutcome(state);
+    assert.equal(outcome.winner, player);
+    assert.equal(outcome.score[player], 1);
+  }
 });
 
 test("the space-control tiebreaker counts only central-hexagon spaces", function () {

@@ -235,8 +235,7 @@
     function checkActions(pieceId, type, masks) {
       const definition = Game.getDefinition(pieceId);
       const piece = state.pieces[pieceId];
-      const finalPlacement = type === "place" && state.inventory[player].length === 1 &&
-        state.inventory[opponentOf(player)].length === 0;
+      const finalPlacement = type === "place" && state.inventory[player].length === 1;
       for (const cell of Game.BOARD) {
         const anchor = { q: cell.q, r: cell.r };
         if (piece && !Game.alignedMove(piece.anchor, anchor)) continue;
