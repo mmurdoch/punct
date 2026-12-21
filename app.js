@@ -23,6 +23,7 @@
     moveCount: document.getElementById("move-count"),
     aiControl: document.getElementById("ai-control"),
     aiThinking: document.getElementById("ai-thinking"),
+    aiThinkingTime: document.getElementById("ai-thinking-time"),
     status: document.getElementById("status-message"),
     turnTitle: document.getElementById("turn-title"),
     turnIndicator: document.getElementById("turn-indicator"),
@@ -54,6 +55,7 @@
   let storageWarning = "";
   let recordSaveQueue = Promise.resolve();
   let aiTimer = null;
+  let thinkingTimer = null;
   let aiPaused = false;
   let cancelSearch = null;
 
@@ -848,13 +850,24 @@
     });
   }
 
+  function stopThinking() {
+    if (thinkingTimer !== null) window.clearInterval(thinkingTimer);
+    thinkingTimer = null;
+    elements.aiThinking.hidden = true;
+  }
+
   function scheduleComputerTurn() {
     if (aiTimer) window.clearTimeout(aiTimer);
+    stopThinking();
     if (isGameOver() || aiPaused || !isComputer(state.turn)) {
-      elements.aiThinking.hidden = true;
       return;
     }
+    const startedAt = window.performance.now();
+    elements.aiThinkingTime.textContent = "0s";
     elements.aiThinking.hidden = false;
+    thinkingTimer = window.setInterval(function () {
+      elements.aiThinkingTime.textContent = Math.floor((window.performance.now() - startedAt) / 1000) + "s";
+    }, 1000);
     aiTimer = window.setTimeout(async function () {
       aiTimer = null;
       const currentState = state;
@@ -864,13 +877,13 @@
         action = await chooseFinalistAction(state, player);
       } catch (error) {
         if (state !== currentState || state.turn !== player || aiPaused) return;
-        elements.aiThinking.hidden = true;
+        stopThinking();
         render();
         updateStatus("Computer move failed: " + error.message);
         return;
       }
       if (state !== currentState || state.turn !== player || aiPaused) return;
-      elements.aiThinking.hidden = true;
+      stopThinking();
       if (!action) {
         render();
         updateStatus("No legal action was found for the computer.");
@@ -897,7 +910,7 @@
     if (aiTimer) window.clearTimeout(aiTimer);
     aiTimer = null;
     if (cancelSearch) cancelSearch();
-    elements.aiThinking.hidden = true;
+    stopThinking();
     aiPaused = false;
     players = { white: elements.whitePlayer.value, black: elements.blackPlayer.value };
     state = Game.createInitialState();
@@ -957,7 +970,7 @@
     if (aiTimer) window.clearTimeout(aiTimer);
     aiTimer = null;
     if (cancelSearch) cancelSearch();
-    elements.aiThinking.hidden = true;
+    stopThinking();
     render();
     if (!aiPaused) scheduleComputerTurn();
   });

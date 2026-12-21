@@ -11,9 +11,11 @@ const ComputerPlayers = require("../computer-players/index.js");
 function createApp(startingPlayer) {
   const elements = new Map();
   const timers = new Map();
+  const intervals = new Map();
   const workers = [];
   const records = [];
   let nextTimer = 0;
+  let now = 0;
   function element() {
     return {
       hidden: false, value: "", textContent: "", children: [], events: {},
@@ -47,8 +49,11 @@ function createApp(startingPlayer) {
       saveRecord: function (record) { records.push(record); return Promise.resolve(); }
     },
     sessionStorage: { getItem: function () { return null; }, setItem: function () {} },
+    performance: { now: function () { return now; } },
     setTimeout: function (callback) { timers.set(++nextTimer, callback); return nextTimer; },
-    clearTimeout: function (id) { timers.delete(id); }
+    clearTimeout: function (id) { timers.delete(id); },
+    setInterval: function (callback) { intervals.set(++nextTimer, callback); return nextTimer; },
+    clearInterval: function (id) { intervals.delete(id); }
   };
   class Worker {
     constructor() { workers.push(this); }
@@ -64,6 +69,11 @@ function createApp(startingPlayer) {
     elements: elements,
     workers: workers,
     records: records,
+    advanceClock: function (milliseconds) {
+      now += milliseconds;
+      for (const callback of intervals.values()) callback();
+    },
+    activeIntervals: function () { return intervals.size; },
     runTimer: function () {
       const [id, callback] = timers.entries().next().value;
       timers.delete(id);
@@ -84,17 +94,25 @@ test("thinking indicator follows pause, resume, and worker errors", async functi
   white.value = "ai";
   white.events.change();
   assert.equal(thinking.hidden, false);
+  assert.equal(app.elements.get("ai-thinking-time").textContent, "0s");
   const firstTurn = app.runTimer();
+  app.advanceClock(2500);
+  assert.equal(app.elements.get("ai-thinking-time").textContent, "2s");
   control.events.click();
   await firstTurn;
   assert.equal(app.workers[0].terminated, true);
   assert.equal(thinking.hidden, true);
+  assert.equal(app.activeIntervals(), 0);
   control.events.click();
   assert.equal(thinking.hidden, false);
+  assert.equal(app.elements.get("ai-thinking-time").textContent, "0s");
   const secondTurn = app.runTimer();
+  app.advanceClock(5100);
+  assert.equal(app.elements.get("ai-thinking-time").textContent, "5s");
   app.workers[1].onmessage({ data: { error: "search failed" } });
   await secondTurn;
   assert.equal(thinking.hidden, true);
+  assert.equal(app.activeIntervals(), 0);
   assert.match(app.elements.get("status-message").textContent, /search failed/);
 });
 
@@ -113,6 +131,7 @@ test("thinking indicator hides after an AI move and on a new human game", async 
   app.workers[0].onmessage({ data: { action: action } });
   await turn;
   assert.equal(thinking.hidden, true);
+  assert.equal(app.activeIntervals(), 0);
   white.value = "ai";
   white.events.change();
   assert.equal(thinking.hidden, false);
@@ -120,6 +139,26 @@ test("thinking indicator hides after an AI move and on a new human game", async 
   white.value = "human";
   white.events.change();
   assert.equal(thinking.hidden, true);
+  assert.equal(app.activeIntervals(), 0);
+});
+
+test("thinking time resets for consecutive computer turns", async function () {
+  const app = createApp();
+  app.elements.get("black-player").value = "ai";
+  app.elements.get("white-player").value = "ai";
+  app.elements.get("white-player").events.change();
+  const turn = app.runTimer();
+  app.advanceClock(4200);
+  assert.equal(app.elements.get("ai-thinking-time").textContent, "4s");
+  const position = Game.createInitialState();
+  const action = { type: "place", pieceId: position.inventory.white[0], anchor: { q: -5, r: 0 }, orientation: 0 };
+  app.workers[0].onmessage({ data: { action: action } });
+  await turn;
+  assert.equal(app.elements.get("ai-thinking").hidden, false);
+  assert.equal(app.elements.get("ai-thinking-time").textContent, "0s");
+  assert.equal(app.activeIntervals(), 1);
+  app.advanceClock(1000);
+  assert.equal(app.elements.get("ai-thinking-time").textContent, "1s");
 });
 
 test("changing players cancels an active search and starts the new game", async function () {
