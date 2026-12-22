@@ -78,7 +78,7 @@
           <span>
             <span class="best-ai-label">THE EVALUATOR</span>
             <strong>Neural network</strong>
-            <span class="best-ai-network-copy">The fixed 14–12–1 model turns position features into a score. It ranks candidates and evaluates search leaves.</span>
+            <span class="best-ai-network-copy">The neural model turns position features into a score. It ranks candidates and evaluates search leaves.</span>
             <span class="best-ai-network-link">Explore the neural network →</span>
           </span>
           <span class="best-ai-network-icon" aria-hidden="true">↗</span>
@@ -107,8 +107,8 @@
       </div>
       <div class="best-ai-notes">
         <p><strong>Why the limits?</strong> The search deepens one ply at a time and stops at its node budget. The immediate-defense check can take longer and does not guarantee safety against later threats.</p>
-        <p><strong>Player tuning.</strong> AI comparison can test mutations of this player's model using the same search settings. Improvements are reported without changing the player used in Game.</p>
-        <p><strong>About the model.</strong> Best AI uses a frozen finalist model. The Neural network page shows the current active model, which may have different weights. “Best” is a name, not a guarantee of playing strength.</p>
+        <p><strong>Player tuning.</strong> AI comparison tests mutations of this player's model using the same search settings. A candidate scoring above 50% against the current tuning baseline automatically becomes Best AI's model and the baseline for later candidates. This is not independent validation.</p>
+        <p><strong>About the model.</strong> The Neural network page shows the current Best AI model. Updates apply to subsequent computer moves; a search already in progress uses the model it started with. “Best” is a name, not a guarantee of playing strength.</p>
       </div>
     </section>
     <footer class="page-footer">

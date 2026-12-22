@@ -102,6 +102,8 @@ test("local server persists games and parallel comparison matches in SQLite", {
   const neuralModelResponse = await fetch(baseUrl + "/api/neural-model");
   assert.equal(neuralModelResponse.status, 200);
   const neuralModel = await neuralModelResponse.json();
+  const bestAiModel = await (await fetch(baseUrl + "/api/best-ai-model")).json();
+  assert.equal(bestAiModel.model.hiddenWeights[0][7], -143.1511326879263);
   assert.equal(neuralModel.model.hiddenWeights[2][1], 1.2358717805473134);
   assert.equal(neuralModel.playerId, "connection-neural-1");
   assert.equal(neuralModel.search, null);
@@ -180,7 +182,6 @@ test("local server persists games and parallel comparison matches in SQLite", {
     "/ai-tuning.js",
     "/ai-tuning-plan.html",
     "/ai-tuning-phases.html",
-    "/ai-control-mockup.html",
     "/best-ai.html",
     "/neural-network.html",
     "/records.html"
@@ -190,7 +191,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
   }
   const bestAiHtml = await (await fetch(baseUrl + "/best-ai.html")).text();
   assert.match(bestAiHtml, /class="best-ai-step best-ai-network" href="neural-network\.html"/);
-  assert.match(bestAiHtml, /current active model, which may have different weights/);
+  assert.match(bestAiHtml, /current Best AI model/);
   const tuningHtml = await (await fetch(baseUrl + "/ai-tuning.html")).text();
   assert.match(tuningHtml, /class="control-summary"/);
   assert.match(tuningHtml, /id="phase-list"/);
@@ -201,13 +202,9 @@ test("local server persists games and parallel comparison matches in SQLite", {
   assert.match(comparisonHtml, /id="tuning-title"/);
   assert.match(comparisonHtml, /value="connection-neural-normalized-search-4-6-1000" selected/);
   assert.doesNotMatch(comparisonHtml, /value="connection-neural-1" selected/);
-  const mockupScriptResponse = await fetch(baseUrl + "/ai-control-mockup.js");
-  assert.equal(mockupScriptResponse.status, 200);
-  const mockupResponse = await fetch(baseUrl + "/ai-control-mockup.html");
-  const mockupHtml = await mockupResponse.text();
-  const configurationPlan = mockupHtml.match(/<section class="control-panel control-config"[\s\S]*?<\/section>/);
-  assert.ok(configurationPlan, "the mockup should show a configuration plan");
-  assert.doesNotMatch(configurationPlan[0], /<(?:input|select|textarea|button)\b/i);
+  assert.equal((await fetch(baseUrl + "/ai-control-mockup.html")).status, 404);
+  assert.equal((await fetch(baseUrl + "/ai-control-mockup.js")).status, 404);
+  assert.doesNotMatch(comparisonHtml, /Control mockup/);
   for (const playerScript of [
     "balanced.js",
     "defensive.js",

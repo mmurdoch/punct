@@ -730,7 +730,9 @@
       const note = document.createElement("p");
       note.className = "analysis-method";
       note.textContent = result.modelAutoUpdated
-        ? result.modelSourceUpdated
+        ? result.playerId === "connection-neural-normalized-search-4-6-1000"
+          ? "Best AI was updated with the latest winning tuning baseline. Validate it on fresh seeds before drawing conclusions."
+          : result.modelSourceUpdated
           ? "The best neural model beat the previous best, was activated, and updated the source defaults. " +
             "Validate it on fresh seeds before drawing conclusions."
           : "The best neural model was activated in the database, but the source defaults could not be updated: " +
@@ -1175,14 +1177,16 @@
       setTuningRunning(false);
       elements.tuningStatus.textContent = job.status === "completed"
         ? job.result && job.result.modelAutoUpdated
-          ? job.result.modelSourceUpdated
+          ? job.options.playerId === "connection-neural-normalized-search-4-6-1000"
+            ? "Tuning complete; Best AI was updated with the latest winning tuning baseline."
+            : job.result.modelSourceUpdated
             ? "Tuning complete; the improved neural model was saved, activated, and written to source defaults."
             : "Tuning complete; the improved model is active in the database, but its source update failed: " +
               (job.result.sourceUpdateError || "unknown error")
           : job.options.playerId === "connection-neural-1"
             ? "Tuning complete; no candidate beat the previous best neural model, so it remains unchanged."
             : job.options.playerId === "connection-neural-normalized-search-4-6-1000"
-              ? "Tuning complete; results are shown below. The Game player was not changed."
+              ? "Tuning complete; no candidate beat the previous Best AI baseline."
               : "Tuning complete; review the candidate settings below."
         : job.status === "cancelled"
           ? "Tuning finished; completed games and candidates are shown below."

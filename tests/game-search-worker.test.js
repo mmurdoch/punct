@@ -5,12 +5,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const bestModel = require("../computer-players/normalized-baseline-search.js").getModel();
 
-function createWorker() {
+function createWorker(fetchModel) {
   const root = path.join(__dirname, "..");
   const messages = [];
   const context = vm.createContext({
     performance: performance,
+    fetch: fetchModel || async function () {
+      return { ok: true, json: async function () { return { model: bestModel }; } };
+    },
     postMessage: function (message) { messages.push(message); }
   });
   context.self = context;
@@ -23,8 +27,14 @@ function createWorker() {
   return { context: context, messages: messages };
 }
 
-test("the game search worker dispatches the saved finalist and returns its action", function () {
-  const worker = createWorker();
+test("the game search worker dispatches the current Best AI model", async function () {
+  const updatedModel = structuredClone(bestModel);
+  updatedModel.hiddenWeights[0][7] = -175.17;
+  const worker = createWorker(async function (url, options) {
+    assert.equal(url, "/api/best-ai-model");
+    assert.equal(options.cache, "no-store");
+    return { ok: true, json: async function () { return { model: updatedModel }; } };
+  });
   const position = { turn: "white" };
   const action = { type: "place" };
   let received;
@@ -33,24 +43,28 @@ test("the game search worker dispatches the saved finalist and returns its actio
       received = { state: state, player: player, options: options };
       return action;
     };
-  worker.context.onmessage({ data: { state: position, player: "white" } });
+  await worker.context.onmessage({ data: { state: position, player: "white" } });
   assert.equal(received.state, position);
   assert.equal(received.player, "white");
   assert.equal(received.options.searchDepth, 6);
   assert.equal(received.options.nodeLimit, 1000);
+  assert.equal(received.options.model.hiddenWeights[0][7], -175.17);
   assert.equal(worker.messages[0].action, action);
 });
 
-test("the game search worker reports search failures", function () {
+test("the game search worker reports search and model loading failures", async function () {
   const worker = createWorker();
   worker.context.PunctComputerPlayerModules["connection-neural-search-1"].chooseAction = function () {
     throw new Error("search failed");
   };
-  worker.context.onmessage({ data: { state: {}, player: "white" } });
+  await worker.context.onmessage({ data: { state: {}, player: "white" } });
   assert.equal(worker.messages[0].error, "search failed");
+  const unavailable = createWorker(async function () { return { ok: false, status: 503 }; });
+  await unavailable.context.onmessage({ data: { state: {}, player: "white" } });
+  assert.match(unavailable.messages[0].error, /Could not load the Best AI model.*503/);
 });
 
-test("the game search worker takes an immediate win without sampled search", function () {
+test("the game search worker takes an immediate win without sampled search", async function () {
   const worker = createWorker();
   const game = worker.context.PunctGame;
   const state = game.createInitialState();
@@ -61,7 +75,7 @@ test("the game search worker takes an immediate win without sampled search", fun
   ].forEach(function (cellKey, index) {
     state.stacks[cellKey].push({ id: "black-path-" + index, owner: "black", level: 0 });
   });
-  worker.context.onmessage({ data: { state: state, player: "black" } });
+  await worker.context.onmessage({ data: { state: state, player: "black" } });
   assert.equal(worker.messages.length, 1);
   assert.equal(worker.messages[0].error, undefined);
   assert.equal(game.applyAction(state, worker.messages[0].action, "black").valid, true);

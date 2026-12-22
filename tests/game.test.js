@@ -204,14 +204,14 @@ test("best neural player dispatches the saved player and search options", functi
   }, /Invalid active neural player/);
 });
 
-test("the normalized finalist uses its frozen model and full search budget", function (context) {
+test("the normalized finalist uses its default model and full search budget", function (context) {
   const search = ComputerPlayers.PLAYERS["connection-neural-search-1"];
   const saved = ComputerPlayers.PLAYERS["connection-neural-normalized-search-4-6-1000"];
   const searchCall = context.mock.method(search, "chooseAction", function () { return "search"; });
   const state = Game.createInitialState();
   const random = function () { return 0.5; };
   assert.equal(Game.chooseComputerAction(state, "white", {
-    playerId: saved.id, model: {}, rootWidth: 1, searchDepth: 1, nodeLimit: 1,
+    playerId: saved.id, rootWidth: 1, searchDepth: 1, nodeLimit: 1,
     nodeBudgetOnly: false, random: random
   }), "search");
   const [actualState, player, options] = searchCall.mock.calls[0].arguments;
@@ -229,7 +229,7 @@ test("the normalized finalist uses its frozen model and full search budget", fun
     "11aad5785c39e4feb6cdf9b4597051699626ffe5cfdfbe47f7a815dec760dc30");
 });
 
-test("Best AI tuning players use candidate models without changing the Game player", function (context) {
+test("Best AI and its tuning players use supplied models", function (context) {
   const search = ComputerPlayers.PLAYERS["connection-neural-search-1"];
   const best = ComputerPlayers.PLAYERS["connection-neural-normalized-search-4-6-1000"];
   const call = context.mock.method(search, "chooseAction", function () { return "search"; });
@@ -250,7 +250,7 @@ test("Best AI tuning players use candidate models without changing the Game play
     assert.equal(options.checkImmediateDefenses, true);
   }
   best.chooseAction({}, "white", { model: model });
-  assert.notDeepEqual(call.mock.calls.at(-1).arguments[2].model, model);
+  assert.equal(call.mock.calls.at(-1).arguments[2].model, model);
   assert.notDeepEqual(best.getModel(), model);
 });
 

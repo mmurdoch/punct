@@ -38,12 +38,12 @@
 
     <section class="neural-network-panel" aria-labelledby="network-title">
       <div class="section-title-row">
-        <h2 id="network-title">Neural connection evaluator</h2>
+        <h2 id="network-title">Best AI neural network</h2>
         <span class="standard-pill" id="network-shape">Loading shape</span>
       </div>
-      <p class="section-hint">The 14 position features feed the ReLU hidden layers, which combine into one position score. Positive weights are green, negative weights are ochre, and thicker lines indicate larger weights relative to other connections in the same layer. Hover over a connection to see its exact weight.</p>
+      <p class="section-hint">The 14 position features feed the ReLU hidden layers, which combine into one position score. Positive weights are green, negative weights are ochre, and thicker lines indicate larger weights relative to other connections in the same layer. Hover over a connection to see its exact weight. Refresh the model to see tuning updates.</p>
       <div class="network-toolbar">
-        <p class="network-status" id="network-status" aria-live="polite">Loading the active model…</p>
+        <p class="network-status" id="network-status" aria-live="polite">Loading the Best AI model…</p>
         <button class="button button-quiet" id="refresh-network" type="button">Refresh model</button>
       </div>
       <div class="network-scroll" id="network-diagram"></div>
@@ -105,7 +105,7 @@
     </section>
 
     <footer class="page-footer">
-      <span>Current active neural model</span>
+      <span>Current Best AI neural model</span>
       <span>14 inputs · ReLU hidden layers · 1 output</span>
       <span>Weights are read from the local server</span>
     </footer>

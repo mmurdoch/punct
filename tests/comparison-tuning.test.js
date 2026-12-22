@@ -124,14 +124,21 @@ test("player tuning displays live and finished move counts for each game", async
   await find(elements.get("tuning-results"), "Copy game state").events.click();
   assert.deepEqual(JSON.parse(clipboard), candidate.gameMoves[1].gameState);
   job = {
-    status: "completed", options: { trials: 1, workerCount: 2 },
+    status: "completed", options: {
+      trials: 1, workerCount: 2, playerId: "connection-neural-normalized-search-4-6-1000"
+    },
     progress: { completedTrials: 1, totalTrials: 1, candidates: [candidate], currentCandidate: null },
-    result: { candidates: [candidate], best: null }
+    result: {
+      candidates: [candidate], best: null,
+      playerId: "connection-neural-normalized-search-4-6-1000", modelAutoUpdated: true
+    }
   };
   timers.shift()();
   await new Promise(function (resolve) { setImmediate(resolve); });
   rendered = text(elements.get("tuning-results"));
   assert.match(rendered, /Pair 2, game 2 \(candidate white\): 2 · finished/);
+  assert.match(rendered, /Best AI was updated/);
+  assert.match(elements.get("tuning-status").textContent, /Best AI was updated/);
 });
 
 test("player tuning restores the latest interrupted run", async function () {

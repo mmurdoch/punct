@@ -14,7 +14,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function (search) {
   "use strict";
 
-  // Frozen model from the normalized baseline 4/6/1000 finalist.
+  // Default model from the normalized baseline 4/6/1000 finalist.
   const MODEL = {
     "hiddenWeights": [
       [
@@ -256,7 +256,7 @@
     getModel: function () { return JSON.parse(JSON.stringify(MODEL)); },
     chooseActionWithModel: chooseActionWithModel,
     chooseAction: function (state, player, options) {
-      return chooseActionWithModel(state, player, Object.assign({}, options, { model: MODEL }));
+      return chooseActionWithModel(state, player, Object.assign({ model: MODEL }, options));
     }
   };
 });

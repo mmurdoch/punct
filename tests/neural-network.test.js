@@ -35,7 +35,10 @@ test("connection weights appear in line tooltips rather than diagram labels", as
     PunctComputerPlayerModules: {
       "connection-neural-1": { validateModel: function (value) { return value; } }
     },
-    PunctStorage: { request: async function () { return { model: model }; } }
+    PunctStorage: { request: async function (url) {
+      assert.equal(url, "/best-ai-model");
+      return { model: model };
+    } }
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "neural-network.js"), "utf8"),
     { document: document, window: window });

@@ -32,8 +32,6 @@ const STATIC_FILES = {
   "/ai-tuning.js": "ai-tuning.js",
   "/ai-tuning-plan.html": "ai-tuning-plan.html",
   "/ai-tuning-phases.html": "ai-tuning-phases.html",
-  "/ai-control-mockup.html": "ai-control-mockup.html",
-  "/ai-control-mockup.js": "ai-control-mockup.js",
   "/best-ai.html": "best-ai.html",
   "/neural-network.html": "neural-network.html",
   "/records.html": "records.html",
@@ -317,6 +315,23 @@ function getNeuralModel() {
   return setting
     ? NeuralPlayer.validateModel(JSON.parse(setting.value))
     : NeuralPlayer.createInitialModel();
+}
+
+function getBestAiModel() {
+  const setting = database.prepare(
+    "SELECT value FROM app_settings WHERE key = 'best_ai_model'"
+  ).get();
+  return setting
+    ? NeuralPlayer.validateModel(JSON.parse(setting.value))
+    : Tournament.PLAYERS["connection-neural-normalized-search-4-6-1000"].getModel();
+}
+
+function saveBestAiModel(model) {
+  const validatedModel = NeuralPlayer.validateModel(model);
+  database.prepare(`
+    INSERT INTO app_settings (key, value) VALUES ('best_ai_model', ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+  `).run(JSON.stringify(validatedModel));
 }
 
 function saveNeuralModel(model) {
@@ -795,6 +810,9 @@ function createTournament(options) {
     ? getActiveNeuralConfiguration()
     : null;
   function playerOptions(playerId) {
+    if (playerId === "connection-neural-normalized-search-4-6-1000") {
+      return { model: getBestAiModel() };
+    }
     if (!neuralIds.includes(playerId)) return {};
     if (playerId === "connection-neural-best") {
       return Object.assign({ model: neural.model, activePlayerId: neural.playerId }, neural.search || {});
@@ -967,6 +985,13 @@ function getTuningResumeData(job) {
       job.options.playerId === "connection-neural-normalized-search-4-6-1000") {
     NeuralPlayer.validateModel(checkpoint.baselineModel);
     NeuralPlayer.validateModel(checkpoint.currentBaselineModel);
+    if (job.options.playerId === "connection-neural-normalized-search-4-6-1000") {
+      const current = JSON.stringify(getBestAiModel());
+      if (current !== JSON.stringify(checkpoint.baselineModel) &&
+          current !== JSON.stringify(checkpoint.currentBaselineModel)) {
+        throw new Error("Best AI changed since this tuning run started; start a new run instead.");
+      }
+    }
   } else if (!checkpoint.baselineWeights) {
     throw new Error("The saved tuning checkpoint is missing its baseline weights.");
   }
@@ -1026,9 +1051,17 @@ function getTuningJob(id) {
   return result;
 }
 
-function saveTuningJob(job, candidate) {
+function saveTuningJob(job, candidate, promotion) {
   database.exec("BEGIN");
   try {
+    if (promotion) {
+      const current = JSON.stringify(getBestAiModel());
+      if (current !== JSON.stringify(promotion.before) &&
+          current !== JSON.stringify(promotion.after)) {
+        throw new Error("Best AI changed since this tuning baseline was selected.");
+      }
+      saveBestAiModel(promotion.after);
+    }
     database.prepare(`
       INSERT INTO tuning_jobs (id, started_at, updated_at, status, options_json, progress_json, result_json, error)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -1051,9 +1084,10 @@ function saveTuningJob(job, candidate) {
   }
 }
 
-function persistTuningJob(job, candidate) {
+function persistTuningJob(job, candidate, promotion) {
   try {
-    saveTuningJob(job, candidate);
+    saveTuningJob(job, candidate, promotion);
+    return true;
   } catch (error) {
     job.error = "Could not save player tuning results: " + error.message;
     job.persistenceFailed = true;
@@ -1064,6 +1098,7 @@ function persistTuningJob(job, candidate) {
     } else {
       job.status = "failed";
     }
+    return false;
   }
 }
 
@@ -1088,7 +1123,7 @@ function createTuningJob(options, persistImprovements, restored) {
     : normalized.playerId === "connection-neural-1"
       ? getNeuralModel()
       : normalized.playerId === "connection-neural-normalized-search-4-6-1000"
-        ? Tournament.PLAYERS[normalized.playerId].getModel() : null;
+        ? getBestAiModel() : null;
   const job = {
     id: id,
     createdAt: restored ? restored.createdAt : Date.now(),
@@ -1126,7 +1161,16 @@ function createTuningJob(options, persistImprovements, restored) {
   job.worker = worker;
   job.status = "running";
   try {
-    saveTuningJob(job);
+    const checkpoint = restored && restored.resume.checkpoint;
+    const promotion = persistImprovements !== false &&
+      normalized.playerId === "connection-neural-normalized-search-4-6-1000" &&
+      checkpoint && checkpoint.baselineCandidateIndex !== null
+      ? { before: checkpoint.baselineModel, after: checkpoint.currentBaselineModel } : null;
+    saveTuningJob(job, null, promotion);
+    if (promotion) {
+      job.modelSaved = true;
+      job.modelAutoUpdated = true;
+    }
   } catch (error) {
     worker.terminate();
     throw new Error("Could not save player tuning job: " + error.message);
@@ -1134,6 +1178,8 @@ function createTuningJob(options, persistImprovements, restored) {
   activeTuningJobs.set(id, job);
   worker.on("message", function (message) {
     if (message.type === "progress") {
+      if (job.persistenceFailed) return;
+      const previousProgress = job.progress;
       const previousGames = job.progress.currentCandidate && job.progress.currentCandidate.completedGames;
       const previousMoves = job.progress.currentCandidate && job.progress.currentCandidate.moves;
       job.progress = message.progress;
@@ -1141,7 +1187,17 @@ function createTuningJob(options, persistImprovements, restored) {
       const currentMoves = job.progress.currentCandidate && job.progress.currentCandidate.moves;
       if (message.progress.latestResult || currentGames !== previousGames || currentMoves !== previousMoves ||
           Date.now() - job.lastPersistedAt >= 1000) {
-        persistTuningJob(job, message.progress.latestResult);
+        const candidate = message.progress.latestResult;
+        const promotion = persistImprovements !== false &&
+          normalized.playerId === "connection-neural-normalized-search-4-6-1000" &&
+          candidate && candidate.promoted
+          ? { before: previousProgress.checkpoint.currentBaselineModel, after: candidate.model } : null;
+        if (!persistTuningJob(job, candidate, promotion)) {
+          job.progress = previousProgress;
+        } else if (promotion) {
+          job.modelSaved = true;
+          job.modelAutoUpdated = true;
+        }
       }
     } else if (message.type === "improvement") {
       if (persistImprovements === false || normalized.playerId !== "connection-neural-1") return;
@@ -1673,6 +1729,10 @@ function readJson(request) {
 
 async function handleApi(request, response, url) {
   const pathname = url.pathname;
+  if (request.method === "GET" && pathname === "/api/best-ai-model") {
+    sendJson(response, 200, { model: getBestAiModel() });
+    return;
+  }
   if (request.method === "GET" && pathname === "/api/neural-model") {
     sendJson(response, 200, getActiveNeuralConfiguration());
     return;

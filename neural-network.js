@@ -100,7 +100,7 @@
       "aria-labelledby": "network-svg-title network-svg-description"
     });
     svg.appendChild(svgElement("title", { id: "network-svg-title" },
-      "Current neural connection evaluator"));
+      "Best AI neural connection evaluator"));
     svg.appendChild(svgElement("desc", { id: "network-svg-description" },
       "A fully connected network with fourteen position features, " +
       layers.length + " ReLU hidden layer(s), and one evaluation output. " +
@@ -207,9 +207,9 @@
 
   async function loadModel() {
     elements.refresh.disabled = true;
-    elements.status.textContent = "Loading the active model…";
+    elements.status.textContent = "Loading the Best AI model…";
     try {
-      const response = await window.PunctStorage.request("/neural-model");
+      const response = await window.PunctStorage.request("/best-ai-model");
       const model = validateModel(response.model);
       renderNetwork(model);
       elements.shape.textContent = [INPUTS.length, model.hiddenWeights.length]
@@ -218,7 +218,7 @@
         })).concat([1]).join(" → ");
       elements.status.textContent = "Model loaded.";
     } catch (error) {
-      elements.status.textContent = "The active neural model could not be loaded: " + error.message;
+      elements.status.textContent = "The Best AI model could not be loaded: " + error.message;
     } finally {
       elements.refresh.disabled = false;
     }
