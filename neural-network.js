@@ -44,15 +44,10 @@
       : value.toFixed(2);
   }
 
-  function formatWeightLabel(value) {
-    return String(Number(value.toPrecision(3)));
-  }
-
-  function addConnection(group, labels, start, end, weight, layerMaximum, description, labelPosition) {
+  function addConnection(group, start, end, weight, layerMaximum, description) {
     const relativeMagnitude = layerMaximum === 0
       ? 0
       : Math.sqrt(Math.abs(weight) / layerMaximum);
-    labelPosition = labelPosition === undefined ? 0.5 : labelPosition;
     const connection = svgElement("line", {
       x1: start.x,
       y1: start.y,
@@ -65,17 +60,6 @@
     });
     connection.appendChild(svgElement("title", {}, description + ": " + String(weight)));
     group.appendChild(connection);
-
-    const label = svgElement("text", {
-      x: start.x + (end.x - start.x) * labelPosition,
-      y: start.y + (end.y - start.y) * labelPosition,
-      class: weight > 0 ? "network-edge-weight-positive"
-        : weight < 0 ? "network-edge-weight-negative" : "network-edge-weight-zero",
-      "text-anchor": "middle",
-      "dominant-baseline": "middle"
-    }, formatWeightLabel(weight));
-    label.appendChild(svgElement("title", {}, description + ": " + String(weight)));
-    labels.appendChild(label);
   }
 
   function renderNetwork(model) {
@@ -120,22 +104,20 @@
     svg.appendChild(svgElement("desc", { id: "network-svg-description" },
       "A fully connected network with fourteen position features, " +
       layers.length + " ReLU hidden layer(s), and one evaluation output. " +
-      "Each connection is labeled with its weight rounded to three significant digits. " +
+      "Hover over a connection to see its exact weight. " +
       "Green lines are positive weights and ochre lines are negative weights."));
 
     const edges = svgElement("g", { "aria-hidden": "true" });
-    const edgeLabels = svgElement("g", { "aria-hidden": "true" });
     layers.forEach(function (layer, layerIndex) {
       const sources = layerIndex === 0 ? inputNodes : hiddenLayers[layerIndex - 1];
       const targets = hiddenLayers[layerIndex];
       const maximum = Math.max(0, ...layer.weights.flat().map(Math.abs));
       layer.weights.forEach(function (weights, unit) {
         weights.forEach(function (weight, index) {
-          addConnection(edges, edgeLabels,
+          addConnection(edges,
             { x: sources[index].x + 14, y: sources[index].y },
             { x: targets[unit].x - 16, y: targets[unit].y },
-            weight, maximum, sources[index].label + " to " + targets[unit].label,
-            0.17 + index * 0.66 / Math.max(1, sources.length - 1));
+            weight, maximum, sources[index].label + " to " + targets[unit].label);
         });
       });
     });
@@ -144,7 +126,6 @@
     model.outputWeights.forEach(function (weight, hiddenIndex) {
       addConnection(
         edges,
-        edgeLabels,
         { x: finalNodes[hiddenIndex].x + 16, y: finalNodes[hiddenIndex].y },
         { x: outputX - 22, y: outputY },
         weight,
@@ -153,7 +134,6 @@
       );
     });
     svg.appendChild(edges);
-    svg.appendChild(edgeLabels);
 
     [{ x: inputX, label: "Position features" }]
       .concat(hiddenLayers.map(function (nodes, index) {
