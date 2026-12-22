@@ -22,6 +22,7 @@
     tuningWorkers: document.getElementById("tuning-workers"),
     tuningSeed: document.getElementById("tuning-seed"),
     tuningRun: document.getElementById("run-tuning"),
+    tuningResume: document.getElementById("resume-tuning"),
     tuningCancel: document.getElementById("cancel-tuning"),
     tuningProgress: document.getElementById("tuning-progress"),
     tuningStatus: document.getElementById("tuning-status"),
@@ -32,6 +33,7 @@
   let workerSettingsAvailable = true;
   let activeTournamentId = null;
   let activeTuningId = null;
+  let resumableTuningId = null;
   let pollTimer = null;
   let tuningPollTimer = null;
   let tournamentMatchesStickToBottom = true;
@@ -79,6 +81,8 @@
     elements.run.disabled = busy;
     elements.cancel.hidden = !running;
     elements.tuningRun.disabled = busy;
+    elements.tuningResume.hidden = !resumableTuningId;
+    elements.tuningResume.disabled = busy;
     elements.tuningCancel.hidden = !tuningRunning || !activeTuningId;
     [
       elements.champion,
@@ -90,6 +94,7 @@
       elements.tuningPlayer,
       elements.tuningTrials,
       elements.tuningPairs,
+      elements.tuningWorkers,
       elements.tuningSeed
     ].forEach(function (input) {
       input.disabled = busy;
@@ -1117,6 +1122,7 @@
 
     if (finished) {
       activeTuningId = null;
+      resumableTuningId = job.status === "interrupted" && job.canResume ? job.id : null;
       window.sessionStorage.removeItem("punct.activeTuningId");
       setTuningRunning(false);
       elements.tuningStatus.textContent = job.status === "completed"
@@ -1133,7 +1139,9 @@
         : job.status === "cancelled"
           ? "Tuning finished; completed games and candidates are shown below."
           : job.status === "interrupted"
-            ? "Tuning was interrupted by a server restart; the latest saved progress is shown below."
+            ? job.canResume
+              ? "Tuning was interrupted by a server restart. Resume to keep finished games and restart unfinished games."
+              : "Tuning was interrupted and cannot be resumed: " + (job.resumeError || "saved state is unavailable.")
           : "Tuning failed: " + (job.error || "see the server log.");
       return false;
     }
@@ -1242,12 +1250,36 @@
           seed: seed
         })
       });
+      resumableTuningId = null;
       activeTuningId = job.id;
       window.sessionStorage.setItem("punct.activeTuningId", activeTuningId);
       updateBusyState();
       pollTuning();
     } catch (error) {
       elements.tuningStatus.textContent = "Tuning could not start: " + error.message;
+      setTuningRunning(false);
+    }
+  }
+
+  async function resumeTuning() {
+    if (running || tuningRunning || !resumableTuningId) return;
+    const id = resumableTuningId;
+    setTuningRunning(true);
+    elements.tuningStatus.textContent = "Resuming tuning…";
+    try {
+      const job = await Storage.request("/tuning/" + encodeURIComponent(id) + "/resume", { method: "POST" });
+      elements.tuningPlayer.value = job.options.playerId;
+      elements.tuningTrials.value = job.options.trials === null ? "" : String(job.options.trials);
+      elements.tuningPairs.value = String(job.options.pairs);
+      elements.tuningWorkers.value = String(job.options.workerCount);
+      elements.tuningSeed.value = String(job.options.seed);
+      resumableTuningId = null;
+      activeTuningId = id;
+      window.sessionStorage.setItem("punct.activeTuningId", id);
+      updateBusyState();
+      pollTuning();
+    } catch (error) {
+      elements.tuningStatus.textContent = "Tuning could not resume: " + error.message;
       setTuningRunning(false);
     }
   }
@@ -1306,6 +1338,7 @@
 
   elements.run.addEventListener("click", startComparison);
   elements.tuningRun.addEventListener("click", startTuning);
+  elements.tuningResume.addEventListener("click", resumeTuning);
   elements.tuningCancel.addEventListener("click", finishTuning);
   elements.workers.addEventListener("change", saveWorkerPreference);
   elements.cancel.addEventListener("click", cancelComparison);

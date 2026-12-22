@@ -704,10 +704,17 @@ test("player tuning results survive server restart, including interrupted progre
   database.exec("DROP TRIGGER reject_tuning_candidate");
   database.close();
   const interruptedId = await startTuning(baseUrl, null);
-  await waitForJob(baseUrl, interruptedId, function (job) {
-    return job.progress.completedTrials >= 2;
+  const partialGame = await waitForJob(baseUrl, interruptedId, function (job) {
+    return job.progress.completedTrials >= 2 && job.progress.checkpoint.games.length === 1;
   });
   await stopServer();
+  const checkpointDatabase = new DatabaseSync(databasePath);
+  checkpointDatabase.prepare(
+    "DELETE FROM tuning_candidates WHERE job_id = ? AND candidate_index >= ?"
+  ).run(interruptedId, partialGame.progress.completedTrials);
+  checkpointDatabase.prepare("UPDATE tuning_jobs SET progress_json = ? WHERE id = ?")
+    .run(JSON.stringify(partialGame.progress), interruptedId);
+  checkpointDatabase.close();
   baseUrl = await startServer();
 
   const restored = await (await fetch(baseUrl + "/api/tuning/" + completedId)).json();
@@ -715,6 +722,7 @@ test("player tuning results survive server restart, including interrupted progre
   assert.deepEqual(restored.result, completed.result);
   const interrupted = await (await fetch(baseUrl + "/api/tuning/" + interruptedId)).json();
   assert.equal(interrupted.status, "interrupted");
+  assert.equal(interrupted.canResume, true, interrupted.resumeError);
   assert.ok(interrupted.progress.completedTrials >= 2);
   const latest = await (await fetch(baseUrl + "/api/tuning?limit=1")).json();
   assert.equal(latest.jobs[0].id, interruptedId);
@@ -728,4 +736,83 @@ test("player tuning results survive server restart, including interrupted progre
     baseUrl + "/api/tuning/" + completedId + "/candidates"
   )).json();
   assert.deepEqual(savedCandidate.candidates, completed.result.candidates);
+
+  const firstResume = await fetch(baseUrl + "/api/tuning/" + interruptedId + "/resume", { method: "POST" });
+  assert.equal(firstResume.status, 202, await firstResume.text());
+  const resumed = await waitForJob(baseUrl, interruptedId, function (job) {
+    return job.progress.completedTrials > interrupted.progress.completedTrials;
+  });
+  const resumedCandidate = await (await fetch(
+    baseUrl + "/api/tuning/" + interruptedId + "/candidates?limit=1&offset=" +
+      interrupted.progress.completedTrials
+  )).json();
+  const savedGame = interrupted.progress.checkpoint.games[0];
+  assert.ok(resumedCandidate.candidates[0].gameMoves.some(function (game) {
+    return game.pairIndex === savedGame.pairIndex && game.gameIndex === savedGame.gameIndex &&
+      game.moves === savedGame.moves && game.status === "finished";
+  }));
+  assert.ok(resumedCandidate.candidates[0].gameDurationsMs.includes(savedGame.match.durationMs));
+  const duplicateResume = await fetch(baseUrl + "/api/tuning/" + interruptedId + "/resume", { method: "POST" });
+  assert.equal(duplicateResume.status, 400);
+  const retained = await (await fetch(
+    baseUrl + "/api/tuning/" + interruptedId + "/candidates?limit=1&offset=1"
+  )).json();
+  assert.deepEqual(retained.candidates[0], candidates.candidates[0]);
+  await stopServer();
+  baseUrl = await startServer();
+  const interruptedAgain = await (await fetch(baseUrl + "/api/tuning/" + interruptedId)).json();
+  assert.equal(interruptedAgain.status, "interrupted");
+  assert.ok(interruptedAgain.progress.completedTrials >= resumed.progress.completedTrials);
+  assert.equal(interruptedAgain.canResume, true, interruptedAgain.resumeError);
+  const secondResume = await fetch(baseUrl + "/api/tuning/" + interruptedId + "/resume", { method: "POST" });
+  assert.equal(secondResume.status, 202, await secondResume.text());
+  await waitForJob(baseUrl, interruptedId, function (job) {
+    return job.progress.completedTrials > interruptedAgain.progress.completedTrials;
+  });
+  await fetch(baseUrl + "/api/tuning/" + interruptedId, { method: "DELETE" });
+  await waitForJob(baseUrl, interruptedId, function (job) {
+    return job.status === "cancelled";
+  });
+
+  const legacyDatabase = new DatabaseSync(databasePath);
+  const legacyOptions = {
+    playerId: "connection-neural-normalized-search-4-6-1000",
+    trials: null, pairs: 1, workerCount: 1, seed: 3, maxPlies: 1
+  };
+  const legacyModel = require("../tournament.js").PLAYERS[legacyOptions.playerId].getModel();
+  const changes = require("../tune-weights.js").createNeuralCandidates(1, legacyOptions.seed, legacyModel)[0].changedParameters;
+  const legacyProgress = {
+    completedTrials: 0, totalTrials: null,
+    currentCandidate: { completedGames: 0, changedParameters: changes }, candidates: []
+  };
+  const insertLegacy = legacyDatabase.prepare(`
+    INSERT INTO tuning_jobs (id, started_at, updated_at, status, options_json, progress_json, result_json, error)
+    VALUES (?, ?, ?, 'interrupted', ?, ?, NULL, NULL)
+  `);
+  const now = new Date().toISOString();
+  insertLegacy.run("legacy-safe", now, now, JSON.stringify(legacyOptions), JSON.stringify(legacyProgress));
+  legacyProgress.currentCandidate.completedGames = 1;
+  insertLegacy.run("legacy-partial", now, now, JSON.stringify(legacyOptions), JSON.stringify(legacyProgress));
+  const invalidProgress = structuredClone(interrupted.progress);
+  const checkpoint = invalidProgress.checkpoint;
+  checkpoint.candidate = require("../tune-weights.js")
+    .createNeuralCandidateGenerator(interrupted.options.seed, checkpoint.randomDraws)
+    .next(checkpoint.currentBaselineModel);
+  checkpoint.candidate.model.outputBias += 1;
+  insertLegacy.run("invalid-sequence", now, now, JSON.stringify(interrupted.options), JSON.stringify(invalidProgress));
+  legacyDatabase.prepare(`
+    INSERT INTO tuning_candidates (job_id, candidate_index, result_json)
+    SELECT 'invalid-sequence', candidate_index, result_json FROM tuning_candidates
+    WHERE job_id = ? AND candidate_index < ?
+  `).run(interruptedId, checkpoint.completedTrials);
+  legacyDatabase.close();
+  const legacySafe = await (await fetch(baseUrl + "/api/tuning/legacy-safe")).json();
+  assert.equal(legacySafe.canResume, true, legacySafe.resumeError);
+  const legacyPartial = await (await fetch(baseUrl + "/api/tuning/legacy-partial")).json();
+  assert.equal(legacyPartial.canResume, false);
+  assert.match(legacyPartial.resumeError, /individual game results/);
+  assert.equal((await fetch(baseUrl + "/api/tuning/legacy-partial/resume", { method: "POST" })).status, 400);
+  const invalidSequence = await (await fetch(baseUrl + "/api/tuning/invalid-sequence")).json();
+  assert.equal(invalidSequence.canResume, false);
+  assert.match(invalidSequence.resumeError, /no longer matches/);
 });

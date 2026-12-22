@@ -192,9 +192,19 @@ function createNeuralCandidates(trials, seed, baselineModel) {
   return candidates;
 }
 
-function createNeuralCandidateGenerator(seed) {
+function createNeuralCandidateGenerator(seed, draws) {
   const random = Tournament.createRandom((seed ^ 0x85EBCA6B) >>> 0);
+  let drawCount = 0;
+  while (drawCount < (draws || 0)) {
+    random();
+    drawCount += 1;
+  }
+  function nextRandom() {
+    drawCount += 1;
+    return random();
+  }
   return {
+    getDrawCount: function () { return drawCount; },
     next: function (baselineModel) {
       const model = copyModel(baselineModel);
       const availableLocations = [];
@@ -241,14 +251,14 @@ function createNeuralCandidateGenerator(seed) {
       const candidateChanges = [];
       for (let mutation = 0; mutation < mutationCount; mutation += 1) {
         const location = availableLocations.splice(
-          Math.floor(random() * availableLocations.length),
+          Math.floor(nextRandom() * availableLocations.length),
           1
         )[0];
         const values = location.values;
         const index = location.index;
         const originalValue = values[index];
         const scale = Math.max(0.1, Math.abs(originalValue) * 0.25);
-        const offset = random() * 2 - 1;
+        const offset = nextRandom() * 2 - 1;
         const changedValue = originalValue + offset * scale;
         values[index] = changedValue === originalValue
           ? originalValue + (offset < 0 ? -scale : scale)
@@ -332,17 +342,24 @@ function candidateHasLostTooManyGames(matches, challengerId, totalGames) {
 function runParallelTournament(options, workerCount) {
   return new Promise(function (resolve, reject) {
     const matchesByPair = new Array(options.pairs);
+    const savedMatches = options.completedMatches || [];
+    savedMatches.forEach(function (entry) {
+      if (!matchesByPair[entry.pairIndex]) matchesByPair[entry.pairIndex] = [];
+      matchesByPair[entry.pairIndex][entry.gameIndex] = entry.match;
+    });
     const workers = new Map();
     const concurrency = Math.min(workerCount, options.pairs);
     let nextPairIndex = 0;
-    let completedGames = 0;
+    let completedGames = savedMatches.length;
     let settled = false;
     let cancellationTimer = null;
 
     function collectMatches() {
       const matches = [];
       matchesByPair.forEach(function (pairMatches) {
-        if (pairMatches) matches.push.apply(matches, pairMatches);
+        if (pairMatches) pairMatches.forEach(function (match) {
+          if (match) matches.push(match);
+        });
       });
       return matches;
     }
@@ -399,7 +416,9 @@ function runParallelTournament(options, workerCount) {
       while (!settled && workers.size < concurrency &&
           nextPairIndex < options.pairs) {
         if (options.isCancelled()) break;
-        startPair(nextPairIndex);
+        if (!matchesByPair[nextPairIndex] || matchesByPair[nextPairIndex].filter(Boolean).length < 2) {
+          startPair(nextPairIndex);
+        }
         nextPairIndex += 1;
       }
       finishIfDone();
@@ -417,7 +436,12 @@ function runParallelTournament(options, workerCount) {
             pairIndex: pairIndex,
             seed: (options.seed + pairIndex) >>> 0,
             maxPlies: options.maxPlies,
-            reportMoves: true
+            reportMoves: true,
+            completedMatches: savedMatches.filter(function (entry) {
+              return entry.pairIndex === pairIndex;
+            }).map(function (entry) {
+              return { pairIndex: 0, gameIndex: entry.gameIndex, match: entry.match };
+            })
           }
         });
       } catch (error) {
@@ -486,15 +510,19 @@ function runParallelTournament(options, workerCount) {
 
 async function tune(options) {
   const settings = normalizeOptions(options);
+  const resume = options && options.resume;
+  const checkpoint = resume && resume.checkpoint;
   const isGamePlayer = settings.playerId === GAME_PLAYER_ID;
   const isNeural = settings.playerId === NEURAL_PLAYER_ID || isGamePlayer;
-  const baselineWeights = isNeural ? null : DEFAULT_WEIGHTS[settings.playerId];
+  const baselineWeights = isNeural ? null
+    : checkpoint && checkpoint.baselineWeights || DEFAULT_WEIGHTS[settings.playerId];
   const baselineModel = isNeural
-    ? NeuralPlayer.validateModel(options && options.baselineModel ||
+    ? NeuralPlayer.validateModel(checkpoint && checkpoint.baselineModel || options && options.baselineModel ||
       (isGamePlayer ? Tournament.PLAYERS[GAME_PLAYER_ID].getModel() : NeuralPlayer.createInitialModel()))
     : null;
-  let currentBaselineModel = isNeural ? copyModel(baselineModel) : null;
-  let baselineCandidateIndex = null;
+  let currentBaselineModel = isNeural
+    ? copyModel(checkpoint && checkpoint.currentBaselineModel || baselineModel) : null;
+  let baselineCandidateIndex = checkpoint ? checkpoint.baselineCandidateIndex : null;
   const championId = isGamePlayer ? GAME_PLAYER_ID + "-tuning-baseline"
     : isNeural ? "connection-neural-baseline" : settings.playerId;
   const challengerId = isGamePlayer ? GAME_PLAYER_ID + "-tuning-candidate"
@@ -505,7 +533,7 @@ async function tune(options) {
   const isCancelled = options && options.isCancelled || function () { return false; };
   const onProgress = options && options.onProgress || function () {};
   const neuralCandidateGenerator = isNeural
-    ? createNeuralCandidateGenerator(settings.seed)
+    ? createNeuralCandidateGenerator(settings.seed, checkpoint && checkpoint.randomDraws)
     : null;
   const candidates = isNeural
     ? null
@@ -515,8 +543,29 @@ async function tune(options) {
         changedParameters: changedWeights(weights, baselineWeights)
       };
     });
-  const results = [];
-  let best = null;
+  const results = resume ? resume.candidates.slice(-100) : [];
+  let best = checkpoint ? checkpoint.best : null;
+  let totalCompletedCandidates = checkpoint ? checkpoint.completedTrials : 0;
+  let checkpointDraws = checkpoint ? checkpoint.randomDraws : 0;
+  let checkpointGames = checkpoint ? checkpoint.games.slice() : [];
+  let checkpointCandidate = checkpoint ? checkpoint.candidate : null;
+  let candidateStartedAt = null;
+  function reportProgress(progress) {
+    progress.checkpoint = {
+      version: 1,
+      baselineModel: baselineModel,
+      baselineWeights: baselineWeights,
+      currentBaselineModel: currentBaselineModel,
+      baselineCandidateIndex: baselineCandidateIndex,
+      completedTrials: totalCompletedCandidates,
+      randomDraws: checkpointDraws,
+      best: best,
+      candidate: checkpointCandidate,
+      games: checkpointGames.slice(),
+      elapsedMs: candidateStartedAt === null ? 0 : Math.max(0, Date.now() - candidateStartedAt)
+    };
+    onProgress(progress);
+  }
   function progressCandidates() {
     return results.map(function (result) {
       return {
@@ -534,20 +583,31 @@ async function tune(options) {
     });
   }
 
-  let totalCompletedCandidates = 0;
-  let index = 0;
+  let index = totalCompletedCandidates;
   while (!isCancelled() && (settings.trials === null || index < settings.trials)) {
+    checkpointDraws = isNeural ? neuralCandidateGenerator.getDrawCount() : 0;
     const candidate = isNeural
       ? neuralCandidateGenerator.next(currentBaselineModel)
       : candidates[index];
+    if (checkpointCandidate && JSON.stringify(checkpointCandidate) !== JSON.stringify(candidate)) {
+      throw new Error("The saved candidate no longer matches the tuning sequence.");
+    }
+    checkpointCandidate = candidate;
     const candidateOptions = isNeural
       ? { model: candidate.model }
       : { weights: candidate.weights };
-    const candidateStartedAt = Date.now();
-    const candidateMatches = [];
+    candidateStartedAt = Date.now() - (checkpoint && index === checkpoint.completedTrials
+      ? checkpoint.elapsedMs : 0);
+    const candidateMatches = checkpointGames.map(function (entry) { return entry.match; });
     const gameMoves = new Map();
-    let candidateMoves = 0;
-    let candidateEliminated = false;
+    checkpointGames.forEach(function (entry) {
+      gameMoves.set(entry.pairIndex * 2 + entry.gameIndex, {
+        pairIndex: entry.pairIndex, gameIndex: entry.gameIndex,
+        moves: entry.moves, status: "finished"
+      });
+    });
+    let candidateMoves = checkpointGames.reduce(function (total, entry) { return total + entry.moves; }, 0);
+    let candidateEliminated = candidateHasLostTooManyGames(candidateMatches, challengerId, settings.pairs * 2);
     let currentGameStartedAt = null;
     const currentCandidateProgress = function () {
       const candidateDurationMs = Math.max(0, Date.now() - candidateStartedAt);
@@ -594,7 +654,7 @@ async function tune(options) {
           }
       };
     };
-    onProgress({
+    reportProgress({
       phase: "evaluating",
       completedTrials: index,
       totalTrials: settings.trials,
@@ -612,13 +672,14 @@ async function tune(options) {
       pairs: settings.pairs,
       seed: settings.seed,
       maxPlies: settings.maxPlies,
+      completedMatches: checkpointGames,
       isCancelled: function () {
         return isCancelled() || candidateEliminated;
       },
       onMove: function (moves, pairIndex, gameIndex) {
         candidateMoves += 1;
         gameMoves.get(pairIndex * 2 + gameIndex).moves = moves;
-        onProgress({
+        reportProgress({
           phase: "evaluating",
           completedTrials: index,
           totalTrials: settings.trials,
@@ -635,7 +696,7 @@ async function tune(options) {
           moves: 0,
           status: "running"
         });
-        onProgress({
+        reportProgress({
           phase: "evaluating",
           completedTrials: index,
           totalTrials: settings.trials,
@@ -648,13 +709,28 @@ async function tune(options) {
         candidateMatches.push(match);
         const game = gameMoves.get(pairIndex * 2 + gameIndex);
         if (game) game.status = match.interruptedReason === "cancelled" ? "interrupted" : "finished";
+        if (match.interruptedReason !== "cancelled") {
+          checkpointGames.push({
+            pairIndex: pairIndex,
+            gameIndex: gameIndex,
+            moves: game ? game.moves : match.plies || 0,
+            match: {
+              status: match.status,
+              interruptedReason: match.interruptedReason || null,
+              winnerId: match.winnerId,
+              championColor: match.championColor,
+              durationMs: match.durationMs,
+              plies: match.plies
+            }
+          });
+        }
         currentGameStartedAt = null;
         candidateEliminated = candidateHasLostTooManyGames(
           candidateMatches,
           challengerId,
           settings.pairs * 2
         );
-        onProgress({
+        reportProgress({
           phase: "evaluating",
           completedTrials: index,
           totalTrials: settings.trials,
@@ -717,7 +793,11 @@ async function tune(options) {
     results.push(result);
     if (results.length > 100) results.shift();
     totalCompletedCandidates += 1;
-    onProgress({
+    checkpointDraws = isNeural ? neuralCandidateGenerator.getDrawCount() : 0;
+    checkpointGames = [];
+    checkpointCandidate = null;
+    candidateStartedAt = null;
+    reportProgress({
       phase: "evaluating",
       completedTrials: totalCompletedCandidates,
       totalTrials: settings.trials,
@@ -781,6 +861,7 @@ module.exports = {
   normalizeOptions: normalizeOptions,
   createCandidates: createCandidates,
   createNeuralCandidates: createNeuralCandidates,
+  createNeuralCandidateGenerator: createNeuralCandidateGenerator,
   scoreMatches: scoreMatches,
   candidateHasLostTooManyGames: candidateHasLostTooManyGames,
   tune: tune

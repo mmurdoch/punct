@@ -509,12 +509,17 @@
     }
 
     const startedAt = new Date().toISOString();
-    const matches = [];
+    const savedMatches = options.completedMatches || [];
+    const matches = savedMatches.map(function (entry) { return entry.match; });
+    const completedGames = new Set(savedMatches.map(function (entry) {
+      return entry.pairIndex * 2 + entry.gameIndex;
+    }));
     for (let pairIndex = 0; pairIndex < pairs; pairIndex += 1) {
       const pairSeed = (seed + pairIndex) >>> 0;
       const colors = ["white", "black"];
       for (let colorIndex = 0; colorIndex < colors.length; colorIndex += 1) {
         if (isCancelled()) break;
+        if (completedGames.has(pairIndex * 2 + colorIndex)) continue;
         onGameStart(Date.now(), pairs * 2, pairIndex, colorIndex);
         const match = await playMatch(
           championId,

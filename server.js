@@ -887,12 +887,97 @@ function tuningJobResponse(job) {
   };
 }
 
+function getTuningResumeData(job) {
+  if (job.status !== "interrupted") throw new Error("Only interrupted tuning jobs can be resumed.");
+  const progress = job.progress;
+  let checkpoint = progress.checkpoint;
+  const count = database.prepare(
+    "SELECT COUNT(*) AS count, MIN(candidate_index) AS first, MAX(candidate_index) AS last FROM tuning_candidates WHERE job_id = ?"
+  ).get(job.id);
+  if (!checkpoint) {
+    const current = progress.currentCandidate;
+    if (job.options.playerId !== "connection-neural-normalized-search-4-6-1000" ||
+        progress.completedTrials !== 0 || count.count !== 0 ||
+        (current && current.completedGames !== 0)) {
+      throw new Error("This older run does not contain the individual game results needed to resume safely.");
+    }
+    const model = Tournament.PLAYERS[job.options.playerId].getModel();
+    const expected = WeightTuner.createNeuralCandidates(1, job.options.seed, model)[0];
+    if (current && JSON.stringify(current.changedParameters) !== JSON.stringify(expected.changedParameters)) {
+      throw new Error("The original Best AI model cannot be verified for this older run.");
+    }
+    checkpoint = {
+      version: 1, baselineModel: model, baselineWeights: null, currentBaselineModel: model,
+      baselineCandidateIndex: null, completedTrials: 0, randomDraws: 0,
+      best: null, candidate: current ? expected : null, games: [], elapsedMs: 0
+    };
+  }
+  if (checkpoint.version !== 1 || !Number.isSafeInteger(checkpoint.completedTrials) ||
+      checkpoint.completedTrials < 0 || checkpoint.completedTrials !== count.count ||
+      (job.options.trials !== null && checkpoint.completedTrials > job.options.trials) ||
+      (count.count > 0 && (count.first !== 0 || count.last !== count.count - 1)) ||
+      !Number.isSafeInteger(checkpoint.randomDraws) || checkpoint.randomDraws < 0 ||
+      !Number.isFinite(checkpoint.elapsedMs) || checkpoint.elapsedMs < 0 ||
+      (checkpoint.baselineCandidateIndex !== null &&
+        (!Number.isInteger(checkpoint.baselineCandidateIndex) || checkpoint.baselineCandidateIndex < 0 ||
+          checkpoint.baselineCandidateIndex >= checkpoint.completedTrials)) ||
+      (checkpoint.completedTrials > 0 && !checkpoint.best) ||
+      (checkpoint.games && checkpoint.games.length && !checkpoint.candidate) ||
+      !Array.isArray(checkpoint.games)) {
+    throw new Error("The saved tuning checkpoint is incomplete or invalid.");
+  }
+  const seen = new Set();
+  checkpoint.games.forEach(function (entry) {
+    if (!Number.isInteger(entry.pairIndex) || entry.pairIndex < 0 || entry.pairIndex >= job.options.pairs ||
+        !Number.isInteger(entry.gameIndex) || entry.gameIndex < 0 || entry.gameIndex > 1 ||
+        !Number.isInteger(entry.moves) || entry.moves < 0 || entry.moves > job.options.maxPlies ||
+        !entry.match || entry.match.plies !== entry.moves ||
+        !Number.isFinite(entry.match.durationMs) || entry.match.durationMs < 0 ||
+        (entry.match.status !== "completed" &&
+          (entry.match.status !== "interrupted" || entry.match.interruptedReason !== "ply-limit")) ||
+        entry.match.championColor !== (entry.gameIndex === 0 ? "white" : "black")) {
+      throw new Error("The saved tuning checkpoint contains an invalid game.");
+    }
+    const key = entry.pairIndex * 2 + entry.gameIndex;
+    if (seen.has(key)) throw new Error("The saved tuning checkpoint contains duplicate games.");
+    seen.add(key);
+  });
+  if (job.options.playerId === "connection-neural-1" ||
+      job.options.playerId === "connection-neural-normalized-search-4-6-1000") {
+    NeuralPlayer.validateModel(checkpoint.baselineModel);
+    NeuralPlayer.validateModel(checkpoint.currentBaselineModel);
+  } else if (!checkpoint.baselineWeights) {
+    throw new Error("The saved tuning checkpoint is missing its baseline weights.");
+  }
+  if (checkpoint.candidate) {
+    const expected = checkpoint.currentBaselineModel
+      ? WeightTuner.createNeuralCandidateGenerator(job.options.seed, checkpoint.randomDraws)
+        .next(checkpoint.currentBaselineModel)
+      : {
+        weights: WeightTuner.createCandidates(
+          job.options.trials, job.options.seed, checkpoint.baselineWeights
+        )[checkpoint.completedTrials]
+      };
+    if (checkpoint.currentBaselineModel) {
+      if (JSON.stringify(expected) !== JSON.stringify(checkpoint.candidate)) {
+        throw new Error("The saved candidate no longer matches the tuning sequence.");
+      }
+    } else if (JSON.stringify(expected.weights) !== JSON.stringify(checkpoint.candidate.weights)) {
+      throw new Error("The saved candidate no longer matches the tuning sequence.");
+    }
+  }
+  const candidates = database.prepare(
+    "SELECT result_json FROM tuning_candidates WHERE job_id = ? ORDER BY candidate_index DESC LIMIT 100"
+  ).all(job.id).reverse().map(function (row) { return JSON.parse(row.result_json); });
+  return { checkpoint: checkpoint, candidates: candidates };
+}
+
 function getTuningJob(id) {
   const job = activeTuningJobs.get(id);
   if (job) return tuningJobResponse(job);
   const row = database.prepare("SELECT * FROM tuning_jobs WHERE id = ?").get(id);
   if (!row) return null;
-  return {
+  const result = {
     id: row.id,
     status: row.status,
     options: JSON.parse(row.options_json),
@@ -900,6 +985,16 @@ function getTuningJob(id) {
     result: row.result_json === null ? null : JSON.parse(row.result_json),
     error: row.error
   };
+  if (result.status === "interrupted") {
+    try {
+      getTuningResumeData(result);
+      result.canResume = true;
+    } catch (error) {
+      result.canResume = false;
+      result.resumeError = error.message;
+    }
+  }
+  return result;
 }
 
 function saveTuningJob(job, candidate) {
@@ -943,7 +1038,7 @@ function persistTuningJob(job, candidate) {
   }
 }
 
-function createTuningJob(options, persistImprovements) {
+function createTuningJob(options, persistImprovements, restored) {
   const normalized = WeightTuner.normalizeOptions(options);
   const completedJobs = Array.from(activeTuningJobs.values()).filter(function (job) {
     return ["completed", "cancelled", "failed"].includes(job.status);
@@ -959,18 +1054,29 @@ function createTuningJob(options, persistImprovements) {
   });
   if (hasActiveTuning) throw new Error("A weight-tuning job is already running.");
 
-  const id = crypto.randomUUID();
+  const id = restored ? restored.id : crypto.randomUUID();
+  const baselineModel = restored ? restored.resume.checkpoint.baselineModel
+    : normalized.playerId === "connection-neural-1"
+      ? getNeuralModel()
+      : normalized.playerId === "connection-neural-normalized-search-4-6-1000"
+        ? Tournament.PLAYERS[normalized.playerId].getModel() : null;
   const job = {
     id: id,
-    createdAt: Date.now(),
+    createdAt: restored ? restored.createdAt : Date.now(),
     options: normalized,
     status: "queued",
-    progress: {
+    progress: restored ? restored.progress : {
       phase: "queued",
       completedTrials: 0,
       totalTrials: normalized.trials,
       currentCandidate: null,
-      latestResult: null
+      latestResult: null,
+      checkpoint: {
+        version: 1, baselineModel: baselineModel,
+        baselineWeights: baselineModel ? null : WeightTuner.DEFAULT_WEIGHTS[normalized.playerId],
+        currentBaselineModel: baselineModel, baselineCandidateIndex: null, completedTrials: 0,
+        randomDraws: 0, best: null, candidate: null, games: [], elapsedMs: 0
+      }
     },
     result: null,
     error: null,
@@ -983,9 +1089,10 @@ function createTuningJob(options, persistImprovements) {
     worker: null
   };
   const worker = new Worker(path.join(ROOT, "tuning-worker.js"), {
-    workerData: normalized.playerId === "connection-neural-1"
-      ? Object.assign({}, normalized, { baselineModel: getNeuralModel() })
-      : normalized
+    workerData: Object.assign({}, normalized, {
+      baselineModel: restored ? restored.resume.checkpoint.baselineModel : baselineModel,
+      resume: restored ? restored.resume : null
+    })
   });
   job.worker = worker;
   job.status = "running";
@@ -1056,6 +1163,17 @@ function createTuningJob(options, persistImprovements) {
     }
   });
   return job;
+}
+
+function resumeTuningJob(id) {
+  const row = database.prepare("SELECT started_at FROM tuning_jobs WHERE id = ?").get(id);
+  if (!row) throw new Error("Weight-tuning job not found.");
+  const saved = getTuningJob(id);
+  const resume = getTuningResumeData(saved);
+  saved.progress.checkpoint = resume.checkpoint;
+  return createTuningJob(saved.options, undefined, {
+    id: id, createdAt: Date.parse(row.started_at), progress: saved.progress, resume: resume
+  });
 }
 
 function requestTuningCancellation(id) {
@@ -1686,6 +1804,13 @@ async function handleApi(request, response, url) {
     sendJson(response, 200, { jobs: rows.map(function (row) {
       return getTuningJob(row.id);
     }) });
+    return;
+  }
+  if (request.method === "POST" && pathname.startsWith("/api/tuning/") &&
+      pathname.endsWith("/resume")) {
+    const id = decodeURIComponent(pathname.slice("/api/tuning/".length, -"/resume".length));
+    const job = resumeTuningJob(id);
+    sendJson(response, 202, { id: job.id, status: job.status, options: job.options });
     return;
   }
   if (request.method === "GET" && pathname.startsWith("/api/tuning/") &&

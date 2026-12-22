@@ -21,6 +21,7 @@ Tournament.run({
   pairs: 1,
   seed: workerData.seed,
   maxPlies: workerData.maxPlies,
+  completedMatches: workerData.completedMatches,
   isCancelled: function () { return cancelled; },
   onMove: workerData.reportMoves ? function (moves, pairIndex, gameIndex) {
     parentPort.postMessage({ type: "move", gameIndex: gameIndex, moves: moves });
@@ -34,11 +35,11 @@ Tournament.run({
       startedAt: startedAt
     });
   },
-  onMatch: function (match, index) {
+  onMatch: function (match, index, total, pairIndex, gameIndex) {
     parentPort.postMessage({
       type: "match",
       pairIndex: workerData.pairIndex,
-      matchIndex: index - 1,
+      matchIndex: gameIndex,
       match: match
     });
   }

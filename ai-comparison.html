@@ -16,9 +16,9 @@
   <script defer src="computer-players/search-2.js"></script>
   <script defer src="computer-players/search-3.js"></script>
   <script defer src="computer-players/index.js"></script>
-  <script defer src="tournament.js?v=sequential-score-1"></script>
+  <script defer src="tournament.js?v=sequential-score-2"></script>
   <script defer src="storage.js"></script>
-  <script defer src="comparison.js?v=weight-tuning-10"></script>
+  <script defer src="comparison.js?v=weight-tuning-11"></script>
 </head>
 <body>
   <main class="app-shell">
@@ -81,6 +81,7 @@
             <input id="tuning-seed" class="select-input" type="number" min="0" max="4294967295" step="1" value="20261128">
             <span class="tournament-actions">
               <button class="button button-primary" id="run-tuning" type="button">Start tuning</button>
+              <button class="button button-primary" id="resume-tuning" type="button" hidden>Resume tuning</button>
               <button class="button button-quiet" id="cancel-tuning" type="button" hidden>Finish tuning</button>
             </span>
           </span>

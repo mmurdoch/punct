@@ -81,14 +81,15 @@ test("player tuning displays live and finished move counts for each game", async
 
 test("player tuning restores the latest interrupted run", async function () {
   const elements = new Map();
+  const requests = [];
   function element() {
     return {
-      children: [], textContent: "", value: "",
+      children: [], textContent: "", value: "", listeners: {},
       get childElementCount() { return this.children.length; },
       appendChild: function (child) { this.children.push(child); },
       replaceChildren: function () { this.children = []; },
       querySelector: function () { return null; },
-      addEventListener: function () {},
+      addEventListener: function (name, callback) { this.listeners[name] = callback; },
       setAttribute: function () {}
     };
   }
@@ -103,10 +104,11 @@ test("player tuning restores the latest interrupted run", async function () {
   const window = {
     PunctTournament: { PLAYERS: {} },
     PunctStorage: {
-      request: async function (url) {
+      request: async function (url, options) {
+        requests.push({ url: url, options: options });
         if (url === "/tuning?limit=1") {
           return { jobs: [{
-            id: "saved", status: "interrupted", options: { trials: 1 },
+            id: "saved", status: "interrupted", canResume: true, options: { trials: 1 },
             progress: { completedTrials: 0, totalTrials: 1, candidates: [], currentCandidate: {
               index: 0, completedGames: 0, totalGames: 2, moves: 1,
               gameMoves: [{ pairIndex: 0, gameIndex: 0, moves: 1, status: "running" }],
@@ -115,6 +117,16 @@ test("player tuning restores the latest interrupted run", async function () {
             result: null
           }] };
         }
+        if (url === "/tuning/saved/resume") return {
+          id: "saved", status: "running",
+          options: { playerId: "connection-heuristic-1", trials: 1, pairs: 2, workerCount: 1, seed: 3 }
+        };
+        if (url === "/tuning/saved") {
+          return {
+            id: "saved", status: "running", options: { trials: 1, workerCount: 1 },
+            progress: { completedTrials: 0, totalTrials: 1, candidates: [], currentCandidate: null }
+          };
+        }
         if (url === "/settings/worker-count") return { workerCount: 1, availableCpuCount: 1 };
         if (url === "/tournaments?limit=1") return { tournaments: [] };
         throw new Error("Unexpected request: " + url);
@@ -122,7 +134,11 @@ test("player tuning restores the latest interrupted run", async function () {
       migrateLegacyStorage: async function () { return { imported: false }; }
     },
     location: { protocol: "http:" },
-    sessionStorage: { getItem: function () { return "outdated"; }, removeItem: function () {} },
+    sessionStorage: {
+      getItem: function () { return "outdated"; },
+      setItem: function () {},
+      removeItem: function () {}
+    },
     setTimeout: function () {},
     requestAnimationFrame: function (callback) { callback(); }
   };
@@ -130,7 +146,17 @@ test("player tuning restores the latest interrupted run", async function () {
     { document: document, window: window });
   await new Promise(function (resolve) { setImmediate(resolve); });
   assert.match(elements.get("tuning-status").textContent, /interrupted by a server restart/);
+  assert.equal(elements.get("resume-tuning").hidden, false);
   function text(node) { return [node.textContent].concat(node.children.map(text)).join(" "); }
   assert.match(text(elements.get("tuning-results")), /1 · interrupted/);
   assert.equal(elements.get("run-tuning").disabled, false);
+  await elements.get("resume-tuning").listeners.click();
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.ok(requests.some(function (request) {
+    return request.url === "/tuning/saved/resume" && request.options.method === "POST";
+  }));
+  assert.equal(elements.get("resume-tuning").hidden, true);
+  assert.equal(elements.get("run-tuning").disabled, true);
+  assert.equal(elements.get("tuning-pairs").value, "2");
+  assert.equal(elements.get("tuning-workers").disabled, true);
 });

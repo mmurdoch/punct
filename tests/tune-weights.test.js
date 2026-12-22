@@ -339,6 +339,130 @@ test("tuner retains in-progress move counts when cancelled", async function () {
   ]);
 });
 
+test("resuming preserves completed games, candidate sequence, and promoted baseline", async function (context) {
+  const calls = [];
+  context.mock.method(Tournament, "run", async function (options) {
+    const saved = options.completedMatches || [];
+    const matches = saved.map(function (entry) { return entry.match; });
+    const started = [];
+    calls.push({ champion: options.championOptions.model, candidate: options.challengerOptions.model, started: started });
+    for (let gameIndex = 0; gameIndex < 2; gameIndex += 1) {
+      if (options.isCancelled()) break;
+      if (saved.some(function (entry) { return entry.gameIndex === gameIndex; })) continue;
+      started.push(gameIndex);
+      options.onGameStart(Date.now(), 2, 0, gameIndex);
+      options.onMove(1, 0, gameIndex);
+      const match = {
+        status: "completed", winnerId: options.challengerId,
+        championColor: gameIndex === 0 ? "white" : "black", durationMs: 1, plies: 1
+      };
+      matches.push(match);
+      options.onMatch(match, matches.length, 2, 0, gameIndex);
+    }
+    return { cancelled: options.isCancelled(), matches: matches };
+  });
+  let cancelled = false;
+  let savedCheckpoint;
+  const options = {
+    playerId: GAME_PLAYER_ID, trials: 3, pairs: 1, workerCount: 1, seed: 2, maxPlies: 1
+  };
+  const partial = await Tuner.tune(Object.assign({}, options, {
+    isCancelled: function () { return cancelled; },
+    onProgress: function (progress) {
+      if (progress.currentCandidate && progress.currentCandidate.index === 1 &&
+          progress.currentCandidate.completedGames === 1) {
+        savedCheckpoint = structuredClone(progress.checkpoint);
+        cancelled = true;
+      }
+    }
+  }));
+  assert.equal(partial.completedTrials, 1);
+  assert.equal(savedCheckpoint.games.length, 1);
+  assert.equal(savedCheckpoint.baselineCandidateIndex, 0);
+  const resumed = await Tuner.tune(Object.assign({}, options, {
+    resume: { checkpoint: savedCheckpoint, candidates: partial.candidates }
+  }));
+  assert.equal(resumed.completedTrials, 3);
+  assert.deepEqual(calls[2].started, [1]);
+  assert.deepEqual(calls[2].champion, partial.candidates[0].model);
+  const expected = await Tuner.tune(options);
+  assert.deepEqual(resumed.candidates.map(function (candidate) { return candidate.model; }),
+    expected.candidates.map(function (candidate) { return candidate.model; }));
+  assert.deepEqual(resumed.candidates.map(function (candidate) { return candidate.score; }),
+    expected.candidates.map(function (candidate) { return candidate.score; }));
+  assert.equal(resumed.candidates[1].moves, 2);
+});
+
+test("parallel tuning resumes a saved game without replaying it", async function () {
+  let checkpoint;
+  let cancelled = false;
+  const options = {
+    playerId: "connection-neural-1", trials: 1, pairs: 2,
+    workerCount: 2, seed: 7, maxPlies: 1
+  };
+  await Tuner.tune(Object.assign({}, options, {
+    isCancelled: function () { return cancelled; },
+    onProgress: function (progress) {
+      if (!checkpoint && progress.checkpoint.games.length === 1) {
+        checkpoint = structuredClone(progress.checkpoint);
+        cancelled = true;
+      }
+    }
+  }));
+  assert.ok(checkpoint);
+  const saved = checkpoint.games[0];
+  const progressUpdates = [];
+  const result = await Tuner.tune(Object.assign({}, options, {
+    resume: { checkpoint: checkpoint, candidates: [] },
+    onProgress: function (progress) {
+      if (progress.currentCandidate) progressUpdates.push(progress.currentCandidate);
+    }
+  }));
+  assert.equal(result.candidates[0].score.games, 4);
+  assert.equal(result.candidates[0].moves, 4);
+  assert.ok(progressUpdates.every(function (progress) {
+    const game = progress.gameMoves.find(function (entry) {
+      return entry.pairIndex === saved.pairIndex && entry.gameIndex === saved.gameIndex;
+    });
+    return game && game.status === "finished" && game.moves === saved.moves;
+  }));
+});
+
+test("heuristic tuning resumes its candidate sequence and handles an already-finished checkpoint", async function (context) {
+  let cancelled = false;
+  let checkpoint;
+  const options = { trials: 3, pairs: 1, workerCount: 1, seed: 33, maxPlies: 1 };
+  const partial = await Tuner.tune(Object.assign({}, options, {
+    isCancelled: function () { return cancelled; },
+    onProgress: function (progress) {
+      if (progress.completedTrials === 1 && !progress.currentCandidate) {
+        checkpoint = structuredClone(progress.checkpoint);
+        cancelled = true;
+      }
+    }
+  }));
+  let finalCheckpoint;
+  const resumed = await Tuner.tune(Object.assign({}, options, {
+    resume: { checkpoint: checkpoint, candidates: partial.candidates },
+    onProgress: function (progress) {
+      if (progress.completedTrials === 3 && !progress.currentCandidate) {
+        finalCheckpoint = structuredClone(progress.checkpoint);
+      }
+    }
+  }));
+  assert.equal(resumed.completedTrials, 3);
+  assert.deepEqual(resumed.candidates.map(function (candidate) { return candidate.weights; }),
+    Tuner.createCandidates(3, options.seed));
+  context.mock.method(Tournament, "run", function () {
+    throw new Error("A finished checkpoint must not replay games");
+  });
+  const finished = await Tuner.tune(Object.assign({}, options, {
+    resume: { checkpoint: finalCheckpoint, candidates: resumed.candidates }
+  }));
+  assert.deepEqual(finished.candidates, resumed.candidates);
+  assert.deepEqual(finished.best, resumed.best);
+});
+
 test("continuous neural tuning promotes improvements and mutates from the new baseline", async function () {
   const originalRun = Tournament.run;
   const calls = [];
