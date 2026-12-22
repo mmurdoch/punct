@@ -47,7 +47,7 @@ test("player tuning displays live and finished move counts for each game", async
     { type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 }
   ], 42);
   let job = {
-    status: "running", options: { trials: 1, workerCount: 2 },
+    id: "test", status: "running", options: { trials: 1, workerCount: 2 },
     progress: { completedTrials: 0, totalTrials: 1, candidates: [], currentCandidate: candidate }
   };
   const window = {
@@ -83,6 +83,23 @@ test("player tuning displays live and finished move counts for each game", async
     }
     return null;
   }
+  const liveLink = find(elements.get("tuning-results"), "Pair 2, game 2 (candidate white): 2 · running");
+  assert.equal(liveLink.href, "index.html?tuning=test&candidate=0&pair=1&game=1");
+  assert.equal(liveLink.target, "_blank");
+  assert.equal(liveLink.rel, "noopener");
+  let opened;
+  const viewer = {};
+  window.open = function (url, target, features) {
+    opened = { url: url, target: target, features: features };
+    return viewer;
+  };
+  let prevented = false;
+  liveLink.events.click({ button: 0, preventDefault: function () { prevented = true; } });
+  assert.equal(opened.url, liveLink.href);
+  assert.match(opened.features, /popup/);
+  assert.equal(viewer.opener, null);
+  assert.equal(prevented, true);
+  assert.ok(find(elements.get("tuning-results"), "Pair 1, game 1 (candidate black): 3 · finished").href);
   await find(elements.get("tuning-results"), "Copy game state").events.click();
   assert.deepEqual(JSON.parse(clipboard), candidate.gameMoves[1].gameState);
 

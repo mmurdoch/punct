@@ -824,10 +824,23 @@
           const breakdown = document.createElement("div");
           breakdown.className = "tuning-game-moves";
           candidate.gameMoves.forEach(function (game) {
-            const line = document.createElement("small");
+            const line = document.createElement("a");
             line.textContent = "Pair " + (game.pairIndex + 1) + ", game " + (game.gameIndex + 1) +
               " (candidate " + (game.gameIndex === 0 ? "black" : "white") + "): " +
               game.moves + " · " + (!tuningActive && game.status === "running" ? "interrupted" : game.status);
+            line.className = "tuning-game-link";
+            line.href = "index.html?tuning=" + encodeURIComponent(displayedTuningId) +
+              "&candidate=" + candidate.index + "&pair=" + game.pairIndex + "&game=" + game.gameIndex;
+            line.target = "_blank";
+            line.rel = "noopener";
+            line.addEventListener("click", function (event) {
+              if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+              const viewer = window.open(line.href, "_blank", "popup,width=1200,height=900");
+              if (viewer) {
+                viewer.opener = null;
+                event.preventDefault();
+              }
+            });
             breakdown.appendChild(line);
             if (game.gameState || game.hasGameState) {
               const copy = document.createElement("button");

@@ -605,7 +605,12 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .tuning-results td ul { margin: 0; padding-left: 18px; }
 .tuning-results td li { margin: 0 0 3px; white-space: nowrap; }
 .tuning-color-breakdown { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; white-space: nowrap; }
-.tuning-game-moves small { display: block; white-space: nowrap; }
+.tuning-game-moves small, .tuning-game-link { display: block; white-space: nowrap; }
+.tuning-game-link { color: inherit; text-decoration: underline; }
+.tuning-live-view #new-game-top,
+.tuning-live-view .mode-section,
+.tuning-live-view .action-section { display: none; }
+.tuning-live-view .board-hit { pointer-events: none; }
 .tuning-candidate-in-progress { background: #f2f6f1; }
 .tuning-best-weights { margin: 8px 0; padding: 10px; border-radius: 6px; background: #fff; color: var(--ink); font-size: 11px; }
 .tuning-game-duration { margin: 14px 0; padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }

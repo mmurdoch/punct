@@ -4,6 +4,14 @@
   const Game = window.PunctGame;
   const ComputerPlayers = window.PunctComputerPlayers;
   const Storage = window.PunctStorage;
+  const liveParams = window.location && window.location.search
+    ? new URLSearchParams(window.location.search) : null;
+  const liveTuning = liveParams && liveParams.has("tuning") ? {
+    id: liveParams.get("tuning"),
+    candidate: liveParams.get("candidate"),
+    pair: liveParams.get("pair"),
+    game: liveParams.get("game")
+  } : null;
   const SAVED_FINALIST_ID = "connection-neural-normalized-search-4-6-1000";
   const CURRENT_RECORD_KEY = "punct.standard.current-record.v1";
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -67,6 +75,7 @@
   let cancelSearch = null;
   let resultDismissed = false;
   let gameStateRandom = null;
+  let liveSnapshot = null;
 
   function isGameOver() {
     return !!state.result;
@@ -404,7 +413,7 @@
     drawCellGrid();
     drawStacks();
     drawPreview();
-    drawHitTargets();
+    if (!liveTuning) drawHitTargets();
   }
 
   function miniPiece(definition, owner) {
@@ -786,7 +795,7 @@
   }
 
   function handleBoardSpace(cellKey) {
-    if (isGameOver() || isComputer(state.turn)) return;
+    if (liveTuning || isGameOver() || isComputer(state.turn)) return;
     const cell = Game.BOARD_BY_KEY[cellKey];
     if (!activeAction) {
       selectBoardPiece(cellKey);
@@ -1083,6 +1092,68 @@
     render();
     if (!aiPaused && isComputer(state.turn)) scheduleComputerTurn();
   });
+
+  async function pollLiveTuning() {
+    try {
+      const job = await Storage.request("/tuning/" + encodeURIComponent(liveTuning.id));
+      const progress = job.progress || {};
+      let candidate = progress.currentCandidate;
+      if (!candidate || candidate.index !== Number(liveTuning.candidate)) {
+        const response = await Storage.request("/tuning/" + encodeURIComponent(liveTuning.id) +
+          "/candidates?limit=1&offset=" + liveTuning.candidate);
+        candidate = response.candidates[0];
+      }
+      if (!candidate || candidate.index !== Number(liveTuning.candidate)) {
+        throw new Error("The tuning candidate is unavailable.");
+      }
+      const game = candidate.gameMoves.find(function (entry) {
+        return entry.pairIndex === Number(liveTuning.pair) && entry.gameIndex === Number(liveTuning.game);
+      });
+      if (!game) throw new Error("The tuning game is unavailable.");
+      let snapshot = game.gameState;
+      if (!snapshot && game.moves === 0) snapshot = Game.createGameState([]);
+      if (!snapshot) {
+        throw new Error("No saved position is available for this game. Older games must restart before their positions can be shown.");
+      }
+      const serialized = JSON.stringify(snapshot);
+      if (serialized !== liveSnapshot) {
+        const importedState = Game.loadGameState(snapshot);
+        const replay = Game.createInitialState();
+        const importedHistory = snapshot.actions.map(function (action) {
+          const player = replay.turn;
+          const description = actionDescription(action, replay);
+          const applied = Game.applyAction(replay, action, player);
+          if (!applied.valid) throw new Error("The saved game could not be replayed.");
+          return { player: player, text: description };
+        });
+        state = importedState;
+        history = importedHistory;
+        liveSnapshot = serialized;
+        render();
+      }
+      elements.status.textContent = "Watching candidate " + (candidate.index + 1) +
+        ", pair " + (Number(liveTuning.pair) + 1) + ", game " + (Number(liveTuning.game) + 1) +
+        " · " + (job.status === "interrupted" && game.status === "running" ? "interrupted" : game.status) + ".";
+      elements.recordStorageStatus.textContent = "Read-only live view · tuning " + job.status + ".";
+    } catch (error) {
+      elements.recordStorageStatus.textContent = "Live game could not be updated: " + error.message;
+    }
+    window.setTimeout(pollLiveTuning, 1000);
+  }
+
+  if (liveTuning) {
+    document.body.classList.add("tuning-live-view");
+    resultDismissed = true;
+    render();
+    if (!liveTuning.id || !/^\d+$/.test(liveTuning.candidate || "") ||
+        !/^\d+$/.test(liveTuning.pair || "") || !/^[01]$/.test(liveTuning.game || "")) {
+      elements.recordStorageStatus.textContent = "Invalid tuning game link.";
+    } else {
+      elements.recordStorageStatus.textContent = "Loading live tuning game…";
+      pollLiveTuning();
+    }
+    return;
+  }
 
   elements.recordStorageStatus.textContent =
     "Game records are saved in the local SQLite database.";

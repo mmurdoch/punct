@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const Game = require("../game.js");
 const ComputerPlayers = require("../computer-players/index.js");
 
-function createApp(startingPlayer, finishOnMove) {
+function createApp(startingPlayer, finishOnMove, live) {
   const elements = new Map();
   const timers = new Map();
   const intervals = new Map();
@@ -31,6 +31,7 @@ function createApp(startingPlayer, finishOnMove) {
   }
   const document = {
     events: {},
+    body: element(),
     addEventListener: function (name, handler) { this.events[name] = handler; },
     getElementById: function (id) {
       if (!elements.has(id)) elements.set(id, element());
@@ -63,8 +64,10 @@ function createApp(startingPlayer, finishOnMove) {
     PunctComputerPlayers: ComputerPlayers,
     PunctStorage: {
       migrateLegacyStorage: function () { return Promise.resolve(); },
-      saveRecord: function (record) { records.push(record); return Promise.resolve(); }
+      saveRecord: function (record) { records.push(record); return Promise.resolve(); },
+      request: live && live.request
     },
+    location: { search: live ? live.search : "" },
     confirm: function () { return true; },
     navigator: { clipboard: { writeText: async function (text) { clipboard = text; } } },
     sessionStorage: { getItem: function () { return null; }, setItem: function () {} },
@@ -84,7 +87,7 @@ function createApp(startingPlayer, finishOnMove) {
   document.getElementById("ai-thinking").hidden = true;
   document.getElementById("human-thinking").hidden = true;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8"),
-    { document: document, window: window, Worker: Worker });
+    { document: document, window: window, Worker: Worker, URLSearchParams: URLSearchParams });
   return {
     elements: elements,
     document: document,
@@ -103,6 +106,61 @@ function createApp(startingPlayer, finishOnMove) {
     }
   };
 }
+
+test("live tuning board follows moves and loads completed candidates without saving records", async function () {
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 }
+  ];
+  const game = { pairIndex: 1, gameIndex: 0, moves: 1, status: "running",
+    gameState: Game.createGameState(actions.slice(0, 1)) };
+  const candidate = { index: 2, gameMoves: [game] };
+  let current = candidate;
+  const requests = [];
+  const app = createApp(null, false, {
+    search: "?tuning=test&candidate=2&pair=1&game=0",
+    request: async function (url) {
+      requests.push(url);
+      if (url.includes("/candidates?")) return { candidates: [candidate] };
+      return { status: "running", progress: { currentCandidate: current } };
+    }
+  });
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.equal(app.elements.get("history-count").textContent, "1");
+  assert.equal(app.elements.get("turn-title").textContent, "Black to move");
+  assert.match(app.elements.get("status-message").textContent, /pair 2, game 1 · running/);
+  assert.equal(app.activeIntervals(), 0);
+  assert.deepEqual(app.records, []);
+
+  game.moves = 2;
+  game.gameState = Game.createGameState(actions);
+  game.status = "finished";
+  current = null;
+  await app.runTimer();
+  assert.equal(app.elements.get("history-count").textContent, "2");
+  assert.equal(app.elements.get("turn-title").textContent, "White to move");
+  assert.match(app.elements.get("status-message").textContent, /finished/);
+  assert.ok(requests.includes("/tuning/test/candidates?limit=1&offset=2"));
+  assert.deepEqual(app.records, []);
+});
+
+test("live tuning board reports an unavailable older position and recovers when saved", async function () {
+  const game = { pairIndex: 0, gameIndex: 0, moves: 1, status: "running" };
+  const app = createApp(null, false, {
+    search: "?tuning=test&candidate=0&pair=0&game=0",
+    request: async function () {
+      return { status: "running", progress: { currentCandidate: { index: 0, gameMoves: [game] } } };
+    }
+  });
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.match(app.elements.get("record-storage-status").textContent, /No saved position/);
+  game.gameState = Game.createGameState([
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 }
+  ]);
+  await app.runTimer();
+  assert.equal(app.elements.get("history-count").textContent, "1");
+  assert.match(app.elements.get("record-storage-status").textContent, /Read-only live view/);
+});
 
 test("shared game states load on the playable board and can be copied", async function () {
   const app = createApp();
