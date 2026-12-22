@@ -41,6 +41,18 @@ test("board and reserves match Standard equipment", function () {
   assert.equal(state.turn, "white");
 });
 
+test("piece location descriptions distinguish angular ends, rotations, and punct positions", function () {
+  const anchor = { q: 5, r: -7 };
+  assert.equal(Game.describePieceLocation(Game.getDefinition("B-angle-end-a-0"), anchor, 0),
+    "PÜNCT end A (5, -7); bend (6, -7); other end (6, -6); orientation 1/6");
+  assert.equal(Game.describePieceLocation(Game.getDefinition("B-angle-end-b-0"), anchor, 0),
+    "PÜNCT end B (5, -7); bend (5, -8); other end (4, -8); orientation 1/6");
+  assert.equal(Game.describePieceLocation(Game.getDefinition("B-angle-middle-0"), anchor, 1),
+    "PÜNCT at bend (5, -7); other dots (5, -8) and (4, -6); orientation 2/6");
+  assert.equal(Game.describePieceLocation(Game.getDefinition("W-line-middle-0"), anchor, 0),
+    "PÜNCT (5, -7); other dots (4, -7) and (6, -7); orientation 1/6");
+});
+
 test("shareable game states replay legal moves and reject invalid input", function () {
   const actions = [
     { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },

@@ -160,6 +160,53 @@ test("live tuning board follows moves and loads completed candidates without sav
   assert.deepEqual(app.records, []);
 });
 
+test("live board labels spaces and describes angular placement unambiguously", async function () {
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "place", pieceId: "B-angle-end-a-0", anchor: { q: 5, r: -7 }, orientation: 0 }
+  ];
+  const game = { pairIndex: 0, gameIndex: 0, status: "finished",
+    gameState: Game.createGameState(actions) };
+  const app = createApp(null, false, {
+    search: "?tuning=test&candidate=0&pair=0&game=0",
+    request: async function () {
+      return { status: "running", progress: { currentCandidate: { index: 0, gameMoves: [game] } } };
+    }
+  });
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  const history = app.elements.get("move-history").children;
+  assert.equal(history[0].children[2].textContent,
+    "Black placed an angular piece: PÜNCT end A (5, -7); bend (6, -7); other end (6, -6); orientation 1/6");
+  const board = app.elements.get("board");
+  const labels = board.children.find(function (child) { return child.attributes.class === "board-coordinates"; });
+  assert.equal(labels.children.length, 211);
+  assert.ok(labels.children.some(function (child) { return child.textContent === "5,-7"; }));
+  assert.ok(board.children.indexOf(labels) > board.children.findIndex(function (child) {
+    return child.attributes["data-piece"] === "B-angle-end-a-0";
+  }));
+});
+
+test("move history identifies the original and destination PÜNCT spaces", async function () {
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "place", pieceId: "W-line-middle-1", anchor: { q: 0, r: 5 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-1", anchor: { q: -5, r: 2 }, orientation: 0 },
+    { type: "move", pieceId: "W-line-middle-1", anchor: { q: 3, r: 2 }, orientation: 0 }
+  ];
+  const game = { pairIndex: 0, gameIndex: 0, status: "finished",
+    gameState: Game.createGameState(actions) };
+  const app = createApp(null, false, {
+    search: "?tuning=test&candidate=0&pair=0&game=0",
+    request: async function () {
+      return { status: "running", progress: { currentCandidate: { index: 0, gameMoves: [game] } } };
+    }
+  });
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.equal(app.elements.get("move-history").children[0].children[2].textContent,
+    "White moved a straight piece from PÜNCT (0, 5): PÜNCT (3, 2); other dots (2, 2) and (4, 2); orientation 1/6");
+});
+
 test("live tuning board reports an unavailable older position and recovers when saved", async function () {
   const game = { pairIndex: 0, gameIndex: 0, moves: 1, status: "running" };
   const app = createApp(null, false, {

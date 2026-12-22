@@ -411,11 +411,23 @@
     elements.board.appendChild(group);
   }
 
+  function drawCoordinates() {
+    const group = svgElement("g", { class: "board-coordinates", "aria-hidden": "true" });
+    Game.BOARD.forEach(function (cell) {
+      const point = pointFor(cell.key);
+      const label = svgElement("text", { x: point.x, y: point.y - 14 });
+      label.textContent = cell.q + "," + cell.r;
+      group.appendChild(label);
+    });
+    elements.board.appendChild(group);
+  }
+
   function drawBoard() {
     elements.board.replaceChildren();
     drawCellGrid();
     drawStacks();
     drawPreview();
+    drawCoordinates();
     if (!liveTuning) drawHitTargets();
   }
 
@@ -637,11 +649,14 @@
 
   function actionDescription(action, position) {
     const piece = (position || state).pieces[action.pieceId];
-    const shape = piece ? piece.shape : Game.getDefinition(action.pieceId).shape;
-    const type = shape === "straight" ? "straight" : shape === "angle" ? "angular" : "triangular";
+    const definition = piece || Game.getDefinition(action.pieceId);
+    const type = definition.shape === "straight" ? "straight" : definition.shape === "angle" ? "angular" : "triangular";
     const article = type === "angular" ? "an" : "a";
     const verb = action.type === "place" ? "placed" : "moved";
-    return verb + " " + article + " " + type + " piece at (" + action.anchor.q + ", " + action.anchor.r + ")";
+    const from = action.type === "move" && piece
+      ? " from PÜNCT (" + piece.anchor.q + ", " + piece.anchor.r + ")" : "";
+    return verb + " " + article + " " + type + " piece" + from + ": " +
+      Game.describePieceLocation(definition, action.anchor, action.orientation);
   }
 
   function renderHistory() {

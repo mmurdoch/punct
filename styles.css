@@ -257,6 +257,15 @@ h1 em { color: var(--green); font-weight: 500; }
 .board-space:hover { fill: #bcc8b4; }
 .board-hit { fill: transparent; cursor: pointer; }
 .board-hit:focus-visible { stroke: var(--ochre); stroke-width: 2; outline: none; }
+.board-coordinates {
+  fill: #172e21;
+  stroke: #f3f4e8;
+  stroke-width: 2.5px;
+  paint-order: stroke;
+  font: 600 11px "DM Mono", monospace;
+  text-anchor: middle;
+  pointer-events: none;
+}
 .piece-link { stroke-linecap: round; stroke-linejoin: round; }
 .piece-dot { stroke-width: 2; }
 .piece-punct { pointer-events: none; }

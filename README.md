@@ -20,6 +20,8 @@ Older browser-local game and comparison records are imported automatically when 
 
 Choose **Human** or **AI** independently for White and Black in **Game setup**. For a move, select a reserve piece or an uncovered piece already on the board, choose its PÜNCT space, rotate as needed, and confirm.
 
+Board spaces are labeled with axial coordinates `(q, r)`: `q` increases to the right, and `r` increases down and to the right. Move history identifies the PÜNCT (marked dot), the other occupied spaces and the orientation. For an angular piece with its PÜNCT on an end, it also identifies the bend and end A or B, so the two handed pieces can be distinguished. Orientation numbers run from 1 to 6 as shown by the rotation controls.
+
 After a game ends, close the game-over message with its **X** button or Escape to see the final board.
 
 Each AI-controlled side uses **Best AI (normalized baseline search 4/6/1000)**. A badge on the board shows how many seconds the current human or computer player has been thinking on their turn. In computer-vs-computer mode, use **Pause computers** to stop between turns. If either player plays their last reserve piece without a connection, the secondary space-control tiebreaker counts only the central hexagon.

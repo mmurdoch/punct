@@ -2,6 +2,7 @@
   "use strict";
 
   const Storage = window.PunctStorage;
+  const Game = window.PunctGame;
   const elements = {
     search: document.getElementById("record-search"),
     mode: document.getElementById("record-mode"),
@@ -67,6 +68,17 @@
     const from = action.from
       ? " from (" + action.from.anchor.q + ", " + action.from.anchor.r + ")"
       : "";
+    const storedPiece = action.piece;
+    const definition = (action.pieceId && Game.getDefinition(action.pieceId)) ||
+      (storedPiece && Game.DEFINITIONS.find(function (candidate) {
+        return candidate.shape === storedPiece.shape && candidate.punctIndex === storedPiece.punctIndex;
+      }));
+    if (definition) {
+      const type = definition.shape === "angle" ? "angular" : definition.shape === "triangle" ? "triangular" : "straight";
+      return action.ply + ". " + action.player + " " + verb + " " +
+        (type === "angular" ? "an " : "a ") + type + " piece" + from + ": " +
+        Game.describePieceLocation(definition, action.to.anchor, action.to.orientation) + ".";
+    }
     return action.ply + ". " + action.player + " " + verb + " a " +
       shape + from + " to (" + destination + "), orientation " +
       (action.to.orientation + 1) + ".";

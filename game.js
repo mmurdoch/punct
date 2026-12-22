@@ -196,6 +196,23 @@
     });
   }
 
+  function describePieceLocation(definition, anchor, orientation) {
+    const cells = translateCells(anchor, definition, orientation).map(function (cell) {
+      return "(" + cell.replace(",", ", ") + ")";
+    });
+    const punct = cells[definition.punctIndex];
+    let details;
+    if (definition.shape === "angle" && definition.punctIndex !== 1) {
+      details = "PÜNCT end " + (definition.punctIndex === 0 ? "A " : "B ") + punct +
+        "; bend " + cells[1] + "; other end " + cells[definition.punctIndex === 0 ? 2 : 0];
+    } else {
+      const others = cells.filter(function (_, index) { return index !== definition.punctIndex; });
+      details = (definition.shape === "angle" ? "PÜNCT at bend " : "PÜNCT ") + punct +
+        "; other dots " + others.join(" and ");
+    }
+    return details + "; orientation " + (orientation + 1) + "/6";
+  }
+
   function alignedMove(from, to) {
     const dq = to.q - from.q;
     const dr = to.r - from.r;
@@ -553,6 +570,7 @@
     pieceIsMovable: pieceIsMovable,
     offsetsFor: offsetsFor,
     translateCells: translateCells,
+    describePieceLocation: describePieceLocation,
     keyOf: keyOf,
     createInitialState: createInitialState,
     createGameState: createGameState,

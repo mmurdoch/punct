@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const Game = require("../game.js");
 
 function deferred() {
   let resolve;
@@ -38,6 +39,7 @@ function createPage() {
     createElement: element
   };
   const window = {
+    PunctGame: Game,
     location: { protocol: "http:" },
     PunctStorage: {
       migrateLegacyStorage: function () { return migration.promise; },
@@ -120,10 +122,19 @@ test("copy game includes the selected record and its moves without opening them"
   page.requests[1].resolve({ actions: [{
     ply: 1, player: "white", type: "place", piece: { shape: "straight" },
     to: { anchor: { q: 1, r: -2 }, orientation: 0 }
+  }, {
+    ply: 2, player: "black", type: "place", pieceId: "B-angle-end-b-0",
+    piece: { shape: "angle", punctIndex: 2 },
+    to: { anchor: { q: 5, r: -7 }, orientation: 0 }
+  }, {
+    ply: 3, player: "white", type: "place", piece: { shape: "angle", punctIndex: 0 },
+    to: { anchor: { q: 5, r: -7 }, orientation: 0 }
   }] });
   await copy;
   assert.match(copied[0], /^Human vs\. computer · White wins\n/);
   assert.match(copied[0], /Won by connecting opposite sides\nWhite connected\.\n\nRecorded moves:\n1\. white placed a straight piece to \(1, -2\), orientation 1\./);
+  assert.match(copied[0], /2\. black placed an angular piece: PÜNCT end B \(5, -7\); bend \(5, -8\); other end \(4, -8\); orientation 1\/6\./);
+  assert.match(copied[0], /3\. white placed an angular piece: PÜNCT end A \(5, -7\); bend \(6, -7\); other end \(6, -6\); orientation 1\/6\./);
   assert.equal(row.children[1].textContent, "Game copied.");
   assert.equal(row.children[0].disabled, false);
   assert.equal(cards[0].children[4].children.length, 1);
