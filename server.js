@@ -148,6 +148,23 @@ database.exec(`
     status TEXT NOT NULL,
     state_json TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS tuning_jobs (
+    id TEXT PRIMARY KEY,
+    started_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    status TEXT NOT NULL,
+    options_json TEXT NOT NULL,
+    progress_json TEXT NOT NULL,
+    result_json TEXT,
+    error TEXT
+  );
+  CREATE TABLE IF NOT EXISTS tuning_candidates (
+    job_id TEXT NOT NULL REFERENCES tuning_jobs(id),
+    candidate_index INTEGER NOT NULL,
+    result_json TEXT NOT NULL,
+    PRIMARY KEY (job_id, candidate_index)
+  );
 `);
 const tournamentMatchColumns = database.prepare("PRAGMA table_info(tournament_matches)").all();
 if (!tournamentMatchColumns.some(function (column) {
@@ -183,6 +200,11 @@ database.prepare(`
 database.prepare(`
   UPDATE tournaments
   SET status = 'interrupted', finished_at = COALESCE(finished_at, ?)
+  WHERE status IN ('queued', 'running', 'cancelling')
+`).run(new Date().toISOString());
+database.prepare(`
+  UPDATE tuning_jobs SET status = 'interrupted', updated_at = ?,
+    error = 'Server stopped before tuning finished.'
   WHERE status IN ('queued', 'running', 'cancelling')
 `).run(new Date().toISOString());
 
@@ -852,9 +874,7 @@ function requestCancellation(id) {
   return true;
 }
 
-function getTuningJob(id) {
-  const job = activeTuningJobs.get(id);
-  if (!job) return null;
+function tuningJobResponse(job) {
   return {
     id: job.id,
     status: job.status,
@@ -865,6 +885,62 @@ function getTuningJob(id) {
     modelSourceUpdated: job.modelSourceUpdated,
     sourceUpdateError: job.sourceUpdateError
   };
+}
+
+function getTuningJob(id) {
+  const job = activeTuningJobs.get(id);
+  if (job) return tuningJobResponse(job);
+  const row = database.prepare("SELECT * FROM tuning_jobs WHERE id = ?").get(id);
+  if (!row) return null;
+  return {
+    id: row.id,
+    status: row.status,
+    options: JSON.parse(row.options_json),
+    progress: JSON.parse(row.progress_json),
+    result: row.result_json === null ? null : JSON.parse(row.result_json),
+    error: row.error
+  };
+}
+
+function saveTuningJob(job, candidate) {
+  database.exec("BEGIN");
+  try {
+    database.prepare(`
+      INSERT INTO tuning_jobs (id, started_at, updated_at, status, options_json, progress_json, result_json, error)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, status = excluded.status,
+        progress_json = excluded.progress_json, result_json = excluded.result_json, error = excluded.error
+    `).run(job.id, new Date(job.createdAt).toISOString(), new Date().toISOString(),
+      job.status, JSON.stringify(job.options), JSON.stringify(job.progress),
+      job.result === null ? null : JSON.stringify(job.result), job.error);
+    if (candidate) {
+      database.prepare(`
+        INSERT INTO tuning_candidates (job_id, candidate_index, result_json) VALUES (?, ?, ?)
+        ON CONFLICT(job_id, candidate_index) DO UPDATE SET result_json = excluded.result_json
+      `).run(job.id, candidate.index, JSON.stringify(candidate));
+    }
+    database.exec("COMMIT");
+    job.lastPersistedAt = Date.now();
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+function persistTuningJob(job, candidate) {
+  try {
+    saveTuningJob(job, candidate);
+  } catch (error) {
+    job.error = "Could not save player tuning results: " + error.message;
+    job.persistenceFailed = true;
+    console.error(job.error);
+    if (job.worker) {
+      job.status = "cancelling";
+      job.worker.postMessage({ type: "cancel" });
+    } else {
+      job.status = "failed";
+    }
+  }
 }
 
 function createTuningJob(options, persistImprovements) {
@@ -913,10 +989,22 @@ function createTuningJob(options, persistImprovements) {
   });
   job.worker = worker;
   job.status = "running";
+  try {
+    saveTuningJob(job);
+  } catch (error) {
+    worker.terminate();
+    throw new Error("Could not save player tuning job: " + error.message);
+  }
   activeTuningJobs.set(id, job);
   worker.on("message", function (message) {
     if (message.type === "progress") {
+      const previousGames = job.progress.currentCandidate && job.progress.currentCandidate.completedGames;
       job.progress = message.progress;
+      const currentGames = job.progress.currentCandidate && job.progress.currentCandidate.completedGames;
+      if (message.progress.latestResult || currentGames !== previousGames ||
+          Date.now() - job.lastPersistedAt >= 1000) {
+        persistTuningJob(job, message.progress.latestResult);
+      }
     } else if (message.type === "improvement") {
       if (persistImprovements === false || normalized.playerId !== "connection-neural-1") return;
       try {
@@ -945,22 +1033,26 @@ function createTuningJob(options, persistImprovements) {
         ? "failed"
         : message.result.cancelled ? "cancelled" : "completed";
       job.worker = null;
+      persistTuningJob(job);
     } else if (message.type === "error") {
       job.error = message.error || "Weight tuning failed.";
       job.status = "failed";
       job.worker = null;
+      persistTuningJob(job);
     }
   });
   worker.on("error", function (error) {
     job.error = error.message;
     job.status = "failed";
     job.worker = null;
+    persistTuningJob(job);
   });
   worker.on("exit", function (code) {
     if (job.status === "running" || job.status === "cancelling") {
       job.error = "Tuning worker exited unexpectedly (code " + code + ").";
       job.status = "failed";
       job.worker = null;
+      persistTuningJob(job);
     }
   });
   return job;
@@ -975,6 +1067,7 @@ function requestTuningCancellation(id) {
   job.cancelRequested = true;
   job.status = "cancelling";
   if (job.worker) job.worker.postMessage({ type: "cancel" });
+  persistTuningJob(job);
   return true;
 }
 
@@ -1583,6 +1676,37 @@ async function handleApi(request, response, url) {
       status: job.status,
       options: job.options
     });
+    return;
+  }
+  if (request.method === "GET" && pathname === "/api/tuning") {
+    const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 10));
+    const rows = database.prepare(
+      "SELECT id FROM tuning_jobs ORDER BY rowid DESC LIMIT ?"
+    ).all(limit);
+    sendJson(response, 200, { jobs: rows.map(function (row) {
+      return getTuningJob(row.id);
+    }) });
+    return;
+  }
+  if (request.method === "GET" && pathname.startsWith("/api/tuning/") &&
+      pathname.endsWith("/candidates")) {
+    const id = decodeURIComponent(pathname.slice("/api/tuning/".length, -"/candidates".length));
+    if (!getTuningJob(id)) {
+      sendJson(response, 404, { error: "Weight-tuning job not found." });
+      return;
+    }
+    const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 100));
+    const offset = Math.max(0, Number(url.searchParams.get("offset")) || 0);
+    if (!Number.isInteger(limit) || !Number.isInteger(offset)) {
+      sendJson(response, 400, { error: "Limit and offset must be integers." });
+      return;
+    }
+    const rows = database.prepare(
+      "SELECT result_json FROM tuning_candidates WHERE job_id = ? ORDER BY candidate_index LIMIT ? OFFSET ?"
+    ).all(id, limit, offset);
+    sendJson(response, 200, { candidates: rows.map(function (row) {
+      return JSON.parse(row.result_json);
+    }) });
     return;
   }
   if (request.method === "GET" && pathname.startsWith("/api/tuning/")) {

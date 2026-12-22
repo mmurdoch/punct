@@ -62,6 +62,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
     }),
     stdio: ["ignore", "pipe", "pipe"]
   });
+
   let baseUrl;
   let startupOutput = "";
   const startup = new Promise(function (resolve, reject) {
@@ -620,4 +621,111 @@ test("local server persists games and parallel comparison matches in SQLite", {
     "completed",
     neuralTournament.error || "Comparison with the persisted neural model did not complete."
   );
+});
+
+test("player tuning results survive server restart, including interrupted progress", {
+  timeout: 60000
+}, async function (context) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "punct-tuning-test-"));
+  const databasePath = path.join(directory, "test.sqlite");
+  let child;
+  async function stopServer() {
+    if (child && child.exitCode === null && child.signalCode === null) {
+      child.kill();
+      await once(child, "exit");
+    }
+  }
+  context.after(async function () {
+    await stopServer();
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  async function startServer() {
+    child = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
+      env: Object.assign({}, process.env, { PORT: "0", PUNCT_DB_PATH: databasePath }),
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    const processToStart = child;
+    return new Promise(function (resolve, reject) {
+      let output = "";
+      const timer = setTimeout(function () { reject(new Error("Server did not start: " + output)); }, 10000);
+      processToStart.stdout.on("data", function (chunk) {
+        output += chunk.toString();
+        const match = output.match(/http:\/\/127\.0\.0\.1:\d+/);
+        if (match) {
+          clearTimeout(timer);
+          resolve(match[0]);
+        }
+      });
+      processToStart.stderr.on("data", function (chunk) { output += chunk.toString(); });
+      processToStart.on("exit", function (code) {
+        clearTimeout(timer);
+        reject(new Error("Server exited before starting (" + code + "): " + output));
+      });
+    });
+  }
+  async function startTuning(baseUrl, trials) {
+    const response = await fetch(baseUrl + "/api/tuning", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        playerId: "connection-neural-1", trials: trials, pairs: 1,
+        workerCount: 1, seed: 3, maxPlies: 1
+      })
+    });
+    assert.equal(response.status, 202);
+    return (await response.json()).id;
+  }
+  async function waitForJob(baseUrl, id, predicate) {
+    const deadline = Date.now() + 30000;
+    while (Date.now() < deadline) {
+      const job = await (await fetch(baseUrl + "/api/tuning/" + id)).json();
+      if (predicate(job)) return job;
+      assert.notEqual(job.status, "failed", job.error);
+      await new Promise(function (resolve) { setTimeout(resolve, 30); });
+    }
+    throw new Error("Tuning job did not reach the expected state");
+  }
+
+  let baseUrl = await startServer();
+  const completedId = await startTuning(baseUrl, 1);
+  const completed = await waitForJob(baseUrl, completedId, function (job) {
+    return job.status === "completed";
+  });
+  const database = new DatabaseSync(databasePath);
+  database.exec(`
+    CREATE TRIGGER reject_tuning_candidate BEFORE INSERT ON tuning_candidates
+    BEGIN SELECT RAISE(FAIL, 'test write failure'); END
+  `);
+  const failedId = await startTuning(baseUrl, 1);
+  const failed = await waitForJob(baseUrl, failedId, function (job) {
+    return job.status === "failed";
+  });
+  assert.match(failed.error, /Could not save player tuning results:.*test write failure/);
+  database.exec("DROP TRIGGER reject_tuning_candidate");
+  database.close();
+  const interruptedId = await startTuning(baseUrl, null);
+  await waitForJob(baseUrl, interruptedId, function (job) {
+    return job.progress.completedTrials >= 2;
+  });
+  await stopServer();
+  baseUrl = await startServer();
+
+  const restored = await (await fetch(baseUrl + "/api/tuning/" + completedId)).json();
+  assert.equal(restored.status, "completed");
+  assert.deepEqual(restored.result, completed.result);
+  const interrupted = await (await fetch(baseUrl + "/api/tuning/" + interruptedId)).json();
+  assert.equal(interrupted.status, "interrupted");
+  assert.ok(interrupted.progress.completedTrials >= 2);
+  const latest = await (await fetch(baseUrl + "/api/tuning?limit=1")).json();
+  assert.equal(latest.jobs[0].id, interruptedId);
+  const candidates = await (await fetch(
+    baseUrl + "/api/tuning/" + interruptedId + "/candidates?limit=1&offset=1"
+  )).json();
+  assert.equal(candidates.candidates.length, 1);
+  assert.equal(candidates.candidates[0].index, 1);
+  assert.ok(candidates.candidates[0].model);
+  const savedCandidate = await (await fetch(
+    baseUrl + "/api/tuning/" + completedId + "/candidates"
+  )).json();
+  assert.deepEqual(savedCandidate.candidates, completed.result.candidates);
 });

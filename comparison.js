@@ -821,7 +821,7 @@
             const line = document.createElement("small");
             line.textContent = "Pair " + (game.pairIndex + 1) + ", game " + (game.gameIndex + 1) +
               " (candidate " + (game.gameIndex === 0 ? "black" : "white") + "): " +
-              game.moves + " · " + game.status;
+              game.moves + " · " + (!tuningActive && game.status === "running" ? "interrupted" : game.status);
             breakdown.appendChild(line);
           });
           cell.appendChild(breakdown);
@@ -1108,14 +1108,14 @@
       ? currentCandidate.completedGames / currentCandidate.totalGames
       : 0;
     const isContinuous = total === null;
+    const finished = ["completed", "cancelled", "failed", "interrupted"].includes(job.status);
     elements.tuningProgress.max = isContinuous ? 1 : Math.max(1, total);
     elements.tuningProgress.value = isContinuous
       ? candidateFraction
       : Math.min(total, completed + candidateFraction);
-    renderTuningResult(job.result, progress,
-      !["completed", "cancelled", "failed"].includes(job.status));
+    renderTuningResult(job.result, progress, !finished);
 
-    if (["completed", "cancelled", "failed"].includes(job.status)) {
+    if (finished) {
       activeTuningId = null;
       window.sessionStorage.removeItem("punct.activeTuningId");
       setTuningRunning(false);
@@ -1132,6 +1132,8 @@
               : "Tuning complete; review the candidate settings below."
         : job.status === "cancelled"
           ? "Tuning finished; completed games and candidates are shown below."
+          : job.status === "interrupted"
+            ? "Tuning was interrupted by a server restart; the latest saved progress is shown below."
           : "Tuning failed: " + (job.error || "see the server log.");
       return false;
     }
@@ -1147,7 +1149,7 @@
         currentCandidate.score.draws + " draws, " +
         currentCandidate.score.losses + " losses)"
       : "";
-    elements.tuningStatus.textContent = (isContinuous
+    elements.tuningStatus.textContent = (job.error ? job.error + " · " : "") + (isContinuous
       ? "Completed " + completed + " candidates"
       : "Completed " + completed + " of " + total + " candidate settings") +
       " · active baseline: " + (Number.isInteger(progress.baselineCandidateIndex)
@@ -1168,6 +1170,28 @@
       elements.tuningStatus.textContent = "Could not read tuning progress: " + error.message;
       activeTuningId = null;
       window.sessionStorage.removeItem("punct.activeTuningId");
+      setTuningRunning(false);
+    }
+  }
+
+  async function loadLatestTuning() {
+    setTuningRunning(true);
+    try {
+      const response = await Storage.request("/tuning?limit=1");
+      if (!response.jobs.length) {
+        elements.tuningStatus.textContent = "No saved player tuning results are available yet.";
+        setTuningRunning(false);
+        return;
+      }
+      const job = response.jobs[0];
+      activeTuningId = job.id;
+      if (showTuning(job)) {
+        window.sessionStorage.setItem("punct.activeTuningId", job.id);
+        setTuningRunning(true);
+        tuningPollTimer = window.setTimeout(pollTuning, 500);
+      }
+    } catch (error) {
+      elements.tuningStatus.textContent = "Player tuning history could not be loaded: " + error.message;
       setTuningRunning(false);
     }
   }
@@ -1298,7 +1322,9 @@
 
   populatePlayers();
   const savedTuningId = window.sessionStorage.getItem("punct.activeTuningId");
-  if (savedTuningId) {
+  if (window.location.protocol !== "file:") {
+    loadLatestTuning();
+  } else if (savedTuningId) {
     activeTuningId = savedTuningId;
     setTuningRunning(true);
     pollTuning();
