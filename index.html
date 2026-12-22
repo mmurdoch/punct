@@ -18,7 +18,7 @@
   <script defer src="computer-players/search-2.js"></script>
   <script defer src="computer-players/search-3.js"></script>
   <script defer src="computer-players/index.js"></script>
-  <script defer src="app.js?v=live-tuning-1"></script>
+  <script defer src="app.js?v=live-tuning-2"></script>
 </head>
 <body>
   <main class="app-shell">
@@ -131,6 +131,11 @@
           </div>
           <strong id="turn-title">White to move</strong>
           <p id="status-message" aria-live="polite">Place a piece or move one already in play.</p>
+        </div>
+
+        <div class="panel-section" id="live-game-tools" hidden>
+          <button class="button button-quiet" id="copy-live-game-state" type="button" disabled>Copy current state</button>
+          <p class="setup-note" id="live-game-state-status" role="status"></p>
         </div>
 
         <div class="panel-section action-section">

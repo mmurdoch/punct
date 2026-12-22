@@ -57,6 +57,9 @@
     gameStateText: document.getElementById("game-state-text"),
     gameStateStatus: document.getElementById("game-state-status"),
     copyGameState: document.getElementById("copy-game-state"),
+    liveGameTools: document.getElementById("live-game-tools"),
+    copyLiveGameState: document.getElementById("copy-live-game-state"),
+    liveGameStateStatus: document.getElementById("live-game-state-status"),
     loadGameState: document.getElementById("load-game-state"),
     overlay: document.getElementById("board-overlay"),
     result: document.getElementById("result-text")
@@ -877,12 +880,13 @@
     elements.humanThinking.hidden = true;
   }
 
-  function startThinking(indicator, time) {
+  function startThinking(indicator, time, minimum) {
     const startedAt = window.performance.now();
-    time.textContent = "0s";
+    const prefix = minimum ? "≥" : "";
+    time.textContent = prefix + "0s";
     indicator.hidden = false;
     thinkingTimer = window.setInterval(function () {
-      time.textContent = Math.floor((window.performance.now() - startedAt) / 1000) + "s";
+      time.textContent = prefix + Math.floor((window.performance.now() - startedAt) / 1000) + "s";
     }, 1000);
   }
 
@@ -961,16 +965,19 @@
   }
 
   async function copyGameState() {
+    const status = liveTuning ? elements.liveGameStateStatus : elements.gameStateStatus;
     try {
       if (!window.navigator || !window.navigator.clipboard || !window.navigator.clipboard.writeText) {
         throw new Error("Clipboard access is unavailable.");
       }
-      const snapshot = Game.createGameState(currentRecord.actions,
-        gameStateRandom ? gameStateRandom.state : undefined);
+      if (liveTuning && !liveSnapshot) throw new Error("No saved position is available yet.");
+      const snapshot = liveTuning
+        ? JSON.parse(liveSnapshot)
+        : Game.createGameState(currentRecord.actions, gameStateRandom ? gameStateRandom.state : undefined);
       await window.navigator.clipboard.writeText(JSON.stringify(snapshot, null, 2));
-      elements.gameStateStatus.textContent = "Game state copied.";
+      status.textContent = "Game state copied.";
     } catch (error) {
-      elements.gameStateStatus.textContent = "Game state could not be copied: " + error.message;
+      status.textContent = "Game state could not be copied: " + error.message;
     }
   }
 
@@ -1079,6 +1086,7 @@
   });
   elements.newGame.addEventListener("click", newGame);
   elements.copyGameState.addEventListener("click", copyGameState);
+  elements.copyLiveGameState.addEventListener("click", copyGameState);
   elements.loadGameState.addEventListener("click", loadGameState);
   elements.playAgain.addEventListener("click", newGame);
   elements.whitePlayer.addEventListener("change", newGame);
@@ -1116,7 +1124,8 @@
         throw new Error("No saved position is available for this game. Older games must restart before their positions can be shown.");
       }
       const serialized = JSON.stringify(snapshot);
-      if (serialized !== liveSnapshot) {
+      const changed = serialized !== liveSnapshot;
+      if (changed) {
         const importedState = Game.loadGameState(snapshot);
         const replay = Game.createInitialState();
         const importedHistory = snapshot.actions.map(function (action) {
@@ -1131,11 +1140,21 @@
         liveSnapshot = serialized;
         render();
       }
+      elements.copyLiveGameState.disabled = false;
+      if (game.status === "running" && ["running", "cancelling"].includes(job.status)) {
+        if (changed || thinkingTimer === null) {
+          stopThinking();
+          startThinking(elements.aiThinking, elements.aiThinkingTime, true);
+        }
+      } else {
+        stopThinking();
+      }
       elements.status.textContent = "Watching candidate " + (candidate.index + 1) +
         ", pair " + (Number(liveTuning.pair) + 1) + ", game " + (Number(liveTuning.game) + 1) +
         " · " + (job.status === "interrupted" && game.status === "running" ? "interrupted" : game.status) + ".";
       elements.recordStorageStatus.textContent = "Read-only live view · tuning " + job.status + ".";
     } catch (error) {
+      stopThinking();
       elements.recordStorageStatus.textContent = "Live game could not be updated: " + error.message;
     }
     window.setTimeout(pollLiveTuning, 1000);
@@ -1143,6 +1162,7 @@
 
   if (liveTuning) {
     document.body.classList.add("tuning-live-view");
+    elements.liveGameTools.hidden = false;
     resultDismissed = true;
     render();
     if (!liveTuning.id || !/^\d+$/.test(liveTuning.candidate || "") ||

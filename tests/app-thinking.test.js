@@ -113,7 +113,7 @@ test("live tuning board follows moves and loads completed candidates without sav
     { type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 }
   ];
   const game = { pairIndex: 1, gameIndex: 0, moves: 1, status: "running",
-    gameState: Game.createGameState(actions.slice(0, 1)) };
+    gameState: Game.createGameState(actions.slice(0, 1), 123) };
   const candidate = { index: 2, gameMoves: [game] };
   let current = candidate;
   const requests = [];
@@ -129,17 +129,33 @@ test("live tuning board follows moves and loads completed candidates without sav
   assert.equal(app.elements.get("history-count").textContent, "1");
   assert.equal(app.elements.get("turn-title").textContent, "Black to move");
   assert.match(app.elements.get("status-message").textContent, /pair 2, game 1 · running/);
-  assert.equal(app.activeIntervals(), 0);
+  assert.equal(app.elements.get("live-game-tools").hidden, false);
+  assert.equal(app.elements.get("copy-live-game-state").disabled, false);
+  assert.equal(app.elements.get("ai-thinking").hidden, false);
+  assert.equal(app.elements.get("human-thinking").hidden, true);
+  assert.equal(app.activeIntervals(), 1);
+  app.advanceClock(2500);
+  assert.equal(app.elements.get("ai-thinking-time").textContent, "≥2s");
+  await app.elements.get("copy-live-game-state").events.click();
+  assert.deepEqual(JSON.parse(app.clipboard()), game.gameState);
+  assert.match(app.elements.get("live-game-state-status").textContent, /copied/);
   assert.deepEqual(app.records, []);
 
   game.moves = 2;
-  game.gameState = Game.createGameState(actions);
+  game.gameState = Game.createGameState(actions, 456);
+  await app.runTimer();
+  assert.equal(app.elements.get("history-count").textContent, "2");
+  assert.equal(app.elements.get("ai-thinking-time").textContent, "≥0s");
+  await app.elements.get("copy-live-game-state").events.click();
+  assert.deepEqual(JSON.parse(app.clipboard()), game.gameState);
   game.status = "finished";
   current = null;
   await app.runTimer();
   assert.equal(app.elements.get("history-count").textContent, "2");
   assert.equal(app.elements.get("turn-title").textContent, "White to move");
   assert.match(app.elements.get("status-message").textContent, /finished/);
+  assert.equal(app.elements.get("ai-thinking").hidden, true);
+  assert.equal(app.activeIntervals(), 0);
   assert.ok(requests.includes("/tuning/test/candidates?limit=1&offset=2"));
   assert.deepEqual(app.records, []);
 });
@@ -154,12 +170,49 @@ test("live tuning board reports an unavailable older position and recovers when 
   });
   await new Promise(function (resolve) { setImmediate(resolve); });
   assert.match(app.elements.get("record-storage-status").textContent, /No saved position/);
+  assert.equal(app.elements.get("ai-thinking").hidden, true);
+  await app.elements.get("copy-live-game-state").events.click();
+  assert.match(app.elements.get("live-game-state-status").textContent, /No saved position/);
   game.gameState = Game.createGameState([
     { type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 }
   ]);
   await app.runTimer();
   assert.equal(app.elements.get("history-count").textContent, "1");
   assert.match(app.elements.get("record-storage-status").textContent, /Read-only live view/);
+  assert.equal(app.elements.get("ai-thinking").hidden, false);
+});
+
+test("live thinking stops on interruption or connection failure and resumes on recovery", async function () {
+  const game = { pairIndex: 0, gameIndex: 0, moves: 0, status: "running" };
+  let status = "running";
+  let disconnected = false;
+  const app = createApp(null, false, {
+    search: "?tuning=test&candidate=0&pair=0&game=0",
+    request: async function () {
+      if (disconnected) throw new Error("offline");
+      return { status: status, progress: { currentCandidate: { index: 0, gameMoves: [game] } } };
+    }
+  });
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.equal(app.elements.get("ai-thinking").hidden, false);
+  app.advanceClock(2000);
+  await app.runTimer();
+  assert.equal(app.elements.get("ai-thinking-time").textContent, "≥2s");
+  status = "interrupted";
+  await app.runTimer();
+  assert.equal(app.elements.get("ai-thinking").hidden, true);
+  assert.equal(app.activeIntervals(), 0);
+  status = "running";
+  await app.runTimer();
+  assert.equal(app.elements.get("ai-thinking").hidden, false);
+  assert.equal(app.elements.get("ai-thinking-time").textContent, "≥0s");
+  disconnected = true;
+  await app.runTimer();
+  assert.equal(app.elements.get("ai-thinking").hidden, true);
+  assert.match(app.elements.get("record-storage-status").textContent, /offline/);
+  disconnected = false;
+  await app.runTimer();
+  assert.equal(app.elements.get("ai-thinking").hidden, false);
 });
 
 test("shared game states load on the playable board and can be copied", async function () {
