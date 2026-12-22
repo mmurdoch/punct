@@ -1889,9 +1889,12 @@ async function handleApi(request, response, url) {
   }
   if (request.method === "GET" && pathname === "/api/tuning") {
     const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 10));
-    const rows = database.prepare(
-      "SELECT id FROM tuning_jobs ORDER BY rowid DESC LIMIT ?"
-    ).all(limit);
+    const playerId = url.searchParams.get("playerId");
+    const rows = playerId
+      ? database.prepare(
+        "SELECT id FROM tuning_jobs WHERE json_extract(options_json, '$.playerId') = ? ORDER BY rowid DESC LIMIT ?"
+      ).all(playerId, limit)
+      : database.prepare("SELECT id FROM tuning_jobs ORDER BY rowid DESC LIMIT ?").all(limit);
     sendJson(response, 200, { jobs: rows.map(function (row) {
       return getTuningJob(row.id);
     }) });

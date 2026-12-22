@@ -6,19 +6,8 @@
   <meta name="theme-color" content="#f3efe8">
   <title>PÜNCT — AI comparison</title>
   <link rel="stylesheet" href="styles.css?v=weight-tuning-8">
-  <script defer src="game.js?v=game-state-1"></script>
-  <script defer src="computer-players/shared.js"></script>
-  <script defer src="computer-players/balanced.js"></script>
-  <script defer src="computer-players/defensive.js"></script>
-  <script defer src="computer-players/neural.js"></script>
-  <script defer src="computer-players/neural-search.js"></script>
-  <script defer src="computer-players/search.js"></script>
-  <script defer src="computer-players/search-2.js"></script>
-  <script defer src="computer-players/search-3.js"></script>
-  <script defer src="computer-players/index.js"></script>
-  <script defer src="tournament.js?v=sequential-score-3"></script>
   <script defer src="storage.js"></script>
-  <script defer src="comparison.js?v=live-tuning-1"></script>
+  <script defer src="comparison.js?v=best-ai-tuning-1"></script>
 </head>
 <body>
   <main class="app-shell">
@@ -27,7 +16,7 @@
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
         <span>PÜNCT</span>
       </a>
-      <div class="topbar-note">Champion vs. challenger</div>
+      <div class="topbar-note">Best AI tuning</div>
       <nav class="primary-nav" aria-label="PÜNCT pages">
         <a href="index.html">Game</a>
         <a href="records.html">Game records</a>
@@ -42,7 +31,7 @@
       <div>
         <h1>AI comparison</h1>
       </div>
-      <p class="intro-copy">Run matches between registered computer players.</p>
+      <p class="intro-copy">Tune Best AI's neural network using color-swapped matches.</p>
     </section>
 
     <section class="comparison-panel tuning-panel" aria-labelledby="tuning-title">
@@ -50,20 +39,12 @@
         <h2 id="tuning-title">Player tuning</h2>
         <span class="standard-pill">EXPERIMENTAL</span>
       </div>
-      <p class="section-hint">Search heuristic weights or Best AI's neural-network parameters. Best AI candidates play color-swapped matches against the current tuning baseline; candidates scoring above 50% become Best AI and the baseline for later candidates. This is not independent validation.</p>
+      <p class="section-hint">Test temporary mutations of Best AI's neural network against the current tuning baseline. Candidates scoring above 50% become Best AI and the baseline for later candidates. This is not independent validation.</p>
       <div class="comparison-fields">
-        <label class="comparison-field" for="tuning-player">
-          <span class="field-label">Computer player</span>
-          <select id="tuning-player" class="select-input">
-            <option value="connection-heuristic-1">Balanced connection heuristic</option>
-            <option value="connection-heuristic-2-defense">Defensive connection heuristic</option>
-            <option value="connection-neural-normalized-search-4-6-1000" selected>Best AI (normalized baseline search 4/6/1000)</option>
-          </select>
-        </label>
         <label class="comparison-field" for="tuning-trials">
           <span class="field-label">Candidate settings</span>
-          <input id="tuning-trials" class="select-input" type="number" min="1" max="100" step="1" value="" placeholder="Optional for neural tuning">
-          <small class="field-hint">For neural tuning, leave blank to continue until finished. Better candidates become the new baseline immediately. Heuristic tuning requires 1–100 candidates.</small>
+          <input id="tuning-trials" class="select-input" type="number" min="1" max="100" step="1" value="" placeholder="Optional">
+          <small class="field-hint">Leave blank to continue until finished. Better candidates become the new baseline immediately.</small>
         </label>
         <label class="comparison-field" for="tuning-pairs">
           <span class="field-label">Color-swapped pairs per candidate</span>
@@ -89,47 +70,6 @@
       <progress id="tuning-progress" max="1" value="0" hidden></progress>
       <p class="tournament-status" id="tuning-status" aria-live="polite">No tuning has been run yet.</p>
       <section class="tuning-results" id="tuning-results" aria-live="polite" aria-label="Weight tuning results"></section>
-    </section>
-
-    <section class="comparison-panel" aria-labelledby="comparison-title">
-      <div class="section-title-row">
-        <h2 id="comparison-title">Tournament setup</h2>
-        <span class="standard-pill">STANDARD RULES</span>
-      </div>
-      <div class="comparison-fields">
-        <label class="comparison-field" for="tournament-champion">
-          <span class="field-label">Champion</span>
-          <select id="tournament-champion" class="select-input"></select>
-        </label>
-        <label class="comparison-field" for="tournament-challenger">
-          <span class="field-label">Challenger</span>
-          <select id="tournament-challenger" class="select-input"></select>
-        </label>
-        <label class="comparison-field" for="tournament-pairs">
-          <span class="field-label">Maximum color-swapped pairs</span>
-          <input id="tournament-pairs" class="select-input" type="number" min="1" max="1000" step="1" value="1000">
-        </label>
-        <label class="comparison-field" for="tournament-seed">
-          <span class="field-label">Starting seed</span>
-          <span class="seed-input-row">
-            <input id="tournament-seed" class="select-input" type="number" min="0" max="4294967295" step="1" value="20261128">
-            <button class="button button-quiet" id="new-tournament-seed" type="button" aria-label="Generate a new seed" title="Generate a new seed">New seed</button>
-          </span>
-        </label>
-        <label class="comparison-field" for="tournament-workers">
-          <span class="field-label">Preferred CPU workers</span>
-          <input id="tournament-workers" class="select-input" type="number" min="1" step="1" value="10">
-          <small class="worker-setting-note" id="worker-count-note">Saved preference; defaults to 10 workers.</small>
-        </label>
-      </div>
-      <p class="section-hint">Each pair plays twice with colors swapped and the same seed. The comparison can stop early when its sequential confidence sequence shows an advantage; otherwise it runs to this maximum. Lower the maximum to limit runtime; a low maximum may be inconclusive. Games that reach 200 plies are reported as unfinished, not wins or draws.</p>
-      <div class="tournament-actions">
-        <button class="button button-primary" id="run-tournament" type="button">Run comparison</button>
-        <button class="button button-quiet" id="cancel-tournament" type="button" hidden>Cancel</button>
-      </div>
-      <progress id="tournament-progress" max="1" value="0" hidden></progress>
-      <p class="tournament-status" id="tournament-status" aria-live="polite">No saved comparison is available yet.</p>
-      <section class="tournament-results" id="tournament-results" aria-live="polite" aria-label="Comparison results"></section>
     </section>
 
   </main>

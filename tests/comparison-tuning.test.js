@@ -47,7 +47,9 @@ test("player tuning displays live and finished move counts for each game", async
     { type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 }
   ], 42);
   let job = {
-    id: "test", status: "running", options: { trials: 1, workerCount: 2 },
+    id: "test", status: "running", options: {
+      trials: 1, workerCount: 2, playerId: "connection-neural-normalized-search-4-6-1000"
+    },
     progress: { completedTrials: 0, totalTrials: 1, candidates: [], currentCandidate: candidate }
   };
   const window = {
@@ -105,7 +107,9 @@ test("player tuning displays live and finished move counts for each game", async
 
   candidate.gameMoves[1].status = "finished";
   job = {
-    id: "test", status: "running", options: { trials: 1, workerCount: 2 },
+    id: "test", status: "running", options: {
+      trials: 1, workerCount: 2, playerId: "connection-neural-normalized-search-4-6-1000"
+    },
     progress: {
       completedTrials: 1, totalTrials: 1, currentCandidate: null,
       candidates: [Object.assign({}, candidate, {
@@ -168,9 +172,10 @@ test("player tuning restores the latest interrupted run", async function () {
     PunctStorage: {
       request: async function (url, options) {
         requests.push({ url: url, options: options });
-        if (url === "/tuning?limit=1") {
+        if (url === "/tuning?limit=1&playerId=connection-neural-normalized-search-4-6-1000") {
           return { jobs: [{
-            id: "saved", status: "interrupted", canResume: true, options: { trials: 1 },
+            id: "saved", status: "interrupted", canResume: true,
+            options: { trials: 1, playerId: "connection-neural-normalized-search-4-6-1000" },
             progress: { completedTrials: 0, totalTrials: 1, candidates: [], currentCandidate: {
               index: 0, completedGames: 0, totalGames: 2, moves: 1,
               gameMoves: [{ pairIndex: 0, gameIndex: 0, moves: 1, status: "running" }],
@@ -181,11 +186,12 @@ test("player tuning restores the latest interrupted run", async function () {
         }
         if (url === "/tuning/saved/resume") return {
           id: "saved", status: "running",
-          options: { playerId: "connection-heuristic-1", trials: 1, pairs: 2, workerCount: 1, seed: 3 }
+          options: { playerId: "connection-neural-normalized-search-4-6-1000", trials: 1, pairs: 2, workerCount: 1, seed: 3 }
         };
         if (url === "/tuning/saved") {
           return {
-            id: "saved", status: "running", options: { trials: 1, workerCount: 1 },
+            id: "saved", status: "running",
+            options: { trials: 1, workerCount: 1, playerId: "connection-neural-normalized-search-4-6-1000" },
             progress: { completedTrials: 0, totalTrials: 1, candidates: [], currentCandidate: null }
           };
         }
@@ -221,4 +227,54 @@ test("player tuning restores the latest interrupted run", async function () {
   assert.equal(elements.get("run-tuning").disabled, true);
   assert.equal(elements.get("tuning-pairs").value, "2");
   assert.equal(elements.get("tuning-workers").disabled, true);
+});
+
+test("player tuning starts only Best AI without tournament controls", async function () {
+  const ids = [
+    "tuning-trials", "tuning-pairs", "tuning-workers", "tuning-seed", "run-tuning",
+    "resume-tuning", "cancel-tuning", "tuning-progress", "tuning-status", "tuning-results"
+  ];
+  const elements = new Map(ids.map(function (id) {
+    return [id, {
+      value: "", children: [], events: {},
+      get childElementCount() { return this.children.length; },
+      appendChild: function (child) { this.children.push(child); },
+      replaceChildren: function () { this.children = []; },
+      querySelector: function () { return null; },
+      addEventListener: function (name, callback) { this.events[name] = callback; },
+      setAttribute: function () {}
+    }];
+  }));
+  const document = {
+    getElementById: function (id) { return elements.get(id) || null; },
+    createElement: function () { throw new Error("Unexpected element"); }
+  };
+  let submitted;
+  const window = {
+    location: { protocol: "http:" },
+    sessionStorage: { getItem: function () { return null; }, setItem: function () {}, removeItem: function () {} },
+    PunctStorage: {
+      migrateLegacyStorage: async function () {},
+      request: async function (url, options) {
+        if (url.startsWith("/tuning?")) return { jobs: [] };
+        if (url === "/tuning") { submitted = JSON.parse(options.body); return { id: "started" }; }
+        return {
+          id: "started", status: "running",
+          options: { playerId: "connection-neural-normalized-search-4-6-1000", trials: null, workerCount: 1 },
+          progress: { completedTrials: 0, totalTrials: null, candidates: [], currentCandidate: null }
+        };
+      }
+    },
+    setTimeout: function () {},
+    requestAnimationFrame: function (callback) { callback(); }
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "comparison.js"), "utf8"),
+    { document: document, window: window });
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  elements.get("tuning-pairs").value = "1";
+  elements.get("tuning-workers").value = "1";
+  elements.get("tuning-seed").value = "42";
+  await elements.get("run-tuning").events.click();
+  assert.equal(submitted.playerId, "connection-neural-normalized-search-4-6-1000");
+  assert.equal(submitted.trials, null);
 });

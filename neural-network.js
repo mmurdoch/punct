@@ -22,6 +22,7 @@
     status: document.getElementById("network-status"),
     refresh: document.getElementById("refresh-network"),
     diagram: document.getElementById("network-diagram"),
+    tooltip: document.getElementById("network-tooltip"),
     shape: document.getElementById("network-shape")
   };
 
@@ -44,7 +45,7 @@
       : value.toFixed(2);
   }
 
-  function addConnection(group, start, end, weight, layerMaximum, description) {
+  function addConnection(group, hitTargets, start, end, weight, layerMaximum, description) {
     const relativeMagnitude = layerMaximum === 0
       ? 0
       : Math.sqrt(Math.abs(weight) / layerMaximum);
@@ -60,6 +61,23 @@
     });
     connection.appendChild(svgElement("title", {}, description + ": " + String(weight)));
     group.appendChild(connection);
+    const hit = svgElement("line", {
+      x1: start.x, y1: start.y, x2: end.x, y2: end.y, class: "network-edge-hit"
+    });
+    function moveTooltip(event) {
+      elements.tooltip.style.left = Math.max(8, Math.min(event.clientX + 12,
+        window.innerWidth - elements.tooltip.offsetWidth - 8)) + "px";
+      elements.tooltip.style.top = Math.max(8, Math.min(event.clientY + 12,
+        window.innerHeight - elements.tooltip.offsetHeight - 8)) + "px";
+    }
+    hit.addEventListener("mouseenter", function (event) {
+      elements.tooltip.textContent = description + ": " + String(weight);
+      elements.tooltip.hidden = false;
+      moveTooltip(event);
+    });
+    hit.addEventListener("mousemove", moveTooltip);
+    hit.addEventListener("mouseleave", function () { elements.tooltip.hidden = true; });
+    hitTargets.appendChild(hit);
   }
 
   function renderNetwork(model) {
@@ -108,13 +126,14 @@
       "Green lines are positive weights and ochre lines are negative weights."));
 
     const edges = svgElement("g", { "aria-hidden": "true" });
+    const hitTargets = svgElement("g", { "aria-hidden": "true" });
     layers.forEach(function (layer, layerIndex) {
       const sources = layerIndex === 0 ? inputNodes : hiddenLayers[layerIndex - 1];
       const targets = hiddenLayers[layerIndex];
       const maximum = Math.max(0, ...layer.weights.flat().map(Math.abs));
       layer.weights.forEach(function (weights, unit) {
         weights.forEach(function (weight, index) {
-          addConnection(edges,
+          addConnection(edges, hitTargets,
             { x: sources[index].x + 14, y: sources[index].y },
             { x: targets[unit].x - 16, y: targets[unit].y },
             weight, maximum, sources[index].label + " to " + targets[unit].label);
@@ -126,6 +145,7 @@
     model.outputWeights.forEach(function (weight, hiddenIndex) {
       addConnection(
         edges,
+        hitTargets,
         { x: finalNodes[hiddenIndex].x + 16, y: finalNodes[hiddenIndex].y },
         { x: outputX - 22, y: outputY },
         weight,
@@ -134,6 +154,7 @@
       );
     });
     svg.appendChild(edges);
+    svg.appendChild(hitTargets);
 
     [{ x: inputX, label: "Position features" }]
       .concat(hiddenLayers.map(function (nodes, index) {
@@ -207,6 +228,7 @@
 
   async function loadModel() {
     elements.refresh.disabled = true;
+    elements.tooltip.hidden = true;
     elements.status.textContent = "Loading the Best AI model…";
     try {
       const response = await window.PunctStorage.request("/best-ai-model");

@@ -47,6 +47,7 @@
         <button class="button button-quiet" id="refresh-network" type="button">Refresh model</button>
       </div>
       <div class="network-scroll" id="network-diagram"></div>
+      <div class="network-tooltip" id="network-tooltip" role="tooltip" hidden></div>
       <section class="network-features" aria-labelledby="network-features-title">
         <h3 id="network-features-title">Input features</h3>
         <p class="network-feature-note">Features are calculated for each candidate position after simulating a move, from the evaluated player's perspective. A route starts on one edge at zero cost; each subsequent step costs 0 through a cell owned by the side being measured, 1 through an empty cell, and 3 through an opponent-owned cell. The three axis-route costs are summed and divided by 40.</p>

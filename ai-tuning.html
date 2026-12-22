@@ -59,6 +59,14 @@
       </div>
     </section>
     <p class="control-error" id="workflow-error" role="alert" hidden></p>
+    <div class="comparison-fields">
+      <label class="comparison-field" for="workflow-worker-preference">
+        <span class="field-label">Preferred CPU workers for new AI tuning runs</span>
+        <input id="workflow-worker-preference" class="select-input" type="number" min="1" step="1" disabled>
+        <small id="workflow-worker-status" aria-live="polite">Loading saved preference…</small>
+      </label>
+      <button class="button button-quiet" id="save-workflow-workers" type="button" disabled>Save worker preference</button>
+    </div>
 
     <div class="control-grid">
       <section class="control-panel control-config" aria-labelledby="config-title">
@@ -82,7 +90,7 @@
           </article>
           <article class="control-change" data-phase="validation">
             <div class="control-change-heading"><h3>Evaluate and validate</h3><span class="candidate-state candidate-state-rejected">QUEUED</span></div>
-            <p>Validate the finalist against the two opponents with the strongest baseline results. Promote if its combined score exceeds 50%, each opponent has at least one scored pair, and the active player has not changed. Unfinished pairs are excluded; statistical significance is not required. Select “Best neural player” to use the promoted model and search settings.</p>
+            <p>Validate the finalist against the two opponents with the strongest baseline results. Promote if its combined score exceeds 50%, each opponent has at least one scored pair, and the active player has not changed. Unfinished pairs are excluded; statistical significance is not required. This experimental configuration is separate from Best AI.</p>
             <p id="run-settings">Default: 10 screening pairs, 50 pairs per final opponent, 200-ply limit, seed 20261128. Workers use the saved preference.</p>
           </article>
         </div>

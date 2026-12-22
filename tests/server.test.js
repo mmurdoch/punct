@@ -191,7 +191,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
   }
   const bestAiHtml = await (await fetch(baseUrl + "/best-ai.html")).text();
   assert.match(bestAiHtml, /class="best-ai-step best-ai-network" href="neural-network\.html"/);
-  assert.match(bestAiHtml, /current Best AI model/);
+  assert.match(bestAiHtml, /same Best AI model/);
   const tuningHtml = await (await fetch(baseUrl + "/ai-tuning.html")).text();
   assert.match(tuningHtml, /class="control-summary"/);
   assert.match(tuningHtml, /id="phase-list"/);
@@ -200,8 +200,8 @@ test("local server persists games and parallel comparison matches in SQLite", {
   const comparisonHtml = await (await fetch(baseUrl + "/ai-comparison.html")).text();
   assert.doesNotMatch(comparisonHtml, /id="experiment-workflow-title"/);
   assert.match(comparisonHtml, /id="tuning-title"/);
-  assert.match(comparisonHtml, /value="connection-neural-normalized-search-4-6-1000" selected/);
-  assert.doesNotMatch(comparisonHtml, /value="connection-neural-1" selected/);
+  assert.doesNotMatch(comparisonHtml, /Tournament setup|id="tuning-player"/);
+  assert.match(comparisonHtml, /temporary mutations of Best AI/);
   assert.equal((await fetch(baseUrl + "/ai-control-mockup.html")).status, 404);
   assert.equal((await fetch(baseUrl + "/ai-control-mockup.js")).status, 404);
   assert.doesNotMatch(comparisonHtml, /Control mockup/);
@@ -826,6 +826,12 @@ test("player tuning results survive server restart, including interrupted progre
   const legacySafe = await (await fetch(baseUrl + "/api/tuning/legacy-safe")).json();
   assert.equal(legacySafe.canResume, true, legacySafe.resumeError);
   assert.match(legacySafe.resumeWarning, /no saved position/);
+  const bestJobs = await (await fetch(baseUrl +
+    "/api/tuning?limit=100&playerId=connection-neural-normalized-search-4-6-1000")).json();
+  assert.ok(bestJobs.jobs.some(function (job) { return job.id === "legacy-safe"; }));
+  assert.ok(bestJobs.jobs.every(function (job) {
+    return job.options.playerId === "connection-neural-normalized-search-4-6-1000";
+  }));
   const legacyPartial = await (await fetch(baseUrl + "/api/tuning/legacy-partial")).json();
   assert.equal(legacyPartial.canResume, false);
   assert.match(legacyPartial.resumeError, /individual game results/);

@@ -732,6 +732,8 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .network-edge-positive { stroke: var(--green); }
 .network-edge-negative { stroke: var(--ochre); }
 .network-edge-zero { stroke: #aaa69e; }
+.network-edge-hit { stroke: transparent; stroke-width: 8px; vector-effect: non-scaling-stroke; pointer-events: stroke; }
+.network-tooltip { position: fixed; z-index: 20; max-width: calc(100vw - 16px); padding: 6px 8px; border-radius: 4px; background: #292e2b; color: #fff; font: 11px "DM Mono", monospace; pointer-events: none; overflow-wrap: anywhere; }
 .network-features { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 16px; }
 .network-features h3 { margin: 0 0 8px; font-size: 15px; }
 .network-feature-note { margin: 0 0 14px; color: var(--muted); font-size: 11px; line-height: 1.6; }

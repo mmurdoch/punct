@@ -22,6 +22,8 @@
     progress: byId("overall-progress"), progressValue: byId("overall-value"),
     remaining: byId("overall-remaining"), promotionCount: byId("promotion-count"),
     workers: byId("worker-summary"), start: byId("workflow-start"), pause: byId("workflow-pause"),
+    workerPreference: byId("workflow-worker-preference"), workerStatus: byId("workflow-worker-status"),
+    saveWorkers: byId("save-workflow-workers"),
     resume: byId("workflow-resume"), restart: byId("workflow-restart"), rollback: byId("workflow-rollback"),
     settings: byId("run-settings"), phaseList: byId("phase-list"), phaseEtas: byId("phase-etas"),
     candidates: byId("candidate-rows"), candidateEmpty: byId("candidate-empty"),
@@ -66,6 +68,42 @@
   function setError(message) {
     elements.error.hidden = !message;
     elements.error.textContent = message || "";
+  }
+
+  async function loadWorkerPreference() {
+    try {
+      const settings = await Storage.request("/settings/worker-count");
+      elements.workerPreference.max = String(settings.maxWorkerCount);
+      elements.workerPreference.value = String(settings.workerCount);
+      elements.workerPreference.disabled = false;
+      elements.saveWorkers.disabled = false;
+      elements.workerStatus.textContent = "Saved preference: " + settings.workerCount + " workers.";
+    } catch (error) {
+      elements.workerStatus.textContent = "Worker preference could not be loaded: " + error.message;
+    }
+  }
+
+  async function saveWorkerPreference() {
+    const workerCount = Number(elements.workerPreference.value);
+    if (!Number.isInteger(workerCount) || workerCount < 1 ||
+        workerCount > Number(elements.workerPreference.max)) {
+      elements.workerStatus.textContent = "Choose 1 to " + elements.workerPreference.max + " workers.";
+      return;
+    }
+    elements.saveWorkers.disabled = true;
+    try {
+      const settings = await Storage.request("/settings/worker-count", {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workerCount: workerCount })
+      });
+      elements.workerPreference.value = String(settings.workerCount);
+      elements.workerStatus.textContent = "Saved preference: " + settings.workerCount +
+        " workers. Existing runs are unchanged.";
+    } catch (error) {
+      elements.workerStatus.textContent = "Worker preference could not be saved: " + error.message;
+    } finally {
+      elements.saveWorkers.disabled = false;
+    }
   }
 
   function renderPhases(items) {
@@ -328,6 +366,8 @@
   elements.resume.addEventListener("click", function () { perform("resume"); });
   elements.restart.addEventListener("click", function () { perform("restart"); });
   elements.rollback.addEventListener("click", function () { perform("rollback"); });
+  elements.saveWorkers.addEventListener("click", saveWorkerPreference);
+  loadWorkerPreference();
   renderPhases(phases.map(function (phase) { return Object.assign({ status: "queued" }, phase); }));
   elements.start.disabled = true;
   Storage.request("/experiment-workflow").then(function (response) {
