@@ -365,6 +365,59 @@
     return { valid: true, piece: piece, outcome: outcome };
   }
 
+  function createGameState(actions, randomState) {
+    if (!Array.isArray(actions)) throw new Error("Game state requires a list of moves.");
+    const snapshot = {
+      format: "punct-game-state",
+      version: 1,
+      ruleset: "standard",
+      actions: actions.map(function (action) {
+        if (!action || typeof action !== "object") throw new Error("Game state contains an invalid move.");
+        const destination = action.to || action;
+        if (!destination || !destination.anchor) throw new Error("Game state contains an invalid move.");
+        return {
+          type: action.type,
+          pieceId: action.pieceId,
+          anchor: { q: destination.anchor.q, r: destination.anchor.r },
+          orientation: destination.orientation
+        };
+      })
+    };
+    if (randomState !== undefined) {
+      if (!Number.isInteger(randomState) || randomState < 0 || randomState > 4294967295) {
+        throw new Error("Game state has an invalid random-generator state.");
+      }
+      snapshot.random = { algorithm: "mulberry32", state: randomState };
+    }
+    return snapshot;
+  }
+
+  function loadGameState(snapshot) {
+    if (!snapshot || snapshot.format !== "punct-game-state" || snapshot.version !== 1 ||
+        snapshot.ruleset !== "standard" || !Array.isArray(snapshot.actions)) {
+      throw new Error("Unsupported game-state format or version.");
+    }
+    if (snapshot.actions.length > 10000) throw new Error("Game state contains too many moves.");
+    if (snapshot.random !== undefined &&
+        (!snapshot.random || snapshot.random.algorithm !== "mulberry32" ||
+          !Number.isInteger(snapshot.random.state) ||
+          snapshot.random.state < 0 || snapshot.random.state > 4294967295)) {
+      throw new Error("Game state has an invalid random-generator state.");
+    }
+    const state = createInitialState();
+    snapshot.actions.forEach(function (action, index) {
+      if (state.result) throw new Error("Game state contains moves after the game ended.");
+      if (!action || typeof action.pieceId !== "string") {
+        throw new Error("Invalid move " + (index + 1) + " in game state.");
+      }
+      const applied = applyAction(state, action, state.turn);
+      if (!applied.valid) {
+        throw new Error("Invalid move " + (index + 1) + " in game state: " + applied.reason);
+      }
+    });
+    return state;
+  }
+
   function visibleOwner(state, cellKey) {
     const top = getTop(state, cellKey);
     return top ? top.owner : null;
@@ -502,6 +555,8 @@
     translateCells: translateCells,
     keyOf: keyOf,
     createInitialState: createInitialState,
+    createGameState: createGameState,
+    loadGameState: loadGameState,
     validateAction: validateAction,
     applyAction: applyAction,
     getOutcome: getOutcome,

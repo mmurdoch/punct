@@ -357,12 +357,18 @@ test("local server persists games and parallel comparison matches in SQLite", {
   assert.equal(neuralTuning.status, "completed", neuralTuning.error || "Neural tuning did not complete.");
   assert.equal(neuralTuning.result.candidates[0].moves, 2);
   assert.equal(neuralTuning.progress.candidates[0].moves, 2);
-  assert.deepEqual(neuralTuning.result.candidates[0].gameMoves, [
+  assert.deepEqual(neuralTuning.result.candidates[0].gameMoves.map(function (game) {
+    return { pairIndex: game.pairIndex, gameIndex: game.gameIndex, moves: game.moves, status: game.status };
+  }), [
     { pairIndex: 0, gameIndex: 0, moves: 1, status: "finished" },
     { pairIndex: 0, gameIndex: 1, moves: 1, status: "finished" }
   ]);
-  assert.deepEqual(neuralTuning.progress.candidates[0].gameMoves,
-    neuralTuning.result.candidates[0].gameMoves);
+  assert.deepEqual(neuralTuning.progress.candidates[0].gameMoves.map(function (game) {
+    return { pairIndex: game.pairIndex, gameIndex: game.gameIndex, moves: game.moves, status: game.status };
+  }), neuralTuning.result.candidates[0].gameMoves.map(function (game) {
+    return { pairIndex: game.pairIndex, gameIndex: game.gameIndex, moves: game.moves, status: game.status };
+  }));
+  assert.ok(neuralTuning.progress.candidates[0].gameMoves.every(function (game) { return game.hasGameState; }));
   assert.equal(neuralTuning.result.modelSaved, false);
   assert.equal(neuralTuning.result.modelAutoUpdated, false);
   assert.equal(neuralTuning.result.modelSourceUpdated, false);
@@ -663,14 +669,14 @@ test("player tuning results survive server restart, including interrupted progre
       });
     });
   }
-  async function startTuning(baseUrl, trials) {
+  async function startTuning(baseUrl, trials, overrides) {
     const response = await fetch(baseUrl + "/api/tuning", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: JSON.stringify(Object.assign({
         playerId: "connection-neural-1", trials: trials, pairs: 1,
         workerCount: 1, seed: 3, maxPlies: 1
-      })
+      }, overrides || {}))
     });
     assert.equal(response.status, 202);
     return (await response.json()).id;
@@ -703,9 +709,12 @@ test("player tuning results survive server restart, including interrupted progre
   assert.match(failed.error, /Could not save player tuning results:.*test write failure/);
   database.exec("DROP TRIGGER reject_tuning_candidate");
   database.close();
-  const interruptedId = await startTuning(baseUrl, null);
+  const interruptedId = await startTuning(baseUrl, null, { maxPlies: 2 });
   const partialGame = await waitForJob(baseUrl, interruptedId, function (job) {
-    return job.progress.completedTrials >= 2 && job.progress.checkpoint.games.length === 1;
+    return job.progress.completedTrials >= 2 && job.progress.checkpoint.games.length === 1 &&
+      job.progress.checkpoint.inProgressGames.some(function (game) {
+        return game.gameState.actions.length === 1;
+      });
   });
   await stopServer();
   const checkpointDatabase = new DatabaseSync(databasePath);
@@ -747,11 +756,18 @@ test("player tuning results survive server restart, including interrupted progre
       interrupted.progress.completedTrials
   )).json();
   const savedGame = interrupted.progress.checkpoint.games[0];
+  const activeGame = interrupted.progress.checkpoint.inProgressGames[0];
   assert.ok(resumedCandidate.candidates[0].gameMoves.some(function (game) {
     return game.pairIndex === savedGame.pairIndex && game.gameIndex === savedGame.gameIndex &&
       game.moves === savedGame.moves && game.status === "finished";
   }));
   assert.ok(resumedCandidate.candidates[0].gameDurationsMs.includes(savedGame.match.durationMs));
+  const continuedGame = resumedCandidate.candidates[0].gameMoves.find(function (game) {
+    return game.pairIndex === activeGame.pairIndex && game.gameIndex === activeGame.gameIndex;
+  });
+  assert.deepEqual(continuedGame.gameState.actions.slice(0, activeGame.gameState.actions.length),
+    activeGame.gameState.actions);
+  assert.equal(continuedGame.moves, 2);
   const duplicateResume = await fetch(baseUrl + "/api/tuning/" + interruptedId + "/resume", { method: "POST" });
   assert.equal(duplicateResume.status, 400);
   const retained = await (await fetch(
@@ -783,7 +799,11 @@ test("player tuning results survive server restart, including interrupted progre
   const changes = require("../tune-weights.js").createNeuralCandidates(1, legacyOptions.seed, legacyModel)[0].changedParameters;
   const legacyProgress = {
     completedTrials: 0, totalTrials: null,
-    currentCandidate: { completedGames: 0, changedParameters: changes }, candidates: []
+    currentCandidate: {
+      completedGames: 0, changedParameters: changes,
+      gameMoves: [{ pairIndex: 0, gameIndex: 0, moves: 4, status: "running" }]
+    },
+    candidates: []
   };
   const insertLegacy = legacyDatabase.prepare(`
     INSERT INTO tuning_jobs (id, started_at, updated_at, status, options_json, progress_json, result_json, error)
@@ -808,6 +828,7 @@ test("player tuning results survive server restart, including interrupted progre
   legacyDatabase.close();
   const legacySafe = await (await fetch(baseUrl + "/api/tuning/legacy-safe")).json();
   assert.equal(legacySafe.canResume, true, legacySafe.resumeError);
+  assert.match(legacySafe.resumeWarning, /no saved position/);
   const legacyPartial = await (await fetch(baseUrl + "/api/tuning/legacy-partial")).json();
   assert.equal(legacyPartial.canResume, false);
   assert.match(legacyPartial.resumeError, /individual game results/);

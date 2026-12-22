@@ -14,13 +14,14 @@ function createApp(startingPlayer, finishOnMove) {
   const intervals = new Map();
   const workers = [];
   const records = [];
+  let clipboard = "";
   let nextTimer = 0;
   let now = 0;
   function element() {
     return {
-      hidden: false, value: "", textContent: "", children: [], events: {},
+      hidden: false, value: "", textContent: "", children: [], events: {}, attributes: {},
       classList: { add: function () {}, toggle: function () {} },
-      setAttribute: function () {},
+      setAttribute: function (name, value) { this.attributes[name] = value; },
       appendChild: function (child) { this.children.push(child); },
       replaceChildren: function () { this.children = []; },
       contains: function (child) { return this.children.includes(child); },
@@ -64,6 +65,8 @@ function createApp(startingPlayer, finishOnMove) {
       migrateLegacyStorage: function () { return Promise.resolve(); },
       saveRecord: function (record) { records.push(record); return Promise.resolve(); }
     },
+    confirm: function () { return true; },
+    navigator: { clipboard: { writeText: async function (text) { clipboard = text; } } },
     sessionStorage: { getItem: function () { return null; }, setItem: function () {} },
     performance: { now: function () { return now; } },
     setTimeout: function (callback) { timers.set(++nextTimer, callback); return nextTimer; },
@@ -87,6 +90,7 @@ function createApp(startingPlayer, finishOnMove) {
     document: document,
     workers: workers,
     records: records,
+    clipboard: function () { return clipboard; },
     advanceClock: function (milliseconds) {
       now += milliseconds;
       for (const callback of intervals.values()) callback();
@@ -99,6 +103,36 @@ function createApp(startingPlayer, finishOnMove) {
     }
   };
 }
+
+test("shared game states load on the playable board and can be copied", async function () {
+  const app = createApp();
+  const action = {
+    type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0
+  };
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState([action], 123));
+  app.elements.get("load-game-state").events.click();
+  assert.equal(app.elements.get("turn-title").textContent, "Black to move");
+  assert.equal(app.elements.get("history-count").textContent, "1");
+  assert.ok(app.elements.get("board").children.some(function (child) {
+    return child.attributes["data-piece"] === action.pieceId;
+  }));
+  await app.elements.get("copy-game-state").events.click();
+  assert.deepEqual(JSON.parse(app.clipboard()).random, { algorithm: "mulberry32", state: 123 });
+  app.elements.get("game-state-text").value = "{\"version\":99}";
+  app.elements.get("load-game-state").events.click();
+  assert.match(app.elements.get("game-state-status").textContent, /could not be loaded/);
+  assert.equal(app.elements.get("history-count").textContent, "1");
+  app.elements.get("reserve-list").children[0].events.click();
+  app.elements.get("board").events.click({
+    target: { closest: function () { return { getAttribute: function () { return "5,0"; } }; } }
+  });
+  app.elements.get("confirm-action").events.click();
+  assert.equal(app.elements.get("history-count").textContent, "2");
+  await app.elements.get("copy-game-state").events.click();
+  const copied = JSON.parse(app.clipboard());
+  assert.equal(Game.loadGameState(copied).moveCount, 2);
+  assert.equal(copied.random, undefined);
+});
 
 test("thinking indicator follows pause, resume, and worker errors", async function () {
   const app = createApp();

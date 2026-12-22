@@ -909,7 +909,7 @@ function getTuningResumeData(job) {
     checkpoint = {
       version: 1, baselineModel: model, baselineWeights: null, currentBaselineModel: model,
       baselineCandidateIndex: null, completedTrials: 0, randomDraws: 0,
-      best: null, candidate: current ? expected : null, games: [], elapsedMs: 0
+      best: null, candidate: current ? expected : null, games: [], inProgressGames: [], elapsedMs: 0
     };
   }
   if (checkpoint.version !== 1 || !Number.isSafeInteger(checkpoint.completedTrials) ||
@@ -923,6 +923,7 @@ function getTuningResumeData(job) {
           checkpoint.baselineCandidateIndex >= checkpoint.completedTrials)) ||
       (checkpoint.completedTrials > 0 && !checkpoint.best) ||
       (checkpoint.games && checkpoint.games.length && !checkpoint.candidate) ||
+      (checkpoint.inProgressGames && checkpoint.inProgressGames.length && !checkpoint.candidate) ||
       !Array.isArray(checkpoint.games)) {
     throw new Error("The saved tuning checkpoint is incomplete or invalid.");
   }
@@ -937,6 +938,26 @@ function getTuningResumeData(job) {
           (entry.match.status !== "interrupted" || entry.match.interruptedReason !== "ply-limit")) ||
         entry.match.championColor !== (entry.gameIndex === 0 ? "white" : "black")) {
       throw new Error("The saved tuning checkpoint contains an invalid game.");
+    }
+    const key = entry.pairIndex * 2 + entry.gameIndex;
+    if (seen.has(key)) throw new Error("The saved tuning checkpoint contains duplicate games.");
+    seen.add(key);
+  });
+  if (checkpoint.inProgressGames !== undefined && !Array.isArray(checkpoint.inProgressGames)) {
+    throw new Error("The saved tuning checkpoint has invalid in-progress games.");
+  }
+  (checkpoint.inProgressGames || []).forEach(function (entry) {
+    if (!Number.isInteger(entry.pairIndex) || entry.pairIndex < 0 || entry.pairIndex >= job.options.pairs ||
+        !Number.isInteger(entry.gameIndex) || entry.gameIndex < 0 || entry.gameIndex > 1 ||
+        !entry.gameState || !entry.gameState.random ||
+        !Number.isFinite(entry.elapsedMs) || entry.elapsedMs < 0 ||
+        !Array.isArray(entry.plyDurationsMs) ||
+        entry.plyDurationsMs.some(function (duration) { return !Number.isFinite(duration) || duration < 0; })) {
+      throw new Error("The saved tuning checkpoint contains an invalid in-progress game.");
+    }
+    const state = Game.loadGameState(entry.gameState);
+    if (state.moveCount > job.options.maxPlies || entry.plyDurationsMs.length !== state.moveCount) {
+      throw new Error("The saved tuning game has inconsistent move timing.");
     }
     const key = entry.pairIndex * 2 + entry.gameIndex;
     if (seen.has(key)) throw new Error("The saved tuning checkpoint contains duplicate games.");
@@ -969,7 +990,12 @@ function getTuningResumeData(job) {
   const candidates = database.prepare(
     "SELECT result_json FROM tuning_candidates WHERE job_id = ? ORDER BY candidate_index DESC LIMIT 100"
   ).all(job.id).reverse().map(function (row) { return JSON.parse(row.result_json); });
-  return { checkpoint: checkpoint, candidates: candidates };
+  const missingGames = (progress.currentCandidate && progress.currentCandidate.gameMoves || [])
+    .filter(function (game) {
+      return game.moves > 0 && game.status !== "finished" &&
+        !seen.has(game.pairIndex * 2 + game.gameIndex);
+    }).length;
+  return { checkpoint: checkpoint, candidates: candidates, missingGames: missingGames };
 }
 
 function getTuningJob(id) {
@@ -987,8 +1013,11 @@ function getTuningJob(id) {
   };
   if (result.status === "interrupted") {
     try {
-      getTuningResumeData(result);
+      const resume = getTuningResumeData(result);
       result.canResume = true;
+      if (resume.missingGames) {
+        result.resumeWarning = resume.missingGames + " unfinished game(s) from an older run have no saved position and must restart.";
+      }
     } catch (error) {
       result.canResume = false;
       result.resumeError = error.message;
@@ -1075,7 +1104,7 @@ function createTuningJob(options, persistImprovements, restored) {
         version: 1, baselineModel: baselineModel,
         baselineWeights: baselineModel ? null : WeightTuner.DEFAULT_WEIGHTS[normalized.playerId],
         currentBaselineModel: baselineModel, baselineCandidateIndex: null, completedTrials: 0,
-        randomDraws: 0, best: null, candidate: null, games: [], elapsedMs: 0
+        randomDraws: 0, best: null, candidate: null, games: [], inProgressGames: [], elapsedMs: 0
       }
     },
     result: null,
@@ -1106,9 +1135,11 @@ function createTuningJob(options, persistImprovements, restored) {
   worker.on("message", function (message) {
     if (message.type === "progress") {
       const previousGames = job.progress.currentCandidate && job.progress.currentCandidate.completedGames;
+      const previousMoves = job.progress.currentCandidate && job.progress.currentCandidate.moves;
       job.progress = message.progress;
       const currentGames = job.progress.currentCandidate && job.progress.currentCandidate.completedGames;
-      if (message.progress.latestResult || currentGames !== previousGames ||
+      const currentMoves = job.progress.currentCandidate && job.progress.currentCandidate.moves;
+      if (message.progress.latestResult || currentGames !== previousGames || currentMoves !== previousMoves ||
           Date.now() - job.lastPersistedAt >= 1000) {
         persistTuningJob(job, message.progress.latestResult);
       }

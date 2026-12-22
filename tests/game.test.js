@@ -41,6 +41,33 @@ test("board and reserves match Standard equipment", function () {
   assert.equal(state.turn, "white");
 });
 
+test("shareable game states replay legal moves and reject invalid input", function () {
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "place", pieceId: "W-line-middle-1", anchor: { q: 0, r: 5 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-1", anchor: { q: -5, r: 2 }, orientation: 0 },
+    { type: "move", pieceId: "W-line-middle-1", anchor: { q: 3, r: 2 }, orientation: 0 }
+  ];
+  const state = Game.createInitialState();
+  actions.forEach(function (action) {
+    assert.equal(Game.applyAction(state, action, state.turn).valid, true);
+  });
+  const snapshot = Game.createGameState(actions, 12345);
+  assert.deepEqual(Game.loadGameState(JSON.parse(JSON.stringify(snapshot))), state);
+  assert.equal(state.pieces["W-line-middle-1"].level, 1);
+  assert.deepEqual(snapshot.random, { algorithm: "mulberry32", state: 12345 });
+  assert.throws(function () {
+    Game.loadGameState(Object.assign({}, snapshot, { version: 2 }));
+  }, /format or version/);
+  assert.throws(function () {
+    Game.loadGameState(Object.assign({}, snapshot, { random: { algorithm: "other", state: 0 } }));
+  }, /random-generator/);
+  const illegal = structuredClone(snapshot);
+  illegal.actions[1].pieceId = "W-line-middle-1";
+  assert.throws(function () { Game.loadGameState(illegal); }, /Invalid move 2/);
+});
+
 test("placement is forbidden in the central hexagon and overlapping spaces", function () {
   const state = Game.createInitialState();
   const pieceId = state.inventory.white[0];

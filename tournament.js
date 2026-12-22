@@ -16,13 +16,15 @@
 
   function createRandom(seed) {
     let value = seed >>> 0;
-    return function () {
+    function random() {
       value = (value + 0x6D2B79F5) >>> 0;
       let result = value;
       result = Math.imul(result ^ (result >>> 15), result | 1);
       result ^= result + Math.imul(result ^ (result >>> 7), result | 61);
       return ((result ^ (result >>> 14)) >>> 0) / 4294967296;
-    };
+    }
+    random.getState = function () { return value; };
+    return random;
   }
 
   function summarize(matches, championId, challengerId) {
@@ -425,7 +427,9 @@
     isCancelled,
     championOptions,
     challengerOptions,
-    onMove
+    onMove,
+    savedGame,
+    reportGameStates
   ) {
     const players = championColor === "white"
       ? { white: PLAYERS[championId], black: PLAYERS[challengerId] }
@@ -433,11 +437,29 @@
     const playerOptions = championColor === "white"
       ? { white: championOptions, black: challengerOptions }
       : { white: challengerOptions, black: championOptions };
-    const random = createRandom(seed);
-    const state = Game.createInitialState();
-    const startedAt = Date.now();
+    const snapshot = savedGame && savedGame.gameState;
+    if (savedGame && (!snapshot || !snapshot.random ||
+        !Number.isFinite(savedGame.elapsedMs) || savedGame.elapsedMs < 0 ||
+        !Array.isArray(savedGame.plyDurationsMs) ||
+        savedGame.plyDurationsMs.some(function (duration) { return !Number.isFinite(duration) || duration < 0; }))) {
+      throw new Error("Saved tuning game has an invalid state or timing.");
+    }
+    const state = snapshot ? Game.loadGameState(snapshot) : Game.createInitialState();
+    if (savedGame && (state.moveCount > maxPlies || savedGame.plyDurationsMs.length !== state.moveCount)) {
+      throw new Error("Saved tuning game has inconsistent move timing.");
+    }
+    const random = createRandom(snapshot ? snapshot.random.state : seed);
+    const startedAt = Date.now() - (savedGame ? savedGame.elapsedMs : 0);
     const actions = [];
-    const plyDurationsMs = [];
+    if (snapshot) {
+      const replay = Game.createInitialState();
+      snapshot.actions.forEach(function (action) {
+        actions.push(makeActionRecord(replay, action, replay.turn));
+        const applied = Game.applyAction(replay, action, replay.turn);
+        if (!applied.valid) throw new Error("Saved tuning game contains an invalid move: " + applied.reason);
+      });
+    }
+    const plyDurationsMs = savedGame ? savedGame.plyDurationsMs.slice() : [];
     let cancellationRequested = false;
 
     while (!state.result && state.moveCount < maxPlies) {
@@ -455,13 +477,14 @@
       if (!applied.valid) throw new Error("Tournament player produced an illegal move: " + applied.reason);
       actions.push(actionRecord);
       plyDurationsMs.push(performance.now() - plyStartedAt);
-      onMove(state.moveCount);
+      onMove(state.moveCount, reportGameStates ? Game.createGameState(actions, random.getState()) : null,
+        reportGameStates ? { elapsedMs: Date.now() - startedAt, plyDurationsMs: plyDurationsMs.slice() } : null);
       await new Promise(function (resolve) { setTimeout(resolve, 0); });
     }
 
     const outcome = state.result ? Game.getOutcome(state) : null;
     const winnerId = outcome && outcome.winner ? players[outcome.winner].id : null;
-    return {
+    const match = {
       seed: seed,
       championColor: championColor,
       startedAt: new Date(startedAt).toISOString(),
@@ -478,6 +501,8 @@
       score: outcome ? outcome.score : null,
       actions: actions
     };
+    if (reportGameStates) match.gameState = Game.createGameState(actions, random.getState());
+    return match;
   }
 
   async function run(options) {
@@ -491,6 +516,7 @@
     const onMatch = options.onMatch || function () {};
     const onGameStart = options.onGameStart || function () {};
     const onMove = options.onMove || function () {};
+    const inProgressGames = options.inProgressGames || [];
     const championOptions = options.championOptions || {};
     const challengerOptions = options.challengerOptions || {};
 
@@ -520,6 +546,9 @@
       for (let colorIndex = 0; colorIndex < colors.length; colorIndex += 1) {
         if (isCancelled()) break;
         if (completedGames.has(pairIndex * 2 + colorIndex)) continue;
+        const savedGame = inProgressGames.find(function (entry) {
+          return entry.pairIndex === pairIndex && entry.gameIndex === colorIndex;
+        });
         onGameStart(Date.now(), pairs * 2, pairIndex, colorIndex);
         const match = await playMatch(
           championId,
@@ -530,7 +559,9 @@
           isCancelled,
           championOptions,
           challengerOptions,
-          function (moves) { onMove(moves, pairIndex, colorIndex); }
+          function (moves, gameState, timing) { onMove(moves, pairIndex, colorIndex, gameState, timing); },
+          savedGame,
+          options.reportGameStates
         );
         matches.push(match);
         onMatch(match, matches.length, pairs * 2, pairIndex, colorIndex);

@@ -5,18 +5,20 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const Game = require("../game.js");
 
 test("player tuning displays live and finished move counts for each game", async function () {
   const elements = new Map();
   const timers = [];
+  let clipboard = "";
   function element() {
     return {
-      children: [], textContent: "", value: "", className: "",
+      children: [], textContent: "", value: "", className: "", events: {},
       get childElementCount() { return this.children.length; },
       appendChild: function (child) { this.children.push(child); },
       replaceChildren: function () { this.children = []; },
       querySelector: function () { return null; },
-      addEventListener: function () {},
+      addEventListener: function (name, callback) { this.events[name] = callback; },
       setAttribute: function () {}
     };
   }
@@ -40,6 +42,10 @@ test("player tuning displays live and finished move counts for each game", async
       { pairIndex: 1, gameIndex: 1, moves: 2, status: "running" }
     ]
   };
+  candidate.gameMoves[1].gameState = Game.createGameState([
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 }
+  ], 42);
   let job = {
     status: "running", options: { trials: 1, workerCount: 2 },
     progress: { completedTrials: 0, totalTrials: 1, candidates: [], currentCandidate: candidate }
@@ -47,10 +53,13 @@ test("player tuning displays live and finished move counts for each game", async
   const window = {
     PunctTournament: { PLAYERS: {} },
     PunctStorage: {
-      request: async function () { return job; },
+      request: async function (url) {
+        return url.includes("/candidates?") ? { candidates: [candidate] } : job;
+      },
       migrateLegacyStorage: async function () { return { imported: false }; }
     },
     location: { protocol: "file:" },
+    navigator: { clipboard: { writeText: async function (text) { clipboard = text; } } },
     sessionStorage: { getItem: function () { return "test"; }, removeItem: function () {} },
     setTimeout: function (callback) { timers.push(callback); },
     requestAnimationFrame: function (callback) { callback(); }
@@ -66,8 +75,37 @@ test("player tuning displays live and finished move counts for each game", async
   assert.match(rendered, /5 total/);
   assert.match(rendered, /Pair 1, game 1 \(candidate black\): 3 · finished/);
   assert.match(rendered, /Pair 2, game 2 \(candidate white\): 2 · running/);
+  function find(node, textValue) {
+    if (node.textContent === textValue) return node;
+    for (const child of node.children) {
+      const found = find(child, textValue);
+      if (found) return found;
+    }
+    return null;
+  }
+  await find(elements.get("tuning-results"), "Copy game state").events.click();
+  assert.deepEqual(JSON.parse(clipboard), candidate.gameMoves[1].gameState);
 
   candidate.gameMoves[1].status = "finished";
+  job = {
+    id: "test", status: "running", options: { trials: 1, workerCount: 2 },
+    progress: {
+      completedTrials: 1, totalTrials: 1, currentCandidate: null,
+      candidates: [Object.assign({}, candidate, {
+        gameMoves: candidate.gameMoves.map(function (game) {
+          return {
+            pairIndex: game.pairIndex, gameIndex: game.gameIndex, moves: game.moves,
+            status: game.status, hasGameState: !!game.gameState
+          };
+        })
+      })]
+    }
+  };
+  timers.shift()();
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  clipboard = "";
+  await find(elements.get("tuning-results"), "Copy game state").events.click();
+  assert.deepEqual(JSON.parse(clipboard), candidate.gameMoves[1].gameState);
   job = {
     status: "completed", options: { trials: 1, workerCount: 2 },
     progress: { completedTrials: 1, totalTrials: 1, candidates: [candidate], currentCandidate: null },

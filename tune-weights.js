@@ -441,6 +441,11 @@ function runParallelTournament(options, workerCount) {
               return entry.pairIndex === pairIndex;
             }).map(function (entry) {
               return { pairIndex: 0, gameIndex: entry.gameIndex, match: entry.match };
+            }),
+            inProgressGames: (options.inProgressGames || []).filter(function (entry) {
+              return entry.pairIndex === pairIndex;
+            }).map(function (entry) {
+              return Object.assign({}, entry, { pairIndex: 0 });
             })
           }
         });
@@ -464,7 +469,7 @@ function runParallelTournament(options, workerCount) {
           }
         } else if (message.type === "move") {
           try {
-            options.onMove(message.moves, pairIndex, message.gameIndex);
+            options.onMove(message.moves, pairIndex, message.gameIndex, message.gameState, message.timing);
           } catch (error) {
             fail(error);
           }
@@ -548,6 +553,8 @@ async function tune(options) {
   let totalCompletedCandidates = checkpoint ? checkpoint.completedTrials : 0;
   let checkpointDraws = checkpoint ? checkpoint.randomDraws : 0;
   let checkpointGames = checkpoint ? checkpoint.games.slice() : [];
+  let checkpointActiveGames = checkpoint && checkpoint.inProgressGames
+    ? checkpoint.inProgressGames.slice() : [];
   let checkpointCandidate = checkpoint ? checkpoint.candidate : null;
   let candidateStartedAt = null;
   function reportProgress(progress) {
@@ -562,6 +569,7 @@ async function tune(options) {
       best: best,
       candidate: checkpointCandidate,
       games: checkpointGames.slice(),
+      inProgressGames: checkpointActiveGames.slice(),
       elapsedMs: candidateStartedAt === null ? 0 : Math.max(0, Date.now() - candidateStartedAt)
     };
     onProgress(progress);
@@ -575,7 +583,14 @@ async function tune(options) {
         changedParameters: result.changedParameters,
         score: result.score,
         moves: result.moves,
-        gameMoves: result.gameMoves,
+        gameMoves: result.gameMoves.map(function (game) {
+          const summary = {
+            pairIndex: game.pairIndex, gameIndex: game.gameIndex,
+            moves: game.moves, status: game.status
+          };
+          if (game.gameState) summary.hasGameState = true;
+          return summary;
+        }),
         durationMs: result.durationMs,
         gameDurationsMs: result.gameDurationsMs,
         promoted: result.promoted
@@ -601,12 +616,21 @@ async function tune(options) {
     const candidateMatches = checkpointGames.map(function (entry) { return entry.match; });
     const gameMoves = new Map();
     checkpointGames.forEach(function (entry) {
-      gameMoves.set(entry.pairIndex * 2 + entry.gameIndex, {
+      const game = {
         pairIndex: entry.pairIndex, gameIndex: entry.gameIndex,
         moves: entry.moves, status: "finished"
+      };
+      if (entry.match.gameState) game.gameState = entry.match.gameState;
+      gameMoves.set(entry.pairIndex * 2 + entry.gameIndex, game);
+    });
+    checkpointActiveGames.forEach(function (entry) {
+      gameMoves.set(entry.pairIndex * 2 + entry.gameIndex, {
+        pairIndex: entry.pairIndex, gameIndex: entry.gameIndex,
+        moves: entry.gameState.actions.length, status: "running", gameState: entry.gameState
       });
     });
-    let candidateMoves = checkpointGames.reduce(function (total, entry) { return total + entry.moves; }, 0);
+    let candidateMoves = checkpointGames.reduce(function (total, entry) { return total + entry.moves; }, 0) +
+      checkpointActiveGames.reduce(function (total, entry) { return total + entry.gameState.actions.length; }, 0);
     let candidateEliminated = candidateHasLostTooManyGames(candidateMatches, challengerId, settings.pairs * 2);
     let currentGameStartedAt = null;
     const currentCandidateProgress = function () {
@@ -673,12 +697,25 @@ async function tune(options) {
       seed: settings.seed,
       maxPlies: settings.maxPlies,
       completedMatches: checkpointGames,
+      inProgressGames: checkpointActiveGames,
+      reportGameStates: true,
       isCancelled: function () {
         return isCancelled() || candidateEliminated;
       },
-      onMove: function (moves, pairIndex, gameIndex) {
-        candidateMoves += 1;
-        gameMoves.get(pairIndex * 2 + gameIndex).moves = moves;
+      onMove: function (moves, pairIndex, gameIndex, gameState, timing) {
+        const game = gameMoves.get(pairIndex * 2 + gameIndex);
+        candidateMoves += moves - game.moves;
+        game.moves = moves;
+        if (gameState && timing) {
+          game.gameState = gameState;
+          checkpointActiveGames = checkpointActiveGames.filter(function (entry) {
+            return entry.pairIndex !== pairIndex || entry.gameIndex !== gameIndex;
+          });
+          checkpointActiveGames.push({
+            pairIndex: pairIndex, gameIndex: gameIndex, gameState: gameState,
+            elapsedMs: timing.elapsedMs, plyDurationsMs: timing.plyDurationsMs
+          });
+        }
         reportProgress({
           phase: "evaluating",
           completedTrials: index,
@@ -690,12 +727,10 @@ async function tune(options) {
       },
       onGameStart: function (startedAt, totalGames, pairIndex, gameIndex) {
         currentGameStartedAt = startedAt;
-        gameMoves.set(pairIndex * 2 + gameIndex, {
-          pairIndex: pairIndex,
-          gameIndex: gameIndex,
-          moves: 0,
-          status: "running"
-        });
+        const key = pairIndex * 2 + gameIndex;
+        if (!gameMoves.has(key)) {
+          gameMoves.set(key, { pairIndex: pairIndex, gameIndex: gameIndex, moves: 0, status: "running" });
+        }
         reportProgress({
           phase: "evaluating",
           completedTrials: index,
@@ -710,18 +745,24 @@ async function tune(options) {
         const game = gameMoves.get(pairIndex * 2 + gameIndex);
         if (game) game.status = match.interruptedReason === "cancelled" ? "interrupted" : "finished";
         if (match.interruptedReason !== "cancelled") {
+          checkpointActiveGames = checkpointActiveGames.filter(function (entry) {
+            return entry.pairIndex !== pairIndex || entry.gameIndex !== gameIndex;
+          });
+          if (game && match.gameState) game.gameState = match.gameState;
+          const savedMatch = {
+            status: match.status,
+            interruptedReason: match.interruptedReason || null,
+            winnerId: match.winnerId,
+            championColor: match.championColor,
+            durationMs: match.durationMs,
+            plies: match.plies
+          };
+          if (match.gameState) savedMatch.gameState = match.gameState;
           checkpointGames.push({
             pairIndex: pairIndex,
             gameIndex: gameIndex,
             moves: game ? game.moves : match.plies || 0,
-            match: {
-              status: match.status,
-              interruptedReason: match.interruptedReason || null,
-              winnerId: match.winnerId,
-              championColor: match.championColor,
-              durationMs: match.durationMs,
-              plies: match.plies
-            }
+            match: savedMatch
           });
         }
         currentGameStartedAt = null;
@@ -795,6 +836,7 @@ async function tune(options) {
     totalCompletedCandidates += 1;
     checkpointDraws = isNeural ? neuralCandidateGenerator.getDrawCount() : 0;
     checkpointGames = [];
+    checkpointActiveGames = [];
     checkpointCandidate = null;
     candidateStartedAt = null;
     reportProgress({

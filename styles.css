@@ -355,6 +355,9 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .computer-player-fields { display: grid; gap: 10px; }
 .computer-player-field { display: block; min-width: 0; }
 .setup-note { margin: 9px 0 0; color: var(--muted); font-size: 9px; line-height: 1.4; }
+.game-state-tools { margin-top: 12px; }
+.game-state-tools summary { cursor: pointer; font-size: 11px; }
+.game-state-tools textarea { height: auto; margin-top: 8px; padding: 8px; font-family: monospace; }
 .tournament-actions { display: flex; align-items: center; gap: 8px; }
 .tournament-actions .button { min-height: 34px; padding: 8px 10px; font-size: 10px; }
 .tournament-status { margin: 9px 0 0; color: var(--muted); font-size: 9px; line-height: 1.5; }

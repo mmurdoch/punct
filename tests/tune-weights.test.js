@@ -9,6 +9,12 @@ const Shared = require("../computer-players/shared.js");
 const NeuralPlayer = require("../computer-players/neural.js");
 const GAME_PLAYER_ID = "connection-neural-normalized-search-4-6-1000";
 
+function gameMoveSummaries(games) {
+  return games.map(function (game) {
+    return { pairIndex: game.pairIndex, gameIndex: game.gameIndex, moves: game.moves, status: game.status };
+  });
+}
+
 test("weight candidates are repeatable and include the current baseline", function () {
   const first = Tuner.createCandidates(10, 1234);
   const second = Tuner.createCandidates(10, 1234);
@@ -216,7 +222,7 @@ test("neural tuning evaluates a model in color-swapped tournament games", async 
   assert.ok(Number.isFinite(inProgressUpdate.currentCandidate.durationMs));
   assert.equal(inProgressUpdate.candidates[0].score.games, 2);
   assert.equal(inProgressUpdate.candidates[0].moves, 2);
-  assert.deepEqual(inProgressUpdate.candidates[0].gameMoves, [
+  assert.deepEqual(gameMoveSummaries(inProgressUpdate.candidates[0].gameMoves), [
     { pairIndex: 0, gameIndex: 0, moves: 1, status: "finished" },
     { pairIndex: 0, gameIndex: 1, moves: 1, status: "finished" }
   ]);
@@ -225,7 +231,7 @@ test("neural tuning evaluates a model in color-swapped tournament games", async 
       progress.currentCandidate.completedGames === 0 && progress.currentCandidate.moves === 1;
   });
   assert.ok(firstMove, "move progress is reported before the first game ends");
-  assert.deepEqual(firstMove.currentCandidate.gameMoves, [
+  assert.deepEqual(gameMoveSummaries(firstMove.currentCandidate.gameMoves), [
     { pairIndex: 0, gameIndex: 0, moves: 1, status: "running" }
   ]);
   assert.equal(inProgressUpdate.currentCandidate.moves, 1);
@@ -288,7 +294,7 @@ test("tuner evaluates color-swapped pairs using the configured parallel workers"
   assert.equal(result.workerCount, 2);
   assert.equal(result.best.score.games, 4);
   assert.equal(result.best.moves, 8);
-  assert.deepEqual(result.best.gameMoves, [
+  assert.deepEqual(gameMoveSummaries(result.best.gameMoves), [
     { pairIndex: 0, gameIndex: 0, moves: 2, status: "finished" },
     { pairIndex: 0, gameIndex: 1, moves: 2, status: "finished" },
     { pairIndex: 1, gameIndex: 0, moves: 2, status: "finished" },
@@ -334,7 +340,7 @@ test("tuner retains in-progress move counts when cancelled", async function () {
   assert.equal(result.cancelled, true);
   assert.equal(result.candidates.length, 0);
   assert.equal(progressUpdates.at(-1).currentCandidate.moves, 1);
-  assert.deepEqual(progressUpdates.at(-1).currentCandidate.gameMoves, [
+  assert.deepEqual(gameMoveSummaries(progressUpdates.at(-1).currentCandidate.gameMoves), [
     { pairIndex: 0, gameIndex: 0, moves: 1, status: "interrupted" }
   ]);
 });
@@ -426,6 +432,47 @@ test("parallel tuning resumes a saved game without replaying it", async function
     });
     return game && game.status === "finished" && game.moves === saved.moves;
   }));
+});
+
+test("in-progress tuning games resume from saved moves and random state", async function () {
+  for (const workerCount of [1, 2]) {
+    let checkpoint;
+    let cancelled = false;
+    const options = {
+      playerId: "connection-neural-1", trials: 1, pairs: workerCount,
+      workerCount: workerCount, seed: 19, maxPlies: 3
+    };
+    await Tuner.tune(Object.assign({}, options, {
+      isCancelled: function () { return cancelled; },
+      onProgress: function (progress) {
+        const active = progress.checkpoint.inProgressGames;
+        if (!checkpoint && active.length && active[0].gameState.actions.length === 1) {
+          checkpoint = structuredClone(progress.checkpoint);
+          cancelled = true;
+        }
+      }
+    }));
+    assert.ok(checkpoint);
+    const saved = checkpoint.inProgressGames[0];
+    assert.equal(Game.loadGameState(saved.gameState).moveCount, 1);
+    const resumed = await Tuner.tune(Object.assign({}, options, {
+      resume: { checkpoint: checkpoint, candidates: [] }
+    }));
+    const uninterrupted = await Tuner.tune(options);
+    const actual = resumed.candidates[0].gameMoves.map(function (game) { return game.gameState; });
+    const expected = uninterrupted.candidates[0].gameMoves.map(function (game) { return game.gameState; });
+    assert.deepEqual(actual, expected);
+    assert.deepEqual(actual.find(function (game) {
+      return JSON.stringify(game.actions.slice(0, 1)) === JSON.stringify(saved.gameState.actions);
+    }).actions.slice(0, 1), saved.gameState.actions);
+  }
+});
+
+test("in-progress game recovery rejects incomplete checkpoint data", async function () {
+  await assert.rejects(Tournament.run({
+    pairs: 1, seed: 1, maxPlies: 3,
+    inProgressGames: [{ pairIndex: 0, gameIndex: 0, elapsedMs: 1, plyDurationsMs: [] }]
+  }), /invalid state or timing/);
 });
 
 test("heuristic tuning resumes its candidate sequence and handles an already-finished checkpoint", async function (context) {

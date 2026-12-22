@@ -7,7 +7,7 @@
   <title>PÜNCT — Abstract Strategy</title>
   <link rel="stylesheet" href="styles.css">
   <script defer src="storage.js"></script>
-  <script defer src="game.js"></script>
+  <script defer src="game.js?v=game-state-1"></script>
   <script defer src="computer-players/shared.js"></script>
   <script defer src="computer-players/balanced.js"></script>
   <script defer src="computer-players/defensive.js"></script>
@@ -18,7 +18,7 @@
   <script defer src="computer-players/search-2.js"></script>
   <script defer src="computer-players/search-3.js"></script>
   <script defer src="computer-players/index.js"></script>
-  <script defer src="app.js"></script>
+  <script defer src="app.js?v=game-state-1"></script>
 </head>
 <body>
   <main class="app-shell">
@@ -112,6 +112,16 @@
             </label>
           </div>
           <p class="setup-note">Changing a player starts a new game.</p>
+          <details class="game-state-tools">
+            <summary>Share or load game state</summary>
+            <p class="setup-note">Paste a game-state JSON to load it on the board. Loading archives the current game and sets both players to human.</p>
+            <textarea id="game-state-text" class="select-input" rows="5" aria-label="Game state JSON"></textarea>
+            <div class="action-buttons">
+              <button class="button button-quiet" id="copy-game-state" type="button">Copy current state</button>
+              <button class="button button-quiet" id="load-game-state" type="button">Load game state</button>
+            </div>
+            <p class="setup-note" id="game-state-status" role="status"></p>
+          </details>
         </div>
 
         <div class="turn-card" id="turn-card">

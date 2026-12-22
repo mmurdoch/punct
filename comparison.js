@@ -33,6 +33,7 @@
   let workerSettingsAvailable = true;
   let activeTournamentId = null;
   let activeTuningId = null;
+  let displayedTuningId = null;
   let resumableTuningId = null;
   let pollTimer = null;
   let tuningPollTimer = null;
@@ -828,6 +829,39 @@
               " (candidate " + (game.gameIndex === 0 ? "black" : "white") + "): " +
               game.moves + " · " + (!tuningActive && game.status === "running" ? "interrupted" : game.status);
             breakdown.appendChild(line);
+            if (game.gameState || game.hasGameState) {
+              const copy = document.createElement("button");
+              copy.type = "button";
+              copy.className = "text-button";
+              copy.textContent = "Copy game state";
+              const status = document.createElement("small");
+              status.setAttribute("role", "status");
+              copy.addEventListener("click", async function () {
+                try {
+                  if (!window.navigator || !window.navigator.clipboard || !window.navigator.clipboard.writeText) {
+                    throw new Error("Clipboard access is unavailable.");
+                  }
+                  let gameState = game.gameState;
+                  if (!gameState) {
+                    if (!displayedTuningId) throw new Error("The tuning job is unavailable.");
+                    const response = await Storage.request("/tuning/" + encodeURIComponent(displayedTuningId) +
+                      "/candidates?limit=1&offset=" + candidate.index);
+                    const saved = response.candidates[0];
+                    const savedGame = saved && saved.index === candidate.index && saved.gameMoves.find(function (entry) {
+                      return entry.pairIndex === game.pairIndex && entry.gameIndex === game.gameIndex;
+                    });
+                    if (!savedGame || !savedGame.gameState) throw new Error("The saved game state is unavailable.");
+                    gameState = savedGame.gameState;
+                  }
+                  await window.navigator.clipboard.writeText(JSON.stringify(gameState, null, 2));
+                  status.textContent = "Game state copied.";
+                } catch (error) {
+                  status.textContent = "Game state could not be copied: " + error.message;
+                }
+              });
+              breakdown.appendChild(copy);
+              breakdown.appendChild(status);
+            }
           });
           cell.appendChild(breakdown);
         }
@@ -1103,6 +1137,7 @@
   }
 
   function showTuning(job) {
+    if (job.id) displayedTuningId = job.id;
     const progress = job.progress || {};
     const total = progress.totalTrials === undefined
       ? job.options.trials
@@ -1140,7 +1175,8 @@
           ? "Tuning finished; completed games and candidates are shown below."
           : job.status === "interrupted"
             ? job.canResume
-              ? "Tuning was interrupted by a server restart. Resume to keep finished games and restart unfinished games."
+              ? "Tuning was interrupted by a server restart. Resume to continue from saved moves." +
+                (job.resumeWarning ? " " + job.resumeWarning : "")
               : "Tuning was interrupted and cannot be resumed: " + (job.resumeError || "saved state is unavailable.")
           : "Tuning failed: " + (job.error || "see the server log.");
       return false;

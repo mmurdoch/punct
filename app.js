@@ -46,6 +46,10 @@
     history: document.getElementById("move-history"),
     historyCount: document.getElementById("history-count"),
     recordStorageStatus: document.getElementById("record-storage-status"),
+    gameStateText: document.getElementById("game-state-text"),
+    gameStateStatus: document.getElementById("game-state-status"),
+    copyGameState: document.getElementById("copy-game-state"),
+    loadGameState: document.getElementById("load-game-state"),
     overlay: document.getElementById("board-overlay"),
     result: document.getElementById("result-text")
   };
@@ -62,6 +66,7 @@
   let aiPaused = false;
   let cancelSearch = null;
   let resultDismissed = false;
+  let gameStateRandom = null;
 
   function isGameOver() {
     return !!state.result;
@@ -618,8 +623,8 @@
     if (isGameOver()) elements.result.textContent = state.result;
   }
 
-  function actionDescription(action) {
-    const piece = state.pieces[action.pieceId];
+  function actionDescription(action, position) {
+    const piece = (position || state).pieces[action.pieceId];
     const shape = piece ? piece.shape : Game.getDefinition(action.pieceId).shape;
     const type = shape === "straight" ? "straight" : shape === "angle" ? "angular" : "triangular";
     const article = type === "angular" ? "an" : "a";
@@ -700,15 +705,16 @@
     return outcome.score ? "central-control" : "connection";
   }
 
-  function makeActionRecord(action, player) {
-    const validation = Game.validateAction(state, action, player);
+  function makeActionRecord(action, player, position, controller) {
+    position = position || state;
+    const validation = Game.validateAction(position, action, player);
     if (!validation.valid) return null;
-    const existingPiece = state.pieces[action.pieceId];
+    const existingPiece = position.pieces[action.pieceId];
     const definition = existingPiece || Game.getDefinition(action.pieceId);
     return {
-      ply: state.moveCount + 1,
+      ply: position.moveCount + 1,
       player: player,
-      controller: isComputer(player) ? "computer" : "human",
+      controller: controller || (isComputer(player) ? "computer" : "human"),
       type: action.type,
       pieceId: action.pieceId,
       piece: {
@@ -815,6 +821,7 @@
       render();
       return;
     }
+    gameStateRandom = null;
     if (actionRecord) saveActionRecord(actionRecord);
     history.push({ player: player, text: description });
     activeAction = null;
@@ -910,6 +917,7 @@
         updateStatus("Computer move failed: " + result.reason);
         return;
       }
+      gameStateRandom = null;
       if (actionRecord) saveActionRecord(actionRecord);
       history.push({ player: player, text: description });
       activeAction = null;
@@ -926,6 +934,7 @@
     stopThinking();
     aiPaused = false;
     resultDismissed = false;
+    gameStateRandom = null;
     players = { white: elements.whitePlayer.value, black: elements.blackPlayer.value };
     state = Game.createInitialState();
     currentRecord = makeGameRecord();
@@ -938,6 +947,77 @@
     activeAction = null;
     history = [];
     updateStatus("White moves first. Place a piece outside the central hexagon.");
+    render();
+    scheduleComputerTurn();
+  }
+
+  async function copyGameState() {
+    try {
+      if (!window.navigator || !window.navigator.clipboard || !window.navigator.clipboard.writeText) {
+        throw new Error("Clipboard access is unavailable.");
+      }
+      const snapshot = Game.createGameState(currentRecord.actions,
+        gameStateRandom ? gameStateRandom.state : undefined);
+      await window.navigator.clipboard.writeText(JSON.stringify(snapshot, null, 2));
+      elements.gameStateStatus.textContent = "Game state copied.";
+    } catch (error) {
+      elements.gameStateStatus.textContent = "Game state could not be copied: " + error.message;
+    }
+  }
+
+  function loadGameState() {
+    let snapshot;
+    let importedState;
+    const importedActions = [];
+    const importedHistory = [];
+    try {
+      snapshot = JSON.parse(elements.gameStateText.value);
+      importedState = Game.loadGameState(snapshot);
+      const replay = Game.createInitialState();
+      snapshot.actions.forEach(function (action) {
+        const player = replay.turn;
+        const description = actionDescription(action, replay);
+        const record = makeActionRecord(action, player, replay, "human");
+        const applied = Game.applyAction(replay, action, player);
+        if (!applied.valid || !record) throw new Error("Validated game state could not be replayed.");
+        importedActions.push(record);
+        importedHistory.push({ player: player, text: description });
+      });
+    } catch (error) {
+      elements.gameStateStatus.textContent = "Game state could not be loaded: " + error.message;
+      return;
+    }
+    if (state.moveCount && !window.confirm("Loading this state will archive the current game. Continue?")) return;
+    archiveInterruptedGame();
+    if (aiTimer) window.clearTimeout(aiTimer);
+    aiTimer = null;
+    if (cancelSearch) cancelSearch();
+    stopThinking();
+    aiPaused = false;
+    resultDismissed = false;
+    elements.whitePlayer.value = "human";
+    elements.blackPlayer.value = "human";
+    players = { white: "human", black: "human" };
+    state = importedState;
+    gameStateRandom = snapshot.random || null;
+    currentRecord = makeGameRecord();
+    currentRecord.actions = importedActions;
+    history = importedHistory;
+    if (state.result) {
+      currentRecord.status = "completed";
+      currentRecord.endedAt = new Date().toISOString();
+      currentRecord.outcome = Game.getOutcome(state);
+      currentRecord.winMethod = getRecordWinMethod(currentRecord.outcome);
+    }
+    try {
+      window.sessionStorage.setItem(CURRENT_RECORD_KEY, currentRecord.id);
+    } catch (error) {
+      storageWarning = "The current game session could not be tracked: " + error.message;
+      elements.recordStorageStatus.textContent = storageWarning;
+    }
+    if (currentRecord.actions.length) persistRecords();
+    activeAction = null;
+    elements.gameStateStatus.textContent = "Game state loaded. Both players are human.";
     render();
     scheduleComputerTurn();
   }
@@ -989,6 +1069,8 @@
     render();
   });
   elements.newGame.addEventListener("click", newGame);
+  elements.copyGameState.addEventListener("click", copyGameState);
+  elements.loadGameState.addEventListener("click", loadGameState);
   elements.playAgain.addEventListener("click", newGame);
   elements.whitePlayer.addEventListener("change", newGame);
   elements.blackPlayer.addEventListener("change", newGame);
