@@ -259,11 +259,9 @@ h1 em { color: var(--green); font-weight: 500; }
 .board-hit:focus-visible { stroke: var(--ochre); stroke-width: 2; outline: none; }
 .board-coordinates {
   fill: #172e21;
-  stroke: #f3f4e8;
-  stroke-width: 2.5px;
-  paint-order: stroke;
-  font: 600 11px "DM Mono", monospace;
+  font: 600 14px "DM Mono", monospace;
   text-anchor: middle;
+  dominant-baseline: central;
   pointer-events: none;
 }
 .piece-link { stroke-linecap: round; stroke-linejoin: round; }

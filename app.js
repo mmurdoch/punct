@@ -413,11 +413,26 @@
 
   function drawCoordinates() {
     const group = svgElement("g", { class: "board-coordinates", "aria-hidden": "true" });
-    Game.BOARD.forEach(function (cell) {
-      const point = pointFor(cell.key);
-      const label = svgElement("text", { x: point.x, y: point.y - 14 });
-      label.textContent = cell.q + "," + cell.r;
-      group.appendChild(label);
+    const values = Array.from(new Set(Game.BOARD.map(function (cell) { return cell.q; })));
+    const edge = Math.max.apply(null, values);
+    values.forEach(function (value) {
+      const lower = pointFor(Game.keyOf(value, Math.min(edge, edge - value)));
+      const qLabel = svgElement("text", {
+        x: lower.x + PIXELS_PER_STEP * 0.34,
+        y: lower.y + PIXELS_PER_STEP * Math.sqrt(3) / 2 * 0.68,
+        "data-axis": "q"
+      });
+      qLabel.textContent = String(value);
+      group.appendChild(qLabel);
+
+      const left = Game.BOARD.filter(function (cell) { return cell.r === value; })
+        .reduce(function (first, cell) { return cell.q < first.q ? cell : first; });
+      const point = pointFor(left.key);
+      const rLabel = svgElement("text", {
+        x: point.x - 45, y: point.y, "data-axis": "r"
+      });
+      rLabel.textContent = String(value);
+      group.appendChild(rLabel);
     });
     elements.board.appendChild(group);
   }

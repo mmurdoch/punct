@@ -160,7 +160,7 @@ test("live tuning board follows moves and loads completed candidates without sav
   assert.deepEqual(app.records, []);
 });
 
-test("live board labels spaces and describes angular placement unambiguously", async function () {
+test("live board labels axes outside the playing spaces and describes angular placement", async function () {
   const actions = [
     { type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
     { type: "place", pieceId: "B-angle-end-a-0", anchor: { q: 5, r: -7 }, orientation: 0 }
@@ -179,11 +179,22 @@ test("live board labels spaces and describes angular placement unambiguously", a
     "Black placed an angular piece: PÜNCT end A (5, -7); bend (6, -7); other end (6, -6); orientation 1/6");
   const board = app.elements.get("board");
   const labels = board.children.find(function (child) { return child.attributes.class === "board-coordinates"; });
-  assert.equal(labels.children.length, 211);
-  assert.ok(labels.children.some(function (child) { return child.textContent === "5,-7"; }));
-  assert.ok(board.children.indexOf(labels) > board.children.findIndex(function (child) {
-    return child.attributes["data-piece"] === "B-angle-end-a-0";
-  }));
+  assert.equal(labels.children.length, 34);
+  ["q", "r"].forEach(function (axis) {
+    const axisLabels = labels.children.filter(function (child) { return child.attributes["data-axis"] === axis; });
+    assert.deepEqual(axisLabels.map(function (child) { return Number(child.textContent); }),
+      Array.from({ length: 17 }, function (_, index) { return index - 8; }));
+    axisLabels.forEach(function (label) {
+      const x = Number(label.attributes.x);
+      const y = Number(label.attributes.y);
+      assert.ok(Math.abs(x) < 475 && Math.abs(y) < 475);
+      Game.BOARD.forEach(function (cell) {
+        const cellX = (cell.q + cell.r / 2) * 56;
+        const cellY = cell.r * Math.sqrt(3) / 2 * 56;
+        assert.ok(Math.hypot(x - cellX, y - cellY) >= 38);
+      });
+    });
+  });
 });
 
 test("move history identifies the original and destination PÜNCT spaces", async function () {
