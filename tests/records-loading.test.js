@@ -101,7 +101,7 @@ test("loading indicator hides when migration fails", async function () {
   assert.match(page.elements.get("records-status").textContent, /migration failed/);
 });
 
-test("copy game includes the selected record and its moves without opening them", async function () {
+test("copy game exports the selected record as a playable game state without opening its moves", async function () {
   const page = createPage();
   const copied = [];
   page.window.navigator.clipboard.writeText = async function (text) { copied.push(text); };
@@ -119,25 +119,51 @@ test("copy game includes the selected record and its moves without opening them"
   const copy = row.children[0].events.click();
   assert.equal(page.requests[1].path, "/records/game%20%2F%201");
   assert.equal(row.children[0].disabled, true);
-  page.requests[1].resolve({ actions: [{
-    ply: 1, player: "white", type: "place", piece: { shape: "straight" },
-    to: { anchor: { q: 1, r: -2 }, orientation: 0 }
-  }, {
-    ply: 2, player: "black", type: "place", pieceId: "B-angle-end-b-0",
-    piece: { shape: "angle", punctIndex: 2 },
-    to: { anchor: { q: 5, r: -7 }, orientation: 0 }
-  }, {
-    ply: 3, player: "white", type: "place", piece: { shape: "angle", punctIndex: 0 },
-    to: { anchor: { q: 5, r: -7 }, orientation: 0 }
-  }] });
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", to: { anchor: { q: 3, r: 2 }, orientation: 0 } },
+    { type: "place", pieceId: "B-line-middle-0", to: { anchor: { q: -5, r: 0 }, orientation: 0 } },
+    { type: "place", pieceId: "W-line-middle-1", to: { anchor: { q: 0, r: 5 }, orientation: 0 } },
+    { type: "place", pieceId: "B-line-middle-1", to: { anchor: { q: -5, r: 2 }, orientation: 0 } },
+    { type: "move", pieceId: "W-line-middle-1", to: { anchor: { q: 3, r: 2 }, orientation: 0 } }
+  ];
+  page.requests[1].resolve({ actions: actions });
   await copy;
-  assert.match(copied[0], /^Human vs\. computer · White wins\n/);
-  assert.match(copied[0], /Won by connecting opposite sides\nWhite connected\.\n\nRecorded moves:\n1\. white placed a straight piece to \(1, -2\), orientation 1\./);
-  assert.match(copied[0], /2\. black placed an angular piece: PÜNCT end B \(5, -7\); bend \(5, -8\); other end \(4, -8\); orientation 1\/6\./);
-  assert.match(copied[0], /3\. white placed an angular piece: PÜNCT end A \(5, -7\); bend \(6, -7\); other end \(6, -6\); orientation 1\/6\./);
+  const snapshot = JSON.parse(copied[0]);
+  assert.deepEqual(snapshot, Game.createGameState(actions));
+  const state = Game.loadGameState(snapshot);
+  assert.equal(state.moveCount, 5);
+  assert.equal(state.turn, "black");
+  assert.equal(state.pieces["W-line-middle-1"].level, 1);
   assert.equal(row.children[1].textContent, "Game copied.");
   assert.equal(row.children[0].disabled, false);
   assert.equal(cards[0].children[4].children.length, 1);
+});
+
+test("copy reports missing or illegal moves without writing to the clipboard", async function () {
+  const page = createPage();
+  const copied = [];
+  page.window.navigator.clipboard.writeText = async function (text) { copied.push(text); };
+  page.migration.resolve({ imported: false });
+  await nextTurn();
+  page.requests[0].resolve({ records: [{
+    id: "1", mode: "human-human", status: "interrupted", startedAt: "2026-01-01", actionCount: 1
+  }], total: 1 });
+  await nextTurn();
+  const card = page.elements.get("record-list").children[0];
+  const row = card.children[card.children.length - 1];
+  let copy = row.children[0].events.click();
+  page.requests[1].resolve({});
+  await copy;
+  assert.match(row.children[1].textContent, /could not be copied/);
+  copy = row.children[0].events.click();
+  page.requests[2].resolve({ actions: [{
+    type: "place", pieceId: "W-line-middle-0",
+    to: { anchor: { q: 0, r: 0 }, orientation: 0 }
+  }] });
+  await copy;
+  assert.match(row.children[1].textContent, /Invalid move 1/);
+  assert.equal(row.children[0].disabled, false);
+  assert.deepEqual(copied, []);
 });
 
 test("copy failures are reported and can be retried", async function () {

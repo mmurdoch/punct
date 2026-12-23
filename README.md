@@ -79,7 +79,7 @@ The comparison API analyzes each fully completed color-swapped pair in seed orde
 
 ## Game history
 
-Open **Game history** to search and filter human games and AI comparison matches, including their recorded moves and win method. Use **Copy game** to copy a game's details and recorded moves as text. The archive is shared by browsers using this local server.
+Open **Game history** to search and filter human games and AI comparison matches, including their recorded moves and win method. Use **Copy game** to copy a game state as JSON, then paste it into **Share or load game state** on the Play page and select **Load game state**. Records with missing or incompatible moves cannot be copied as game states. The archive is shared by browsers using this local server.
 
 ## Test
 

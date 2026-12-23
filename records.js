@@ -182,11 +182,9 @@
           throw new Error("Clipboard access is unavailable.");
         }
         const fullRecord = await Storage.request("/records/" + encodeURIComponent(record.id));
-        const lines = [title.textContent + " · " + outcome.textContent, metadata.textContent];
-        if (methodName) lines.push(methodName);
-        if (record.outcome && record.outcome.result) lines.push(record.outcome.result);
-        lines.push("", "Recorded moves:", ...(fullRecord.actions || []).map(formatAction));
-        await window.navigator.clipboard.writeText(lines.join("\n"));
+        const snapshot = Game.createGameState(fullRecord.actions);
+        Game.loadGameState(snapshot);
+        await window.navigator.clipboard.writeText(JSON.stringify(snapshot, null, 2));
         copyStatus.textContent = "Game copied.";
       } catch (error) {
         copyStatus.textContent = "Game could not be copied: " + error.message;

@@ -303,6 +303,64 @@ test("shared game states load on the playable board and can be copied", async fu
   assert.equal(copied.random, undefined);
 });
 
+test("a game copied from history loads on the playable board", async function () {
+  const elements = new Map();
+  function element() {
+    return {
+      value: "", children: [], events: {},
+      setAttribute: function () {},
+      addEventListener: function (name, handler) { this.events[name] = handler; },
+      appendChild: function (child) { this.children.push(child); },
+      replaceChildren: function () { this.children = []; }
+    };
+  }
+  const document = {
+    getElementById: function (id) {
+      if (!elements.has(id)) elements.set(id, element());
+      return elements.get(id);
+    },
+    createElement: element
+  };
+  const record = {
+    id: "history-game", mode: "ai-ai", status: "interrupted",
+    startedAt: "2026-01-01", actionCount: 1,
+    actions: [{
+      type: "place", pieceId: "W-line-middle-0",
+      to: { anchor: { q: -5, r: 0 }, orientation: 0 }
+    }]
+  };
+  let clipboard = "";
+  const window = {
+    PunctGame: Game,
+    PunctStorage: {
+      migrateLegacyStorage: async function () { return {}; },
+      request: async function (url) {
+        return url.startsWith("/records?") ? { records: [record], total: 1 } : record;
+      }
+    },
+    location: { protocol: "http:" },
+    navigator: { clipboard: { writeText: async function (text) { clipboard = text; } } },
+    addEventListener: function () {},
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "records.js"), "utf8"),
+    { document: document, window: window, URLSearchParams: URLSearchParams });
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  const card = elements.get("record-list").children[0];
+  await card.children[card.children.length - 1].children[0].events.click();
+
+  const app = createApp();
+  app.elements.get("game-state-text").value = clipboard;
+  app.elements.get("load-game-state").events.click();
+  assert.match(app.elements.get("game-state-status").textContent, /Game state loaded/);
+  assert.equal(app.elements.get("history-count").textContent, "1");
+  assert.equal(app.elements.get("turn-title").textContent, "Black to move");
+  assert.ok(app.elements.get("board").children.some(function (child) {
+    return child.attributes["data-piece"] === "W-line-middle-0";
+  }));
+});
+
 test("thinking indicator follows pause, resume, and worker errors", async function () {
   const app = createApp();
   const white = app.elements.get("white-player");
