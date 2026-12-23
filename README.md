@@ -88,3 +88,12 @@ With Node.js installed, run:
 ```sh
 node --test tests/*.test.js
 ```
+
+The tactical tests include an AI defense search and an exhaustive fork-defense check that are skipped by default because they can take several minutes. To run them:
+
+```powershell
+$env:PUNCT_EXHAUSTIVE_TACTICS = "1"
+node --test tests\tactical.test.js
+```
+
+In a POSIX shell, use `PUNCT_EXHAUSTIVE_TACTICS=1 node --test tests/tactical.test.js`.
