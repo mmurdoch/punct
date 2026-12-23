@@ -28,7 +28,7 @@ Each AI-controlled side uses **Best AI (normalized baseline search 4/6/1000)**. 
 
 **Best AI (normalized baseline search 4/6/1000)** uses its own neural model and up-to-six-ply, 1,000-node search. It checks for immediate wins without the normal candidate-sampling limit at the root and non-leaf search positions. After searching, it checks up to four sampled opponent moves for a forced win against its choice, verifying all legal defenses when it finds a threat. If it finds one, it considers up to eight alternative candidate moves, preferring one without an immediate loss or a detected forced win. These checks do not guarantee safety, and run outside the search-node limit. Search can take several minutes per move and runs in the background so the game controls stay responsive. Pausing during a search cancels it; resuming starts that move's search again. Player tuning can update its model; a search already in progress uses the model it started with. Its validation was inconclusive; the name is not a guarantee that it is the strongest player.
 
-Open **Best AI** for a visual guide to its decision process and a diagram of its current neural network. Use **Refresh model** on the diagram to load tuning updates.
+Open **AI Player** for a visual guide to Best AI's decision process and a diagram of its current neural network. Use **Refresh model** on the diagram to load tuning updates.
 
 ## AI comparison
 

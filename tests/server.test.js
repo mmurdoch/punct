@@ -182,6 +182,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
     "/ai-tuning.js",
     "/ai-tuning-plan.html",
     "/ai-tuning-phases.html",
+    "/ai-player.html",
     "/best-ai.html",
     "/neural-network.html",
     "/records.html"
@@ -189,9 +190,17 @@ test("local server persists games and parallel comparison matches in SQLite", {
     const response = await fetch(baseUrl + page);
     assert.equal(response.status, 200, page + " should be served");
   }
-  const bestAiHtml = await (await fetch(baseUrl + "/best-ai.html")).text();
-  assert.match(bestAiHtml, /class="best-ai-step best-ai-network" href="neural-network\.html"/);
-  assert.match(bestAiHtml, /same Best AI model/);
+  const aiPlayerHtml = await (await fetch(baseUrl + "/ai-player.html")).text();
+  assert.match(aiPlayerHtml, /<title>PÜNCT — AI Player<\/title>/);
+  assert.match(aiPlayerHtml, /How the <em>AI Player<\/em> works/);
+  assert.match(aiPlayerHtml, /class="best-ai-step best-ai-network" href="neural-network\.html"/);
+  assert.match(aiPlayerHtml, /same Best AI model/);
+  assert.equal(await (await fetch(baseUrl + "/best-ai.html")).text(), aiPlayerHtml);
+  for (const page of ["/", "/ai-comparison.html", "/ai-tuning.html", "/ai-tuning-plan.html",
+    "/ai-tuning-phases.html", "/ai-player.html", "/neural-network.html", "/records.html"]) {
+    const html = await (await fetch(baseUrl + page)).text();
+    assert.match(html, /href="ai-player\.html"(?: aria-current="page")?>AI Player<\/a>/, page);
+  }
   const tuningHtml = await (await fetch(baseUrl + "/ai-tuning.html")).text();
   assert.match(tuningHtml, /class="control-summary"/);
   assert.match(tuningHtml, /id="phase-list"/);
