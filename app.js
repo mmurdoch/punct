@@ -709,7 +709,7 @@
     }).then(function () {
       storageWarning = "";
       elements.recordStorageStatus.textContent =
-        "Game saved in the local SQLite database. Browse it from Game records.";
+        "Game saved in the local SQLite database. Browse it from Game history.";
     }).catch(function (error) {
       storageWarning = "Game could not be saved: " + error.message;
       elements.recordStorageStatus.textContent = storageWarning;

@@ -77,9 +77,9 @@ Treat the selected weights as a candidate, not a proven improvement: compare fin
 
 The comparison API analyzes each fully completed color-swapped pair in seed order using the average of the challenger’s two game scores (win 1, draw 0.5, loss 0). A 95% anytime-valid confidence sequence is updated after each pair; the run stops early if it lies entirely above or below the even score of 50%, controlling the false-positive rate at 5% within that run across both directions, assuming the randomized seed pairs are representative independent samples. This tests for any advantage, not necessarily a practically meaningful margin, and does not guarantee a particular power for a given effect size. Incomplete pairs are excluded from the sequential analysis. Older saved comparisons retain their original exact sign-test analysis and are not combined with new sequential results.
 
-## Game records
+## Game history
 
-Open **Game records** to search and filter human games and AI comparison matches, including their recorded moves and win method. Use **Copy game** to copy a game's details and recorded moves as text. The archive is shared by browsers using this local server.
+Open **Game history** to search and filter human games and AI comparison matches, including their recorded moves and win method. Use **Copy game** to copy a game's details and recorded moves as text. The archive is shared by browsers using this local server.
 
 ## Test
 

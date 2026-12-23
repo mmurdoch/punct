@@ -202,6 +202,13 @@ test("local server persists games and parallel comparison matches in SQLite", {
     assert.match(html, /href="ai-player\.html"(?: aria-current="page")?>AI Player<\/a>/, page);
     const header = html.match(/<header\b[\s\S]*?<\/header>/);
     assert.ok(header, page);
+    if (page !== "/") {
+      assert.match(header[0], /href="index\.html">Play<\/a>/, page);
+    }
+    if (["/", "/ai-comparison.html", "/ai-tuning-plan.html", "/ai-player.html",
+      "/neural-network.html"].includes(page)) {
+      assert.match(header[0], /href="records\.html">Game history<\/a>/, page);
+    }
     assert.doesNotMatch(header[0], /href="neural-network\.html"/, page);
     if (page !== "/ai-player.html") {
       assert.doesNotMatch(html, /href="neural-network\.html"/, page);
