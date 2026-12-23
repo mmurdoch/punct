@@ -860,7 +860,7 @@ function createTournament(options) {
     pairs,
     championId,
     challengerId,
-    "2",
+    Tournament.ENGINE_VERSION,
     maxPlies,
     workerCount
   );

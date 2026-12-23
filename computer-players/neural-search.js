@@ -136,14 +136,14 @@
     if (terminal(rootMoves[0].state, 1) === WIN_SCORE - 1) return rootMoves[0].action;
     const selected = rootMoves.slice(0, rootWidth);
     let bestAction = selected[0].action;
-    if (options.checkImmediateDefenses) {
-      function isSafe(move) {
-        const outcome = terminal(move.state, 1);
-        return outcome === null
-          ? !Shared.findImmediateWinningAction(move.state, move.state.turn)
-          : outcome >= 0;
-      }
+    function isSafe(move) {
+      const outcome = terminal(move.state, 1);
+      return outcome === null
+        ? !Shared.findImmediateWinningAction(move.state, move.state.turn)
+        : outcome >= 0;
+    }
 
+    if (options.checkImmediateDefenses) {
       const shortlistedDefense = selected.find(isSafe);
       if (shortlistedDefense) {
         bestAction = shortlistedDefense.action;
@@ -189,6 +189,27 @@
       }
       if (!complete) break;
       bestAction = iterationAction;
+    }
+    if (options.checkForcingThreats) {
+      const candidates = selected.concat(rootMoves);
+      const best = candidates.find(function (move) { return move.action === bestAction; });
+      if (best && !best.state.result && isSafe(best) &&
+          Shared.findForcingWinningAction(best.state, best.state.turn, random, 4)) {
+        const seen = new Set([JSON.stringify(best.action)]);
+        let considered = 0;
+        for (const move of candidates) {
+          const key = JSON.stringify(move.action);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          considered += 1;
+          if (considered > 8) break;
+          if (!isSafe(move)) continue;
+          if (move.state.result ||
+              !Shared.findForcingWinningAction(move.state, move.state.turn, random, 4)) {
+            return move.action;
+          }
+        }
+      }
     }
     return bestAction;
   }

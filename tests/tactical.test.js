@@ -42,6 +42,7 @@ function apply(state, action) {
 
 test("one defense stops multiple apparent winning moves", function () {
   const position = positionAfter(21);
+  assert.equal(Shared.hasUnavoidableImmediateWin(position, "white"), false);
   const whiteWithoutDefense = Game.cloneState(position);
   whiteWithoutDefense.turn = "white";
   const threats = [
@@ -66,6 +67,61 @@ test("one defense stops multiple apparent winning moves", function () {
   });
 });
 
+test("search avoids a proven fork when another immediately safe move is available", function (context) {
+  const position = Game.createInitialState();
+  const unsafe = {
+    type: "place", pieceId: "W-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0
+  };
+  const safe = {
+    type: "place", pieceId: "W-line-middle-0", anchor: { q: 5, r: -3 }, orientation: 0
+  };
+  const unsafeState = Game.cloneState(position);
+  const safeState = Game.cloneState(position);
+  apply(unsafeState, unsafe);
+  apply(safeState, safe);
+  const features = Shared.extractPositionFeatures(unsafeState, "white");
+  context.mock.method(Shared, "rankActions", function (state) {
+    return state === position ? [
+      { action: unsafe, state: unsafeState, features: features },
+      { action: safe, state: safeState, features: features }
+    ] : [];
+  });
+  let allLose = false;
+  let alternativeLosesImmediately = false;
+  context.mock.method(Shared, "findImmediateWinningAction", function (state) {
+    return state === safeState && alternativeLosesImmediately ? { type: "win" } : null;
+  });
+  context.mock.method(Shared, "findForcingWinningAction", function (state) {
+    return state === unsafeState || allLose ? { type: "fork" } : null;
+  });
+  const player = ComputerPlayers.PLAYERS["connection-neural-search-1"];
+  function choose(checkForcingThreats) {
+    return player.chooseAction(position, "white", {
+      random: Tournament.createRandom(1), rootWidth: 2, searchDepth: 2, nodeLimit: 1,
+      checkImmediateDefenses: true, checkForcingThreats: checkForcingThreats
+    });
+  }
+  assert.deepEqual(choose(false), unsafe);
+  assert.deepEqual(choose(true), safe);
+  allLose = true;
+  assert.deepEqual(choose(true), unsafe);
+  allLose = false;
+  alternativeLosesImmediately = true;
+  assert.deepEqual(choose(true), unsafe);
+});
+
+test("a final placement that draws is a defense against a forcing threat", function () {
+  const position = positionAfter(23);
+  position.inventory.black = ["B-triangle-0"];
+  const defense = Shared.generateCandidates(position, "black", Tournament.createRandom(1), true)
+    .find(function (action) { return action.type === "place"; });
+  assert.ok(defense);
+  assert.equal(Shared.hasUnavoidableImmediateWin(position, "white"), false);
+  apply(position, defense);
+  assert.ok(position.result);
+  assert.equal(position.winner, null);
+});
+
 test("the AI takes a winning move after the failed defense", function () {
   const position = positionAfter(24);
   const before = Game.cloneState(position);
@@ -87,8 +143,69 @@ test("the AI finds a defense after ply 21", { skip: exhaustiveOnly }, function (
   assert.equal(Shared.findImmediateWinningAction(position, "white"), null);
 });
 
+test("search avoids a forcing reply in a replayed position", { skip: exhaustiveOnly }, function (context) {
+  const position = positionAfter(18);
+  apply(position, {
+    type: "place", pieceId: "W-triangle-1", anchor: { q: 4, r: -2 }, orientation: 2
+  });
+  const unsafe = {
+    type: "move", pieceId: "B-angle-end-a-0", anchor: { q: 8, r: -3 }, orientation: 3
+  };
+  const alternative = {
+    type: "move", pieceId: "B-angle-end-a-0", anchor: { q: 8, r: -3 }, orientation: 2
+  };
+  const unsafeState = Game.cloneState(position);
+  const alternativeState = Game.cloneState(position);
+  const before = Game.cloneState(position);
+  apply(unsafeState, unsafe);
+  apply(alternativeState, alternative);
+  assert.equal(Shared.findImmediateWinningAction(unsafeState, "white"), null);
+  assert.equal(Shared.findImmediateWinningAction(alternativeState, "white"), null);
+  const features = Shared.extractPositionFeatures(unsafeState, "black");
+  context.mock.method(Shared, "rankActions", function (state) {
+    return state === position ? [
+      { action: unsafe, state: unsafeState, features: features },
+      { action: alternative, state: alternativeState, features: features }
+    ] : [];
+  });
+  const player = ComputerPlayers.PLAYERS["connection-neural-search-1"];
+  const result = player.chooseAction(position, "black", {
+    random: Tournament.createRandom(1), rootWidth: 2, searchDepth: 2, nodeLimit: 1,
+    checkImmediateDefenses: true, checkForcingThreats: true
+  });
+  assert.deepEqual(result, alternative);
+  assert.deepEqual(position, before);
+});
+
+test("a sampled attack creates a fork before the recorded white placement", {
+  skip: exhaustiveOnly
+}, function () {
+  const position = positionAfter(19);
+  apply(position, {
+    type: "move", pieceId: "B-angle-end-a-0", anchor: { q: 7, r: -2 }, orientation: 4
+  });
+  const before = Game.cloneState(position);
+  const attack = Shared.findForcingWinningAction(position, "white", Tournament.createRandom(1), 4);
+  assert.ok(attack);
+  assert.deepEqual(position, before);
+  apply(position, attack);
+  const defenses = Shared.generateCandidates(position, "black", Tournament.createRandom(1), true);
+  assert.ok(defenses.length > 0);
+  defenses.forEach(function (defense) {
+    const trial = Game.cloneState(position);
+    apply(trial, defense);
+    if (trial.winner === "white") return;
+    assert.equal(trial.result, null, JSON.stringify(defense));
+    const win = Shared.findImmediateWinningAction(trial, "white");
+    assert.ok(win, "No winning reply after " + JSON.stringify(defense));
+    apply(trial, win);
+    assert.equal(trial.winner, "white");
+  });
+});
+
 test("no legal defense stops the fork after ply 23", { skip: exhaustiveOnly }, function () {
   const position = positionAfter(23);
+  assert.equal(Shared.hasUnavoidableImmediateWin(position, "white"), true);
   const actions = Shared.generateCandidates(position, "black", Tournament.createRandom(1), true);
   assert.ok(actions.length > 0);
   actions.forEach(function (action) {

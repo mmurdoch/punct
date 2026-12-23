@@ -233,9 +233,11 @@ test("the normalized finalist uses its default model and full search budget", fu
     { rootWidth: options.rootWidth, searchDepth: options.searchDepth, nodeLimit: options.nodeLimit,
       nodeBudgetOnly: options.nodeBudgetOnly, checkImmediateWins: options.checkImmediateWins,
       checkImmediateDefenses: options.checkImmediateDefenses,
+      checkForcingThreats: options.checkForcingThreats,
       random: options.random },
     { rootWidth: 4, searchDepth: 6, nodeLimit: 1000, nodeBudgetOnly: true,
-      checkImmediateWins: true, checkImmediateDefenses: true, random: random }
+      checkImmediateWins: true, checkImmediateDefenses: true,
+      checkForcingThreats: true, random: random }
   );
   assert.equal(crypto.createHash("sha256").update(JSON.stringify(options.model)).digest("hex"),
     "11aad5785c39e4feb6cdf9b4597051699626ffe5cfdfbe47f7a815dec760dc30");
@@ -260,6 +262,7 @@ test("Best AI and its tuning players use supplied models", function (context) {
     assert.equal(options.nodeLimit, 1000);
     assert.equal(options.checkImmediateWins, true);
     assert.equal(options.checkImmediateDefenses, true);
+    assert.equal(options.checkForcingThreats, true);
   }
   best.chooseAction({}, "white", { model: model });
   assert.equal(call.mock.calls.at(-1).arguments[2].model, model);
@@ -643,7 +646,7 @@ test("the three-ply challenger runs in seeded tournaments under a new engine ver
     seed: 24680,
     maxPlies: 1
   });
-  assert.equal(result.engineVersion, "5");
+  assert.equal(result.engineVersion, "6");
   assert.equal(result.challengerId, "connection-search-2");
   assert.equal(result.matches.length, 2);
   assert.deepEqual(result.matches.map(function (match) {

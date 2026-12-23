@@ -541,6 +541,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
     await new Promise(function (resolve) { setTimeout(resolve, 100); });
   }
   assert.equal(tournament.status, "completed", tournament.error || "Tournament did not finish.");
+  assert.equal(tournament.engineVersion, require("../tournament.js").ENGINE_VERSION);
   assert.equal(tournament.matches.length, 4);
   assert.equal(tournament.sequentialAnalysis.method, "bounded-pair-score-confidence-sequence-v1");
   assert.equal(tournament.sequentialAnalysis.completedPairs, 0);

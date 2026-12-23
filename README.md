@@ -26,7 +26,7 @@ After a game ends, close the game-over message with its **X** button or Escape t
 
 Each AI-controlled side uses **Best AI (normalized baseline search 4/6/1000)**. A badge on the board shows how many seconds the current human or computer player has been thinking on their turn. In computer-vs-computer mode, use **Pause computers** to stop between turns. If either player plays their last reserve piece without a connection, the secondary space-control tiebreaker counts only the central hexagon.
 
-**Best AI (normalized baseline search 4/6/1000)** uses its own neural model and up-to-six-ply, 1,000-node search. It checks for immediate wins without the normal candidate-sampling limit at the root and non-leaf search positions. This does not guarantee that the search considers every defensive move. Search can take several minutes per move and runs in the background so the game controls stay responsive. Pausing during a search cancels it; resuming starts that move's search again. Player tuning can update its model; a search already in progress uses the model it started with. Its validation was inconclusive; the name is not a guarantee that it is the strongest player.
+**Best AI (normalized baseline search 4/6/1000)** uses its own neural model and up-to-six-ply, 1,000-node search. It checks for immediate wins without the normal candidate-sampling limit at the root and non-leaf search positions. After searching, it checks up to four sampled opponent moves for a forced win against its choice, verifying all legal defenses when it finds a threat. If it finds one, it considers up to eight alternative candidate moves, preferring one without an immediate loss or a detected forced win. These checks do not guarantee safety, and run outside the search-node limit. Search can take several minutes per move and runs in the background so the game controls stay responsive. Pausing during a search cancels it; resuming starts that move's search again. Player tuning can update its model; a search already in progress uses the model it started with. Its validation was inconclusive; the name is not a guarantee that it is the strongest player.
 
 Open **Best AI** for a visual guide to its decision process and a diagram of its current neural network. Use **Refresh model** on the diagram to load tuning updates.
 
@@ -53,7 +53,7 @@ The AI tuning workflow's promoted experimental model and search configuration ar
 
 Neural models can also represent wider and multiple ReLU hidden layers. Programmatic initialization supports seeded He and Xavier weights, and output weights can be normalized using ReLU's positive homogeneity without changing the model's evaluation.
 
-Computer players live in `computer-players/`, separate from the rules engine. Each player module exports an object with a stable `id`, a display `name`, and `chooseAction(state, player, options)`, which returns a legal action or `null`. The optional `options.random` function supplies seeded randomness for repeatable comparisons; `options.timeBudgetMs` can override the search-based players' regular-play time budget. Shared candidate generation and position evaluation are in `computer-players/shared.js`; `computer-players/index.js` registers the players for browser play and tournaments. Keep player IDs stable for stored tournament history. Comparison results use engine version 5 so results from earlier player versions are not pooled with new runs.
+Computer players live in `computer-players/`, separate from the rules engine. Each player module exports an object with a stable `id`, a display `name`, and `chooseAction(state, player, options)`, which returns a legal action or `null`. The optional `options.random` function supplies seeded randomness for repeatable comparisons; `options.timeBudgetMs` can override the search-based players' regular-play time budget. Shared candidate generation and position evaluation are in `computer-players/shared.js`; `computer-players/index.js` registers the players for browser play and tournaments. Keep player IDs stable for stored tournament history. Comparison results use engine version 6 so results from earlier player versions are not pooled with new runs.
 
 ### Player tuning
 
@@ -89,7 +89,7 @@ With Node.js installed, run:
 node --test tests/*.test.js
 ```
 
-The tactical tests include an AI defense search and an exhaustive fork-defense check that are skipped by default because they can take several minutes. To run them:
+Several AI and exhaustive tactical checks are skipped by default because they can take several minutes. To run them:
 
 ```powershell
 $env:PUNCT_EXHAUSTIVE_TACTICS = "1"

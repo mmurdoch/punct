@@ -245,7 +245,7 @@
     if (!options || !options.model) throw new Error("A tuning model is required.");
     return search.chooseAction(state, player, Object.assign({}, options, {
       rootWidth: 4, searchDepth: 6, nodeLimit: 1000, nodeBudgetOnly: true,
-      checkImmediateWins: true, checkImmediateDefenses: true
+      checkImmediateWins: true, checkImmediateDefenses: true, checkForcingThreats: true
     }));
   }
 

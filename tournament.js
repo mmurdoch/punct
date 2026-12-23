@@ -9,6 +9,7 @@
     : null);
   const MAX_PAIRS = 1000;
   const DEFAULT_MAX_PLIES = 200;
+  const ENGINE_VERSION = "6";
   const SEQUENTIAL_ALPHA = 0.05;
   const SEQUENTIAL_LAMBDAS = [0.1, 0.2, 0.4, 0.8];
   if (!ComputerPlayers) throw new Error("Load computer-player modules before the tournament.");
@@ -572,7 +573,7 @@
 
     return {
       schemaVersion: 1,
-      engineVersion: "5",
+      engineVersion: ENGINE_VERSION,
       startedAt: startedAt,
       finishedAt: new Date().toISOString(),
       seed: seed,
@@ -588,6 +589,7 @@
 
   const api = {
     PLAYERS: PLAYERS,
+    ENGINE_VERSION: ENGINE_VERSION,
     MAX_PAIRS: MAX_PAIRS,
     DEFAULT_MAX_PLIES: DEFAULT_MAX_PLIES,
     createRandom: createRandom,

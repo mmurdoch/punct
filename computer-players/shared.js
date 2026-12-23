@@ -281,6 +281,66 @@
     return null;
   }
 
+  function hasUnavoidableImmediateWin(position, player) {
+    if ((player !== "white" && player !== "black") || position.turn !== opponentOf(player) ||
+        position.result) {
+      throw new Error("A forcing threat requires an unfinished position with the defender to move.");
+    }
+    const defender = opponentOf(player);
+    const hypothetical = Game.cloneState(position);
+    // Test the attacker's threat if the defender does not interfere.
+    hypothetical.turn = player;
+    const firstWin = findImmediateWinningAction(hypothetical, player);
+    if (!firstWin) return false;
+    const knownWins = [firstWin];
+    const defenses = generateCandidates(position, defender, null, true);
+    if (!defenses.length) return false;
+    for (const defense of defenses) {
+      const reply = Game.cloneState(position);
+      const result = Game.applyAction(reply, defense, defender);
+      if (!result.valid) throw new Error("Generated invalid defense: " + result.reason);
+      if (reply.result) {
+        if (reply.winner !== player) return false;
+        continue;
+      }
+
+      let wins = false;
+      // Reuse witnessed wins before searching for another reply.
+      for (const action of knownWins) {
+        if (!Game.validateAction(reply, action, player).valid) continue;
+        const trial = Game.cloneState(reply);
+        const applied = Game.applyAction(trial, action, player);
+        if (!applied.valid) throw new Error("Validated winning move became invalid: " + applied.reason);
+        if (trial.winner === player) {
+          wins = true;
+          break;
+        }
+      }
+      if (wins) continue;
+      const winningAction = findImmediateWinningAction(reply, player);
+      if (!winningAction) return false;
+      knownWins.push(winningAction);
+    }
+    return true;
+  }
+
+  function findForcingWinningAction(state, player, random, maxCandidates) {
+    if ((player !== "white" && player !== "black") || state.turn !== player || state.result) {
+      throw new Error("A forcing attack requires an unfinished position with the attacker to move.");
+    }
+    if (!Number.isInteger(maxCandidates) || maxCandidates < 1) {
+      throw new Error("The forcing attack limit must be a positive integer.");
+    }
+    const attacks = generateCandidates(state, player, random).slice(0, maxCandidates);
+    for (const action of attacks) {
+      const trial = Game.cloneState(state);
+      const result = Game.applyAction(trial, action, player);
+      if (!result.valid) throw new Error("Generated invalid attack: " + result.reason);
+      if (trial.winner === player || (!trial.result && hasUnavoidableImmediateWin(trial, player))) return action;
+    }
+    return null;
+  }
+
   function shortestConnectionCost(owners, player, sides) {
     const distances = new Float64Array(Game.BOARD.length);
     distances.fill(Infinity);
@@ -497,6 +557,8 @@
     evaluateFeatures: evaluateFeatures,
     generateCandidates: generateCandidates,
     findImmediateWinningAction: findImmediateWinningAction,
+    hasUnavoidableImmediateWin: hasUnavoidableImmediateWin,
+    findForcingWinningAction: findForcingWinningAction,
     chooseGreedy: chooseGreedy,
     rankActions: rankActions,
     resolveWeights: resolveWeights
