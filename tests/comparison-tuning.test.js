@@ -229,10 +229,90 @@ test("player tuning restores the latest interrupted run", async function () {
   assert.equal(elements.get("tuning-workers").disabled, true);
 });
 
+test("player tuning pauses, resumes, and can finish while paused", async function () {
+  const elements = new Map();
+  const timers = [];
+  const requests = [];
+  function element() {
+    return {
+      children: [], textContent: "", value: "", listeners: {},
+      get childElementCount() { return this.children.length; },
+      appendChild: function (child) { this.children.push(child); },
+      replaceChildren: function () { this.children = []; },
+      querySelector: function () { return null; },
+      addEventListener: function (name, callback) { this.listeners[name] = callback; },
+      setAttribute: function () {}
+    };
+  }
+  const document = {
+    getElementById: function (id) {
+      if (!elements.has(id)) elements.set(id, element());
+      return elements.get(id);
+    },
+    createElement: element,
+    createElementNS: element
+  };
+  const job = {
+    id: "run", status: "running", canResume: true,
+    options: { playerId: "connection-neural-normalized-search-4-6-1000", trials: null, pairs: 1, workerCount: 1, seed: 3 },
+    progress: { completedTrials: 0, totalTrials: null, candidates: [], currentCandidate: null },
+    result: null
+  };
+  const window = {
+    PunctStorage: {
+      request: async function (url, options) {
+        requests.push({ url: url, method: options && options.method });
+        if (url.startsWith("/tuning?")) return { jobs: [Object.assign({}, job)] };
+        if (url.endsWith("/pause")) { job.status = "pausing"; return {}; }
+        if (url.endsWith("/resume")) { job.status = "running"; return Object.assign({}, job); }
+        if (options && options.method === "DELETE") { job.status = "cancelled"; return {}; }
+        return Object.assign({}, job);
+      },
+      migrateLegacyStorage: async function () {}
+    },
+    location: { protocol: "http:" },
+    sessionStorage: { getItem: function () {}, setItem: function () {}, removeItem: function () {} },
+    setTimeout: function (callback) { timers.push(callback); },
+    requestAnimationFrame: function (callback) { callback(); }
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "comparison.js"), "utf8"),
+    { document: document, window: window });
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.equal(elements.get("pause-tuning").hidden, false);
+  assert.equal(elements.get("resume-tuning").hidden, true);
+  await elements.get("pause-tuning").listeners.click();
+  assert.equal(elements.get("pause-tuning").disabled, true);
+  job.status = "paused";
+  timers.shift()();
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.match(elements.get("tuning-status").textContent, /Tuning paused/);
+  assert.equal(elements.get("pause-tuning").hidden, true);
+  assert.equal(elements.get("resume-tuning").hidden, false);
+  assert.equal(elements.get("run-tuning").disabled, true);
+  assert.equal(elements.get("cancel-tuning").hidden, false);
+  assert.equal(elements.get("tuning-pairs").value, "1");
+  assert.equal(elements.get("tuning-pairs").disabled, true);
+  await elements.get("resume-tuning").listeners.click();
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.equal(elements.get("pause-tuning").hidden, false);
+  assert.equal(elements.get("resume-tuning").hidden, true);
+  await elements.get("pause-tuning").listeners.click();
+  job.status = "paused";
+  timers.shift()();
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  await elements.get("cancel-tuning").listeners.click();
+  assert.equal(elements.get("resume-tuning").hidden, true);
+  assert.equal(elements.get("cancel-tuning").hidden, true);
+  assert.equal(elements.get("run-tuning").disabled, false);
+  assert.ok(requests.some(function (request) {
+    return request.url === "/tuning/run" && request.method === "DELETE";
+  }));
+});
+
 test("player tuning starts only Best AI without tournament controls", async function () {
   const ids = [
     "tuning-trials", "tuning-pairs", "tuning-workers", "tuning-seed", "run-tuning",
-    "resume-tuning", "cancel-tuning", "tuning-progress", "tuning-status", "tuning-results"
+    "pause-tuning", "resume-tuning", "cancel-tuning", "tuning-progress", "tuning-status", "tuning-results"
   ];
   const elements = new Map(ids.map(function (id) {
     return [id, {

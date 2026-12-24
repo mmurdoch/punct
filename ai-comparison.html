@@ -7,7 +7,7 @@
   <title>PÜNCT — AI comparison</title>
   <link rel="stylesheet" href="styles.css?v=weight-tuning-8">
   <script defer src="storage.js"></script>
-  <script defer src="comparison.js?v=best-ai-tuning-1"></script>
+  <script defer src="comparison.js?v=best-ai-tuning-2"></script>
 </head>
 <body>
   <main class="app-shell">
@@ -58,6 +58,7 @@
             <input id="tuning-seed" class="select-input" type="number" min="0" max="4294967295" step="1" value="20261128">
             <span class="tournament-actions">
               <button class="button button-primary" id="run-tuning" type="button">Start tuning</button>
+              <button class="button button-quiet" id="pause-tuning" type="button" hidden>Pause tuning</button>
               <button class="button button-primary" id="resume-tuning" type="button" hidden>Resume tuning</button>
               <button class="button button-quiet" id="cancel-tuning" type="button" hidden>Finish tuning</button>
             </span>

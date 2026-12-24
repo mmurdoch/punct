@@ -9,6 +9,7 @@
     tuningWorkers: document.getElementById("tuning-workers"),
     tuningSeed: document.getElementById("tuning-seed"),
     tuningRun: document.getElementById("run-tuning"),
+    tuningPause: document.getElementById("pause-tuning"),
     tuningResume: document.getElementById("resume-tuning"),
     tuningCancel: document.getElementById("cancel-tuning"),
     tuningProgress: document.getElementById("tuning-progress"),
@@ -19,6 +20,9 @@
   let activeTuningId = null;
   let displayedTuningId = null;
   let resumableTuningId = null;
+  let pausedTuningId = null;
+  let tuningStopping = false;
+  let tuningControlPending = false;
   let tuningCandidatesStickToBottom = true;
 
   function maintainBottomStickiness(list, shouldStickToBottom, previousScrollTop, onScroll) {
@@ -40,17 +44,20 @@
 
   function updateBusyState() {
     const busy = tuningRunning;
-    elements.tuningRun.disabled = busy;
+    elements.tuningRun.disabled = busy || !!pausedTuningId;
+    elements.tuningPause.hidden = !busy || !activeTuningId || !!resumableTuningId;
+    elements.tuningPause.disabled = tuningStopping || tuningControlPending;
     elements.tuningResume.hidden = !resumableTuningId;
-    elements.tuningResume.disabled = busy;
-    elements.tuningCancel.hidden = !tuningRunning || !activeTuningId;
+    elements.tuningResume.disabled = busy || tuningControlPending;
+    elements.tuningCancel.hidden = !(busy && activeTuningId) && !pausedTuningId;
+    elements.tuningCancel.disabled = tuningControlPending || (tuningStopping && !pausedTuningId);
     [
       elements.tuningTrials,
       elements.tuningPairs,
       elements.tuningWorkers,
       elements.tuningSeed
     ].forEach(function (input) {
-      input.disabled = busy;
+      input.disabled = busy || !!pausedTuningId;
     });
     elements.tuningProgress.hidden = !tuningRunning;
   }
@@ -75,7 +82,7 @@
     return totalSeconds.toFixed(1) + "s";
   }
 
-  function renderTuningResult(result, progress, tuningActive) {
+  function renderTuningResult(result, progress, tuningActive, tuningPaused) {
     const previousCandidateList = elements.tuningResults.querySelector(".tuning-candidate-list");
     const previousCandidateScrollTop = previousCandidateList ? previousCandidateList.scrollTop : 0;
     elements.tuningResults.replaceChildren();
@@ -186,7 +193,7 @@
         inProgress
           ? "Candidate " + (candidate.index + 1) + " (running)"
           : "Candidate " + (candidate.index + 1) +
-            (unfinished ? " (unfinished)" : ""),
+            (unfinished ? (tuningPaused ? " (paused)" : " (unfinished)") : ""),
         null,
         games + (partial ? "/" + candidate.totalGames : ""),
         candidate.moves,
@@ -198,7 +205,7 @@
         inProgress
           ? "Testing vs " + baselineName(candidate.baselineCandidateIndex)
           : unfinished
-            ? "Stopped before all games completed"
+            ? (tuningPaused ? "Paused before all games completed" : "Stopped before all games completed")
             : candidate.promoted ? "New baseline" : "Not promoted"
       ];
       values.forEach(function (value, index) {
@@ -212,7 +219,8 @@
             const line = document.createElement("a");
             line.textContent = "Pair " + (game.pairIndex + 1) + ", game " + (game.gameIndex + 1) +
               " (candidate " + (game.gameIndex === 0 ? "black" : "white") + "): " +
-              game.moves + " · " + (!tuningActive && game.status === "running" ? "interrupted" : game.status);
+              game.moves + " · " + (!tuningActive && game.status === "running"
+                ? (tuningPaused ? "paused" : "interrupted") : game.status);
             line.className = "tuning-game-link";
             line.href = "index.html?tuning=" + encodeURIComponent(displayedTuningId) +
               "&candidate=" + candidate.index + "&pair=" + game.pairIndex + "&game=" + game.gameIndex;
@@ -546,16 +554,24 @@
       ? currentCandidate.completedGames / currentCandidate.totalGames
       : 0;
     const isContinuous = total === null;
-    const finished = ["completed", "cancelled", "failed", "interrupted"].includes(job.status);
+    const finished = ["completed", "cancelled", "failed", "interrupted", "paused"].includes(job.status);
     elements.tuningProgress.max = isContinuous ? 1 : Math.max(1, total);
     elements.tuningProgress.value = isContinuous
       ? candidateFraction
       : Math.min(total, completed + candidateFraction);
-    renderTuningResult(job.result, progress, !finished);
+    renderTuningResult(job.result, progress, !finished, job.status === "paused");
 
     if (finished) {
       activeTuningId = null;
-      resumableTuningId = job.status === "interrupted" && job.canResume ? job.id : null;
+      pausedTuningId = job.status === "paused" ? job.id : null;
+      if (pausedTuningId) {
+        elements.tuningTrials.value = job.options.trials === null ? "" : String(job.options.trials);
+        elements.tuningPairs.value = String(job.options.pairs);
+        elements.tuningWorkers.value = String(job.options.workerCount);
+        elements.tuningSeed.value = String(job.options.seed);
+      }
+      resumableTuningId = ["interrupted", "paused"].includes(job.status) && job.canResume ? job.id : null;
+      tuningStopping = false;
       window.sessionStorage.removeItem("punct.activeTuningId");
       setTuningRunning(false);
       elements.tuningStatus.textContent = job.status === "completed"
@@ -564,6 +580,11 @@
           : "Tuning complete; no candidate beat the previous Best AI baseline."
         : job.status === "cancelled"
           ? "Tuning finished; completed games and candidates are shown below."
+          : job.status === "paused"
+            ? job.canResume
+              ? "Tuning paused. Resume to continue from saved moves." +
+                (job.resumeWarning ? " " + job.resumeWarning : "")
+              : "Tuning is paused and cannot be resumed: " + (job.resumeError || "saved state is unavailable.")
           : job.status === "interrupted"
             ? job.canResume
               ? "Tuning was interrupted by a server restart. Resume to continue from saved moves." +
@@ -573,6 +594,8 @@
       return false;
     }
 
+    tuningStopping = job.status === "pausing" || job.status === "cancelling";
+    updateBusyState();
     const candidateText = currentCandidate
       ? " · candidate " + (currentCandidate.index + 1) + " vs baseline " +
         (Number.isInteger(currentCandidate.baselineCandidateIndex)
@@ -592,7 +615,8 @@
         : "starting model") +
       candidateText +
       " · " + job.options.workerCount + " workers" +
-      (job.status === "cancelling" ? " · cancelling…" : "…");
+      (job.status === "pausing" ? " · pausing…"
+        : job.status === "cancelling" ? " · finishing…" : "…");
     return true;
   }
 
@@ -674,6 +698,7 @@
         })
       });
       resumableTuningId = null;
+      pausedTuningId = null;
       activeTuningId = job.id;
       window.sessionStorage.setItem("punct.activeTuningId", activeTuningId);
       updateBusyState();
@@ -697,6 +722,7 @@
       elements.tuningWorkers.value = String(job.options.workerCount);
       elements.tuningSeed.value = String(job.options.seed);
       resumableTuningId = null;
+      pausedTuningId = null;
       activeTuningId = id;
       window.sessionStorage.setItem("punct.activeTuningId", id);
       updateBusyState();
@@ -707,20 +733,49 @@
     }
   }
 
-  async function finishTuning() {
-    if (!activeTuningId) return;
-    elements.tuningStatus.textContent =
-      "Finishing tuning; current games will finish first…";
+  async function pauseTuning() {
+    if (!activeTuningId || tuningStopping || tuningControlPending) return;
+    const id = activeTuningId;
+    tuningControlPending = true;
+    updateBusyState();
+    elements.tuningStatus.textContent = "Pausing tuning and saving progress…";
     try {
-      await Storage.request("/tuning/" + encodeURIComponent(activeTuningId), {
+      await Storage.request("/tuning/" + encodeURIComponent(id) + "/pause", { method: "POST" });
+      if (activeTuningId === id) tuningStopping = true;
+    } catch (error) {
+      elements.tuningStatus.textContent = "Could not pause tuning: " + error.message;
+    } finally {
+      tuningControlPending = false;
+      updateBusyState();
+    }
+  }
+
+  async function finishTuning() {
+    const id = activeTuningId || pausedTuningId;
+    if (!id || tuningControlPending || tuningStopping) return;
+    tuningControlPending = true;
+    updateBusyState();
+    elements.tuningStatus.textContent =
+      "Finishing tuning; current moves will finish first…";
+    try {
+      await Storage.request("/tuning/" + encodeURIComponent(id), {
         method: "DELETE"
       });
+      if (pausedTuningId) {
+        showTuning(await Storage.request("/tuning/" + encodeURIComponent(id)));
+      } else if (activeTuningId === id) {
+        tuningStopping = true;
+      }
     } catch (error) {
       elements.tuningStatus.textContent = "Could not finish tuning: " + error.message;
+    } finally {
+      tuningControlPending = false;
+      updateBusyState();
     }
   }
 
   elements.tuningRun.addEventListener("click", startTuning);
+  elements.tuningPause.addEventListener("click", pauseTuning);
   elements.tuningResume.addEventListener("click", resumeTuning);
   elements.tuningCancel.addEventListener("click", finishTuning);
   const savedTuningId = window.sessionStorage.getItem("punct.activeTuningId");
