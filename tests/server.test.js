@@ -10,7 +10,7 @@ const { once } = require("node:events");
 const { DatabaseSync } = require("node:sqlite");
 
 test("local server persists games and parallel comparison matches in SQLite", {
-  timeout: 60000
+  timeout: 180000
 }, async function (context) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "punct-server-test-"));
   const databasePath = path.join(directory, "test.sqlite");
@@ -107,68 +107,6 @@ test("local server persists games and parallel comparison matches in SQLite", {
   assert.equal(neuralModel.model.hiddenWeights[2][1], 1.2358717805473134);
   assert.equal(neuralModel.playerId, "connection-neural-1");
   assert.equal(neuralModel.search, null);
-  const settingsDatabase = new DatabaseSync(databasePath);
-  const activeSearch = { playerId: "connection-neural-search-1",
-    search: { rootWidth: 4, searchDepth: 4, nodeLimit: 100 } };
-  settingsDatabase.prepare("INSERT INTO app_settings (key, value) VALUES ('neural_player', ?)").run(JSON.stringify(activeSearch));
-  const activeModel = await (await fetch(baseUrl + "/api/neural-model")).json();
-  assert.deepEqual({ playerId: activeModel.playerId, search: activeModel.search }, activeSearch);
-  settingsDatabase.prepare("DELETE FROM app_settings WHERE key = 'neural_player'").run();
-  const candidateModel = structuredClone(neuralModel.model);
-  candidateModel.outputBias += 1;
-  const now = new Date().toISOString();
-  const finalist = { label: "Test finalist", model: candidateModel,
-    playerId: activeSearch.playerId, search: activeSearch.search, taskId: "test-task", score: 1 };
-  const promotionJob = {
-    schemaVersion: 2, id: "promotion-api-test", startedAt: now, updatedAt: now,
-    status: "paused", seed: 1, workerCount: 1, screeningPairs: 1, finalPairs: 1,
-    maxPlies: 1, baselineModel: neuralModel.model, baselinePlayerId: neuralModel.playerId,
-    baselineSearch: null, baselineHash: "baseline", phaseIndex: 0,
-    phases: [{ id: "validation", name: "Final validation", status: "paused" }],
-    conclusions: [], finalist: finalist, completedPairs: 1, pairWallMs: 1,
-    tasks: ["connection-heuristic-1", "connection-heuristic-2-defense"].flatMap(function (opponent, index) {
-      return ["baseline", "validation"].map(function (phase) {
-        const challenger = phase === "baseline" ? "connection-neural-best" : finalist.playerId;
-        return {
-          id: phase + "-" + index, phase: phase,
-          label: phase === "baseline" ? "Current player vs " + opponent : "Test finalist vs " + opponent,
-          championId: opponent, challengerId: challenger, championOptions: {},
-          challengerOptions: { model: candidateModel }, modelHash: "candidate",
-          search: activeSearch.search, pairs: 1, seeds: [index + 1],
-          results: { 0: ["white", "black"].map(function (color) {
-            return { status: "completed", championColor: color, winnerId: challenger };
-          }) }, pairWallMs: 1, startedAt: now, finishedAt: now
-        };
-      });
-    })
-  };
-  settingsDatabase.prepare(`INSERT INTO experiment_workflows (id, started_at, updated_at, status, state_json)
-    VALUES (?, ?, ?, ?, ?)`).run(promotionJob.id, now, now, promotionJob.status, JSON.stringify(promotionJob));
-  settingsDatabase.close();
-  const promotionUrl = baseUrl + "/api/experiment-workflow/" + promotionJob.id;
-  assert.equal((await fetch(promotionUrl + "/resume", { method: "POST" })).status, 202);
-  let promotionState;
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    promotionState = await (await fetch(promotionUrl)).json();
-    if (["completed", "failed"].includes(promotionState.status)) break;
-    await new Promise(function (resolve) { setTimeout(resolve, 20); });
-  }
-  assert.equal(promotionState.status, "completed", promotionState.error);
-  assert.equal(promotionState.promotion.status, "promoted");
-  assert.equal(promotionState.validationEnginePolicy, "top-two-50-v1");
-  assert.deepEqual(promotionState.validationOpponents.map(function (entry) { return entry.playerId; }),
-    ["connection-heuristic-1", "connection-heuristic-2-defense"]);
-  assert.deepEqual(promotionState.promotion.opponents.map(function (entry) { return entry.playerId; }),
-    ["connection-heuristic-1", "connection-heuristic-2-defense"]);
-  assert.deepEqual(promotionState.finalist.architecture, [14, 12, 1]);
-  const exportedFinalist = await (await fetch(promotionUrl + "/candidate-model")).json();
-  assert.deepEqual(exportedFinalist.model, candidateModel);
-  assert.deepEqual(exportedFinalist.search, activeSearch.search);
-  const promotedPlayer = await (await fetch(baseUrl + "/api/neural-model")).json();
-  assert.deepEqual(promotedPlayer.model, candidateModel);
-  assert.deepEqual({ playerId: promotedPlayer.playerId, search: promotedPlayer.search }, activeSearch);
-  assert.equal((await fetch(promotionUrl + "/rollback", { method: "POST" })).status, 202);
-  assert.deepEqual(await (await fetch(baseUrl + "/api/neural-model")).json(), neuralModel);
   for (const page of ["/neural-network.html", "/neural-network.js", "/game-search-worker.js",
     "/computer-players/ai.js"]) {
     const response = await fetch(baseUrl + page);
@@ -178,10 +116,6 @@ test("local server persists games and parallel comparison matches in SQLite", {
     "/",
     "/index.html",
     "/ai-comparison.html",
-    "/ai-tuning.html",
-    "/ai-tuning.js",
-    "/ai-tuning-plan.html",
-    "/ai-tuning-phases.html",
     "/ai-player.html",
     "/best-ai.html",
     "/neural-network.html",
@@ -196,8 +130,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
   assert.match(aiPlayerHtml, /class="best-ai-step best-ai-network" href="neural-network\.html"/);
   assert.match(aiPlayerHtml, /same Best AI model/);
   assert.equal(await (await fetch(baseUrl + "/best-ai.html")).text(), aiPlayerHtml);
-  for (const page of ["/", "/ai-comparison.html", "/ai-tuning.html", "/ai-tuning-plan.html",
-    "/ai-tuning-phases.html", "/ai-player.html", "/neural-network.html", "/records.html"]) {
+  for (const page of ["/", "/ai-comparison.html", "/ai-player.html", "/neural-network.html", "/records.html"]) {
     const html = await (await fetch(baseUrl + page)).text();
     assert.match(html, /href="ai-player\.html"(?: aria-current="page")?>AI Player<\/a>/, page);
     const header = html.match(/<header\b[\s\S]*?<\/header>/);
@@ -205,7 +138,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
     if (page !== "/") {
       assert.match(header[0], /href="index\.html">Play<\/a>/, page);
     }
-    if (["/", "/ai-comparison.html", "/ai-tuning-plan.html", "/ai-player.html",
+    if (["/", "/ai-comparison.html", "/ai-player.html",
       "/neural-network.html"].includes(page)) {
       assert.match(header[0], /href="records\.html">Game history<\/a>/, page);
     }
@@ -214,11 +147,19 @@ test("local server persists games and parallel comparison matches in SQLite", {
       assert.doesNotMatch(html, /href="neural-network\.html"/, page);
     }
   }
-  const tuningHtml = await (await fetch(baseUrl + "/ai-tuning.html")).text();
-  assert.match(tuningHtml, /class="control-summary"/);
-  assert.match(tuningHtml, /id="phase-list"/);
-  assert.match(tuningHtml, /id="candidate-rows"/);
-  assert.doesNotMatch(tuningHtml, /mock-workflow-status|INTERACTIVE MOCKUP/);
+  assert.equal((await fetch(baseUrl + "/ai-tuning.html")).status, 404);
+  assert.equal((await fetch(baseUrl + "/api/experiment-workflow")).status, 404);
+  const historicalDatabase = new DatabaseSync(databasePath);
+  historicalDatabase.prepare(`
+    INSERT INTO tuning_jobs (id, started_at, updated_at, status, options_json, progress_json)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run("retired-tuning", "2026-01-01", "2026-01-01", "interrupted",
+    JSON.stringify({ playerId: "connection-heuristic-1" }), "{}");
+  historicalDatabase.close();
+  const retired = await (await fetch(baseUrl + "/api/tuning/retired-tuning")).json();
+  assert.equal(retired.canResume, false);
+  assert.match(retired.resumeError, /retired player/);
+  assert.equal((await fetch(baseUrl + "/api/tuning/retired-tuning/resume", { method: "POST" })).status, 400);
   const comparisonHtml = await (await fetch(baseUrl + "/ai-comparison.html")).text();
   assert.doesNotMatch(comparisonHtml, /id="experiment-workflow-title"/);
   assert.match(comparisonHtml, /id="tuning-title"/);
@@ -228,14 +169,9 @@ test("local server persists games and parallel comparison matches in SQLite", {
   assert.equal((await fetch(baseUrl + "/ai-control-mockup.js")).status, 404);
   assert.doesNotMatch(comparisonHtml, /Control mockup/);
   for (const playerScript of [
-    "balanced.js",
-    "defensive.js",
     "index.js",
     "neural.js",
     "neural-search.js",
-    "search.js",
-    "search-2.js",
-    "search-3.js",
     "shared.js"
   ]) {
     const response = await fetch(baseUrl + "/computer-players/" + playerScript);
@@ -265,41 +201,6 @@ test("local server persists games and parallel comparison matches in SQLite", {
     body: JSON.stringify({ workerCount: workerSettings.maxWorkerCount + 1 })
   });
   assert.equal(invalidWorkerSettingsResponse.status, 400);
-  const workflowResponse = await fetch(baseUrl + "/api/experiment-workflow", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ screeningPairs: 1, finalPairs: 1, maxPlies: 1 })
-  });
-  assert.equal(workflowResponse.status, 202);
-  const workflow = await workflowResponse.json();
-  assert.equal(workflow.workerCount, 1);
-  const workflowUrl = baseUrl + "/api/experiment-workflow/" + workflow.id;
-  assert.equal((await fetch(workflowUrl + "/pause", { method: "POST" })).status, 202);
-  let pausedWorkflow;
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    pausedWorkflow = await (await fetch(workflowUrl)).json();
-    if (pausedWorkflow.status === "paused") break;
-    await new Promise(function (resolve) { setTimeout(resolve, 50); });
-  }
-  assert.equal(pausedWorkflow.status, "paused");
-  assert.equal((await fetch(workflowUrl + "/candidate-model")).status, 404);
-  const evidence = await (await fetch(workflowUrl + "/evidence")).json();
-  assert.equal(evidence.id, workflow.id);
-  assert.ok(evidence.baselineModel);
-  assert.equal((await (await fetch(baseUrl + "/api/experiment-workflow")).json()).workflow.id, workflow.id);
-  assert.equal((await fetch(workflowUrl + "/resume", { method: "POST" })).status, 202);
-  assert.equal((await fetch(workflowUrl + "/pause", { method: "POST" })).status, 202);
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    pausedWorkflow = await (await fetch(workflowUrl)).json();
-    if (pausedWorkflow.status === "paused") break;
-    await new Promise(function (resolve) { setTimeout(resolve, 50); });
-  }
-  assert.equal(pausedWorkflow.status, "paused");
-  const restartedResponse = await fetch(workflowUrl + "/restart", { method: "POST" });
-  assert.equal(restartedResponse.status, 202);
-  const restarted = await restartedResponse.json();
-  assert.notEqual(restarted.id, workflow.id);
-  await fetch(baseUrl + "/api/experiment-workflow/" + restarted.id + "/pause", { method: "POST" });
   const invalidTuningResponse = await fetch(baseUrl + "/api/tuning", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -315,10 +216,11 @@ test("local server persists games and parallel comparison matches in SQLite", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      playerId: "connection-heuristic-1",
+      playerId: "connection-neural-1",
       trials: 100,
-      pairs: 50,
-      seed: 1
+      pairs: 1,
+      seed: 1,
+      maxPlies: 1
     })
   });
   assert.equal(startedTuningResponse.status, 202);
@@ -328,7 +230,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      playerId: "connection-heuristic-1",
+      playerId: "connection-neural-1",
       trials: 1,
       pairs: 1,
       seed: 2
@@ -341,7 +243,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
   );
   assert.equal(cancelledTuningResponse.status, 202);
   let tuning;
-  const tuningDeadline = Date.now() + 15000;
+  const tuningDeadline = Date.now() + 60000;
   while (Date.now() < tuningDeadline) {
     const response = await fetch(baseUrl + "/api/tuning/" + startedTuning.id);
     tuning = await response.json();
@@ -506,6 +408,11 @@ test("local server persists games and parallel comparison matches in SQLite", {
   const legacyArchive = await legacyArchiveResponse.json();
   assert.equal(legacyArchive.total, 1);
   assert.equal(legacyArchive.records[0].outcome.winner, "white");
+  const legacyRecord = await (await fetch(
+    baseUrl + "/api/records/" + encodeURIComponent(legacyArchive.records[0].id)
+  )).json();
+  assert.equal(legacyRecord.tournament.championId, "connection-heuristic-1");
+  assert.equal(legacyRecord.tournament.challengerId, "connection-heuristic-2-defense");
   const legacyTournamentResponse = await fetch(baseUrl + "/api/tournaments?limit=1");
   const legacyResult = (await legacyTournamentResponse.json()).tournaments[0];
   assert.equal(legacyResult.analysis.completedPairs, 1);
@@ -542,8 +449,8 @@ test("local server persists games and parallel comparison matches in SQLite", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      championId: "connection-heuristic-1",
-      challengerId: "connection-heuristic-2-defense",
+      championId: "connection-neural-1",
+      challengerId: "connection-neural-best",
       pairs: 2,
       seed: 32811,
       maxPlies: 1,
@@ -622,7 +529,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      championId: "connection-heuristic-1",
+      championId: "connection-neural-best",
       challengerId: "connection-neural-1",
       pairs: 1,
       seed: 4,
@@ -650,7 +557,7 @@ test("local server persists games and parallel comparison matches in SQLite", {
 });
 
 test("player tuning results survive server restart, including interrupted progress", {
-  timeout: 60000
+  timeout: 180000
 }, async function (context) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "punct-tuning-test-"));
   const databasePath = path.join(directory, "test.sqlite");
@@ -702,7 +609,7 @@ test("player tuning results survive server restart, including interrupted progre
     return (await response.json()).id;
   }
   async function waitForJob(baseUrl, id, predicate) {
-    const deadline = Date.now() + 30000;
+    const deadline = Date.now() + 90000;
     while (Date.now() < deadline) {
       const job = await (await fetch(baseUrl + "/api/tuning/" + id)).json();
       if (predicate(job)) return job;

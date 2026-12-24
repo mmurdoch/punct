@@ -2,7 +2,7 @@
 
 const crypto = require("node:crypto");
 const fs = require("node:fs");
-const NeuralPlayer = require("./neural.js");
+const NeuralPlayer = require("./computer-players/neural.js");
 
 const MODEL_PATTERN =
   /  const INITIAL_MODEL = \{[\s\S]*?\r?\n  \};(?=\r?\n\r?\n  function createInitialModel\(\))/;

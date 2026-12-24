@@ -15,32 +15,6 @@ function gameMoveSummaries(games) {
   });
 }
 
-test("weight candidates are repeatable and include the current baseline", function () {
-  const first = Tuner.createCandidates(10, 1234);
-  const second = Tuner.createCandidates(10, 1234);
-  assert.deepEqual(first, second);
-  assert.deepEqual(first[0], Tuner.DEFAULT_WEIGHTS["connection-heuristic-1"]);
-  assert.deepEqual(Tuner.createCandidates(
-    1,
-    1234,
-    Tuner.DEFAULT_WEIGHTS["connection-heuristic-2-defense"]
-  )[0], Tuner.DEFAULT_WEIGHTS["connection-heuristic-2-defense"]);
-  assert.equal(first.length, 10);
-  assert.equal(first.every(function (weights) {
-    return Number.isFinite(weights.opponentWeight) &&
-      weights.opponentWeight >= 0 &&
-      weights.opponentWeight <= 3 &&
-      Number.isFinite(weights.centralSpaceWeight) &&
-      weights.centralSpaceWeight >= 0 &&
-      weights.centralSpaceWeight <= 1 &&
-      Number.isFinite(weights.ownConnectionWeight) &&
-      weights.ownConnectionWeight >= 0 &&
-      weights.ownConnectionWeight <= 3 &&
-      weights.mobilityWeight === 0 &&
-      weights.stackingWeight === 0;
-  }), true);
-});
-
 test("neural candidates are repeatable, mutated from baseline, and valid models", function () {
   const baseline = NeuralPlayer.createInitialModel();
   const first = Tuner.createNeuralCandidates(8, 5678, baseline);
@@ -55,9 +29,8 @@ test("neural candidates are repeatable, mutated from baseline, and valid models"
   }), true);
   assert.notDeepEqual(first[0].model, baseline);
 });
-
 test("position evaluation weights own paths, exposed-piece mobility, and stack height", function () {
-  const weights = Tuner.DEFAULT_WEIGHTS["connection-heuristic-1"];
+  const weights = { opponentWeight: 1, centralSpaceWeight: 0.08, ownConnectionWeight: 1, mobilityWeight: 0, stackingWeight: 0 };
   const empty = Game.createInitialState();
   const baseScore = Shared.evaluatePosition(empty, "white", weights);
   const strongerOwnPathWeight = Shared.evaluatePosition(empty, "white", Object.assign(
@@ -118,6 +91,7 @@ test("tuner scores unfinished games as draws", function () {
 
 test("tuner completes a candidate when games reach the ply limit", async function () {
   const result = await Tuner.tune({
+    playerId: "connection-neural-1",
     trials: 1,
     pairs: 1,
     workerCount: 1,
@@ -165,6 +139,7 @@ test("tuner stops a candidate after it loses half of its games", async function 
   };
   try {
     const result = await Tuner.tune({
+      playerId: "connection-neural-1",
       trials: 1,
       pairs: 2,
       workerCount: 1,
@@ -326,6 +301,7 @@ test("tuner retains in-progress move counts when cancelled", async function () {
   let cancelled = false;
   const progressUpdates = [];
   const result = await Tuner.tune({
+    playerId: "connection-neural-1",
     trials: 1,
     pairs: 1,
     workerCount: 1,
@@ -519,7 +495,7 @@ test("tournament records Best AI model, actual options, random state, and diagno
   };
   try {
     const result = await Tournament.run({
-      championId: best.id, challengerId: "connection-heuristic-1", pairs: 1, maxPlies: 1,
+      championId: best.id, challengerId: "connection-neural-1", pairs: 1, maxPlies: 1,
       championOptions: { model: model, rootWidth: 99, searchWidth: 3 }
     });
     const decision = result.matches[0].actions[0].decision;
@@ -530,48 +506,12 @@ test("tournament records Best AI model, actual options, random state, and diagno
     assert.equal(decision.random.before, 1);
     assert.equal(decision.random.after, (1 + 0x6D2B79F5) >>> 0);
     assert.deepEqual(decision.summary, summary);
-    const heuristic = result.matches[1].actions[0].decision;
-    assert.equal(heuristic.model, null);
-    assert.equal(heuristic.summary, null);
-    assert.equal(heuristic.searchParameters.weights.opponentWeight, 1);
+    const neural = result.matches[1].actions[0].decision;
+    assert.ok(neural.model);
+    assert.equal(neural.summary, null);
   } finally {
     search.chooseAction = original;
   }
-});
-
-test("heuristic tuning resumes its candidate sequence and handles an already-finished checkpoint", async function (context) {
-  let cancelled = false;
-  let checkpoint;
-  const options = { trials: 3, pairs: 1, workerCount: 1, seed: 33, maxPlies: 1 };
-  const partial = await Tuner.tune(Object.assign({}, options, {
-    isCancelled: function () { return cancelled; },
-    onProgress: function (progress) {
-      if (progress.completedTrials === 1 && !progress.currentCandidate) {
-        checkpoint = structuredClone(progress.checkpoint);
-        cancelled = true;
-      }
-    }
-  }));
-  let finalCheckpoint;
-  const resumed = await Tuner.tune(Object.assign({}, options, {
-    resume: { checkpoint: checkpoint, candidates: partial.candidates },
-    onProgress: function (progress) {
-      if (progress.completedTrials === 3 && !progress.currentCandidate) {
-        finalCheckpoint = structuredClone(progress.checkpoint);
-      }
-    }
-  }));
-  assert.equal(resumed.completedTrials, 3);
-  assert.deepEqual(resumed.candidates.map(function (candidate) { return candidate.weights; }),
-    Tuner.createCandidates(3, options.seed));
-  context.mock.method(Tournament, "run", function () {
-    throw new Error("A finished checkpoint must not replay games");
-  });
-  const finished = await Tuner.tune(Object.assign({}, options, {
-    resume: { checkpoint: finalCheckpoint, candidates: resumed.candidates }
-  }));
-  assert.deepEqual(finished.candidates, resumed.candidates);
-  assert.deepEqual(finished.best, resumed.best);
 });
 
 test("continuous neural tuning promotes improvements and mutates from the new baseline", async function () {
@@ -643,7 +583,7 @@ test("tuner argument parsing rejects invalid trials and unknown options", functi
   }, /Unknown option/);
   assert.throws(function () {
     Tuner.normalizeOptions({ playerId: "connection-search-1" });
-  }, /connection heuristic or the neural evaluator/);
+  }, /neural evaluator or Best AI/);
   assert.equal(Tuner.normalizeOptions({
     playerId: "connection-neural-1"
   }).playerId, "connection-neural-1");
@@ -666,28 +606,6 @@ test("tuner argument parsing rejects invalid trials and unknown options", functi
       playerId: "connection-heuristic-1",
       trials: null
     });
-  }, /only available for the neural evaluator/);
-});
-
-test("tournament players use the weight overrides in color-swapped matches", async function () {
-  const options = {
-    championId: "connection-heuristic-1",
-    challengerId: "connection-heuristic-2-defense",
-    pairs: 1,
-    seed: 33,
-    maxPlies: 2
-  };
-  const baseline = await Tournament.run(options);
-  const tuned = await Tournament.run(Object.assign({}, options, {
-    challengerOptions: {
-      weights: { opponentWeight: 3, centralSpaceWeight: 1 }
-    }
-  }));
-  assert.notDeepEqual(
-    tuned.matches[0].actions[1],
-    baseline.matches[0].actions[1]
-  );
-  assert.deepEqual(tuned.matches.map(function (match) {
-    return match.championColor;
-  }), ["white", "black"]);
+  }, /neural evaluator or Best AI/);
+  assert.equal(Tuner.normalizeOptions({}).playerId, "connection-neural-normalized-search-4-6-1000");
 });

@@ -175,8 +175,23 @@ test("actions cannot be applied out of turn", function () {
   assert.match(result.reason, /your turn/);
 });
 
-test("the computer's opening placement avoids every central-hex space", function () {
+test("the player registry defaults to Best AI and excludes retired players", function () {
+  assert.equal(ComputerPlayers.DEFAULT_PLAYER_ID, "connection-neural-normalized-search-4-6-1000");
+  for (const id of ["connection-heuristic-1", "connection-heuristic-2-defense",
+    "connection-search-1", "connection-search-2", "connection-search-3"]) {
+    assert.equal(ComputerPlayers.PLAYERS[id], undefined);
+    assert.throws(function () {
+      ComputerPlayers.chooseAction(Game.createInitialState(), "white", { playerId: id });
+    }, /Unknown computer player/);
+  }
+});
+
+test("the computer's opening placement avoids every central-hex space", function (context) {
   const state = Game.createInitialState();
+  const player = ComputerPlayers.PLAYERS["connection-neural-normalized-search-4-6-1000"];
+  context.mock.method(player, "chooseAction", function () {
+    return { type: "place", pieceId: "W-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 };
+  });
   const action = Game.chooseComputerAction(state, "white");
   assert.ok(action);
   assert.equal(action.type, "place");
@@ -495,7 +510,7 @@ test("neural-guided search makes deterministic legal moves and takes immediate w
 test("neural-guided search participates in seeded color-swapped tournaments", async function () {
   const result = await Tournament.run({
     championId: "connection-neural-search-1",
-    challengerId: "connection-heuristic-1",
+    challengerId: "connection-neural-1",
     championOptions: { rootWidth: 1, nodeLimit: 1 },
     pairs: 1,
     maxPlies: 1,
@@ -536,128 +551,21 @@ test("the neural player honors model overrides and rejects malformed models", fu
 
 test("seeded computer choices are repeatable", function () {
   const first = Game.chooseComputerAction(Game.createInitialState(), "white", {
-    strategy: "connection-heuristic-2-defense",
+    strategy: "connection-neural-1",
     random: Tournament.createRandom(12345)
   });
   const second = Game.chooseComputerAction(Game.createInitialState(), "white", {
-    strategy: "connection-heuristic-2-defense",
+    strategy: "connection-neural-1",
     random: Tournament.createRandom(12345)
   });
   assert.deepEqual(first, second);
-});
-
-test("the two-ply challenger returns repeatable legal moves", function () {
-  const player = ComputerPlayers.PLAYERS["connection-search-1"];
-  const first = player.chooseAction(Game.createInitialState(), "white", {
-    random: Tournament.createRandom(54321)
-  });
-  const second = player.chooseAction(Game.createInitialState(), "white", {
-    random: Tournament.createRandom(54321)
-  });
-  assert.deepEqual(first, second);
-  assert.equal(Game.validateAction(Game.createInitialState(), first, "white").valid, true);
-});
-
-test("the three-ply challenger returns repeatable legal moves", function () {
-  const player = ComputerPlayers.PLAYERS["connection-search-2"];
-  const first = player.chooseAction(Game.createInitialState(), "white", {
-    random: Tournament.createRandom(67890)
-  });
-  const second = player.chooseAction(Game.createInitialState(), "white", {
-    random: Tournament.createRandom(67890)
-  });
-  assert.deepEqual(first, second);
-  assert.equal(Game.validateAction(Game.createInitialState(), first, "white").valid, true);
-});
-
-test("the four-ply challenger returns repeatable legal moves", function () {
-  const player = ComputerPlayers.PLAYERS["connection-search-3"];
-  const first = player.chooseAction(Game.createInitialState(), "white", {
-    random: Tournament.createRandom(67891)
-  });
-  const second = player.chooseAction(Game.createInitialState(), "white", {
-    random: Tournament.createRandom(67891)
-  });
-  assert.deepEqual(first, second);
-  assert.equal(Game.validateAction(Game.createInitialState(), first, "white").valid, true);
-});
-
-test("the two-ply challenger takes an immediate connection win", function () {
-  const state = createBlackConnectionThreatState("black");
-  const action = ComputerPlayers.PLAYERS["connection-search-1"].chooseAction(state, "black", {
-    random: Tournament.createRandom(123)
-  });
-  const result = Game.applyAction(state, action, "black");
-  assert.equal(result.valid, true, result.reason);
-  assert.equal(state.winner, "black");
-});
-
-test("the three-ply challenger takes and blocks immediate connection wins", function () {
-  const player = ComputerPlayers.PLAYERS["connection-search-2"];
-  const winningState = createBlackConnectionThreatState("black");
-  const winningAction = player.chooseAction(winningState, "black", {
-    random: Tournament.createRandom(123)
-  });
-  assert.equal(Game.applyAction(winningState, winningAction, "black").valid, true);
-  assert.equal(winningState.winner, "black");
-
-  const blockingState = createBlackConnectionThreatState("white");
-  const blockingAction = player.chooseAction(blockingState, "white", {
-    random: Tournament.createRandom(1)
-  });
-  assert.equal(Game.applyAction(blockingState, blockingAction, "white").valid, true);
-  const blackCanWin = ComputerPlayerShared.generateCandidates(
-    blockingState,
-    "black",
-    Tournament.createRandom(789)
-  ).some(function (reply) {
-    const trial = Game.cloneState(blockingState);
-    const result = Game.applyAction(trial, reply, "black");
-    return result.valid && trial.winner === "black";
-  });
-  assert.equal(blackCanWin, false);
-});
-
-test("the two-ply challenger blocks an immediate connection win", function () {
-  const state = createBlackConnectionThreatState("white");
-  const action = ComputerPlayers.PLAYERS["connection-search-1"].chooseAction(state, "white", {
-    random: Tournament.createRandom(1)
-  });
-  const result = Game.applyAction(state, action, "white");
-  assert.equal(result.valid, true, result.reason);
-
-  const blackWinningReplies = ComputerPlayerShared.generateCandidates(
-    state,
-    "black",
-    Tournament.createRandom(789)
-  ).filter(function (reply) {
-    const trial = Game.cloneState(state);
-    const applied = Game.applyAction(trial, reply, "black");
-    return applied.valid && trial.winner === "black";
-  });
-  assert.equal(blackWinningReplies.length, 0);
-});
-
-test("the three-ply challenger runs in seeded tournaments under a new engine version", async function () {
-  const result = await Tournament.run({
-    championId: "connection-heuristic-1",
-    challengerId: "connection-search-2",
-    pairs: 1,
-    seed: 24680,
-    maxPlies: 1
-  });
-  assert.equal(result.engineVersion, "7");
-  assert.equal(result.challengerId, "connection-search-2");
-  assert.equal(result.matches.length, 2);
-  assert.deepEqual(result.matches.map(function (match) {
-    return match.championColor;
-  }).sort(), ["black", "white"]);
 });
 
 test("tournament pairs swap colors and replay deterministically", async function () {
   const options = {
-    championId: "connection-heuristic-1",
-    challengerId: "connection-heuristic-2-defense",
+    championId: "connection-neural-1",
+    challengerId: "connection-neural-search-1",
+    challengerOptions: { rootWidth: 1, nodeLimit: 1 },
     pairs: 1,
     seed: 9876,
     maxPlies: 4

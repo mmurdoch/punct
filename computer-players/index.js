@@ -4,14 +4,9 @@
   const isNode = typeof module !== "undefined" && module.exports;
   const implementations = isNode
     ? [
-      require("./balanced.js"),
-      require("./defensive.js"),
       require("./neural.js"),
       require("./neural-search.js"),
-      require("./ai.js"),
-      require("./search.js"),
-      require("./search-2.js"),
-      require("./search-3.js")
+      require("./ai.js")
     ]
     : Object.keys(root.PunctComputerPlayerModules || {}).map(function (id) {
       return root.PunctComputerPlayerModules[id];
@@ -60,7 +55,7 @@
   }
 
   const api = {
-    DEFAULT_PLAYER_ID: "connection-heuristic-1",
+    DEFAULT_PLAYER_ID: "connection-neural-normalized-search-4-6-1000",
     PLAYERS: players,
     chooseAction: function (state, player, options) {
       options = options || {};

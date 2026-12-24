@@ -577,8 +577,8 @@
 
   async function run(options) {
     options = options || {};
-    const championId = options.championId || "connection-heuristic-1";
-    const challengerId = options.challengerId || "connection-heuristic-2-defense";
+    const championId = options.championId || "connection-neural-1";
+    const challengerId = options.challengerId || "connection-neural-search-1";
     const pairs = options.pairs === undefined ? 1 : options.pairs;
     const seed = options.seed === undefined ? 1 : options.seed;
     const maxPlies = options.maxPlies === undefined ? DEFAULT_MAX_PLIES : options.maxPlies;

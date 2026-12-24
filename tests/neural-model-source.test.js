@@ -7,7 +7,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const test = require("node:test");
 const NeuralPlayer = require("../computer-players/neural.js");
-const NeuralModelSource = require("../computer-players/neural-model-source.js");
+const NeuralModelSource = require("../neural-model-source.js");
 
 test("updates the built-in neural model source atomically", function () {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "punct-neural-model-"));

@@ -6,22 +6,6 @@ const { Worker } = require("node:worker_threads");
 const Tournament = require("./tournament.js");
 const NeuralPlayer = require("./computer-players/neural.js");
 
-const DEFAULT_WEIGHTS = {
-  "connection-heuristic-1": {
-    opponentWeight: 1,
-    centralSpaceWeight: 0.08,
-    ownConnectionWeight: 1,
-    mobilityWeight: 0,
-    stackingWeight: 0
-  },
-  "connection-heuristic-2-defense": {
-    opponentWeight: 1.25,
-    centralSpaceWeight: 0.25,
-    ownConnectionWeight: 1,
-    mobilityWeight: 0,
-    stackingWeight: 0
-  }
-};
 const MAX_TRIALS = 100;
 const MAX_PAIRS = 50;
 const MAX_WORKERS = 50;
@@ -40,7 +24,7 @@ function parseInteger(value, name, minimum, maximum) {
 
 function parseArgs(args) {
   const options = {
-    playerId: "connection-heuristic-1",
+    playerId: GAME_PLAYER_ID,
     trials: 8,
     pairs: 2,
     workerCount: DEFAULT_WORKERS,
@@ -79,10 +63,9 @@ function parseArgs(args) {
 
 function normalizeOptions(options) {
   options = options || {};
-  const playerId = options.playerId || "connection-heuristic-1";
-  if (playerId !== NEURAL_PLAYER_ID && playerId !== GAME_PLAYER_ID &&
-      !Object.prototype.hasOwnProperty.call(DEFAULT_WEIGHTS, playerId)) {
-    throw new Error("Choose a connection heuristic or the neural evaluator or Best AI to tune.");
+  const playerId = options.playerId || GAME_PLAYER_ID;
+  if (playerId !== NEURAL_PLAYER_ID && playerId !== GAME_PLAYER_ID) {
+    throw new Error("Choose the neural evaluator or Best AI to tune.");
   }
   const trials = options.trials === undefined ? 8 : options.trials;
   const pairs = options.pairs === undefined ? 2 : options.pairs;
@@ -93,9 +76,6 @@ function normalizeOptions(options) {
   const maxPlies = options.maxPlies === undefined
     ? Tournament.DEFAULT_MAX_PLIES
     : options.maxPlies;
-  if (trials === null && playerId !== NEURAL_PLAYER_ID && playerId !== GAME_PLAYER_ID) {
-    throw new Error("Continuous tuning is only available for the neural evaluator or Best AI.");
-  }
   if (trials !== null &&
       (!Number.isInteger(trials) || trials < 1 || trials > MAX_TRIALS)) {
     throw new Error("trials must be an integer from 1 to " + MAX_TRIALS + ".");
@@ -122,46 +102,6 @@ function normalizeOptions(options) {
     seed: seed,
     maxPlies: maxPlies
   };
-}
-
-function createCandidates(trials, seed, baselineWeights) {
-  baselineWeights = baselineWeights || DEFAULT_WEIGHTS["connection-heuristic-1"];
-  const random = Tournament.createRandom((seed ^ 0x9E3779B9) >>> 0);
-  const candidates = [Object.assign({}, baselineWeights)];
-  const seen = Object.create(null);
-  seen[
-    baselineWeights.opponentWeight + ":" +
-    baselineWeights.centralSpaceWeight + ":" +
-    baselineWeights.ownConnectionWeight
-  ] = true;
-  while (candidates.length < trials) {
-    const candidate = {
-      opponentWeight: random() * 3,
-      centralSpaceWeight: random(),
-      ownConnectionWeight: random() * 3,
-      mobilityWeight: baselineWeights.mobilityWeight,
-      stackingWeight: baselineWeights.stackingWeight
-    };
-    const key = candidate.opponentWeight.toFixed(8) + ":" +
-      candidate.centralSpaceWeight.toFixed(8) + ":" +
-      candidate.ownConnectionWeight.toFixed(8);
-    if (seen[key]) continue;
-    seen[key] = true;
-    candidates.push(candidate);
-  }
-  return candidates;
-}
-
-function changedWeights(candidate, baseline) {
-  return Object.keys(candidate).filter(function (name) {
-    return candidate[name] !== baseline[name];
-  }).map(function (name) {
-    return {
-      name: name,
-      before: baseline[name],
-      after: candidate[name]
-    };
-  });
 }
 
 function copyModel(model) {
@@ -518,36 +458,17 @@ async function tune(options) {
   const resume = options && options.resume;
   const checkpoint = resume && resume.checkpoint;
   const isGamePlayer = settings.playerId === GAME_PLAYER_ID;
-  const isNeural = settings.playerId === NEURAL_PLAYER_ID || isGamePlayer;
-  const baselineWeights = isNeural ? null
-    : checkpoint && checkpoint.baselineWeights || DEFAULT_WEIGHTS[settings.playerId];
-  const baselineModel = isNeural
-    ? NeuralPlayer.validateModel(checkpoint && checkpoint.baselineModel || options && options.baselineModel ||
-      (isGamePlayer ? Tournament.PLAYERS[GAME_PLAYER_ID].getModel() : NeuralPlayer.createInitialModel()))
-    : null;
-  let currentBaselineModel = isNeural
-    ? copyModel(checkpoint && checkpoint.currentBaselineModel || baselineModel) : null;
+  const baselineModel = NeuralPlayer.validateModel(checkpoint && checkpoint.baselineModel || options && options.baselineModel ||
+    (isGamePlayer ? Tournament.PLAYERS[GAME_PLAYER_ID].getModel() : NeuralPlayer.createInitialModel()));
+  let currentBaselineModel = copyModel(checkpoint && checkpoint.currentBaselineModel || baselineModel);
   let baselineCandidateIndex = checkpoint ? checkpoint.baselineCandidateIndex : null;
   const championId = isGamePlayer ? GAME_PLAYER_ID + "-tuning-baseline"
-    : isNeural ? "connection-neural-baseline" : settings.playerId;
+    : "connection-neural-baseline";
   const challengerId = isGamePlayer ? GAME_PLAYER_ID + "-tuning-candidate"
-    : isNeural ? NEURAL_PLAYER_ID
-    : settings.playerId === "connection-heuristic-1"
-      ? "connection-heuristic-2-defense"
-      : "connection-heuristic-1";
+    : NEURAL_PLAYER_ID;
   const isCancelled = options && options.isCancelled || function () { return false; };
   const onProgress = options && options.onProgress || function () {};
-  const neuralCandidateGenerator = isNeural
-    ? createNeuralCandidateGenerator(settings.seed, checkpoint && checkpoint.randomDraws)
-    : null;
-  const candidates = isNeural
-    ? null
-    : createCandidates(settings.trials, settings.seed, baselineWeights).map(function (weights) {
-      return {
-        weights: weights,
-        changedParameters: changedWeights(weights, baselineWeights)
-      };
-    });
+  const neuralCandidateGenerator = createNeuralCandidateGenerator(settings.seed, checkpoint && checkpoint.randomDraws);
   const results = resume ? resume.candidates.slice(-100) : [];
   let best = checkpoint ? checkpoint.best : null;
   let totalCompletedCandidates = checkpoint ? checkpoint.completedTrials : 0;
@@ -561,7 +482,7 @@ async function tune(options) {
     progress.checkpoint = {
       version: 1,
       baselineModel: baselineModel,
-      baselineWeights: baselineWeights,
+      baselineWeights: null,
       currentBaselineModel: currentBaselineModel,
       baselineCandidateIndex: baselineCandidateIndex,
       completedTrials: totalCompletedCandidates,
@@ -600,17 +521,13 @@ async function tune(options) {
 
   let index = totalCompletedCandidates;
   while (!isCancelled() && (settings.trials === null || index < settings.trials)) {
-    checkpointDraws = isNeural ? neuralCandidateGenerator.getDrawCount() : 0;
-    const candidate = isNeural
-      ? neuralCandidateGenerator.next(currentBaselineModel)
-      : candidates[index];
+    checkpointDraws = neuralCandidateGenerator.getDrawCount();
+    const candidate = neuralCandidateGenerator.next(currentBaselineModel);
     if (checkpointCandidate && JSON.stringify(checkpointCandidate) !== JSON.stringify(candidate)) {
       throw new Error("The saved candidate no longer matches the tuning sequence.");
     }
     checkpointCandidate = candidate;
-    const candidateOptions = isNeural
-      ? { model: candidate.model }
-      : { weights: candidate.weights };
+    const candidateOptions = { model: candidate.model };
     candidateStartedAt = Date.now() - (checkpoint && index === checkpoint.completedTrials
       ? checkpoint.elapsedMs : 0);
     const candidateMatches = checkpointGames.map(function (entry) { return entry.match; });
@@ -694,9 +611,7 @@ async function tune(options) {
     const tournamentOptions = {
       championId: championId,
       challengerId: challengerId,
-      championOptions: isNeural
-        ? { model: copyModel(currentBaselineModel) }
-        : { weights: baselineWeights },
+      championOptions: { model: copyModel(currentBaselineModel) },
       challengerOptions: candidateOptions,
       pairs: settings.pairs,
       seed: settings.seed,
@@ -816,34 +731,27 @@ async function tune(options) {
       }),
       promoted: false
     };
-    if (isNeural) {
-      result.model = candidate.model;
-      result.mutations = candidate.mutations;
-    }
-    else result.weights = candidate.weights;
-    if (isNeural) {
-      if (score.value > 0.5) {
-        result.promoted = true;
-        best = result;
-        currentBaselineModel = copyModel(candidate.model);
-        baselineCandidateIndex = index;
-        if (typeof options.onImprovement === "function") {
-          options.onImprovement({
-            playerId: settings.playerId,
-            candidateIndex: index,
-            score: score,
-            model: copyModel(currentBaselineModel)
-          });
-        }
-      }
-      if (!best || (!best.promoted && score.value > best.score.value)) best = result;
-    } else if (!best || score.value > best.score.value) {
+    result.model = candidate.model;
+    result.mutations = candidate.mutations;
+    if (score.value > 0.5) {
+      result.promoted = true;
       best = result;
+      currentBaselineModel = copyModel(candidate.model);
+      baselineCandidateIndex = index;
+      if (options && typeof options.onImprovement === "function") {
+        options.onImprovement({
+          playerId: settings.playerId,
+          candidateIndex: index,
+          score: score,
+          model: copyModel(currentBaselineModel)
+        });
+      }
     }
+    if (!best || (!best.promoted && score.value > best.score.value)) best = result;
     results.push(result);
     if (results.length > 100) results.shift();
     totalCompletedCandidates += 1;
-    checkpointDraws = isNeural ? neuralCandidateGenerator.getDrawCount() : 0;
+    checkpointDraws = neuralCandidateGenerator.getDrawCount();
     checkpointGames = [];
     checkpointActiveGames = [];
     checkpointCandidate = null;
@@ -863,8 +771,7 @@ async function tune(options) {
   const result = {
     playerId: settings.playerId,
     opponentId: championId,
-    opponentName: isGamePlayer ? "Best AI tuning baseline"
-      : isNeural ? "Neural evaluator baseline" : Tournament.PLAYERS[championId].name,
+    opponentName: isGamePlayer ? "Best AI tuning baseline" : "Neural evaluator baseline",
     seed: settings.seed,
     pairsPerCandidate: settings.pairs,
     workerCount: settings.workerCount,
@@ -875,8 +782,7 @@ async function tune(options) {
     best: best,
     candidates: results
   };
-  if (isNeural) result.baselineModel = baselineModel;
-  else result.baselineWeights = baselineWeights;
+  result.baselineModel = baselineModel;
   return result;
 }
 
@@ -907,10 +813,8 @@ if (require.main === module) {
 }
 
 module.exports = {
-  DEFAULT_WEIGHTS: DEFAULT_WEIGHTS,
   parseArgs: parseArgs,
   normalizeOptions: normalizeOptions,
-  createCandidates: createCandidates,
   createNeuralCandidates: createNeuralCandidates,
   createNeuralCandidateGenerator: createNeuralCandidateGenerator,
   scoreMatches: scoreMatches,

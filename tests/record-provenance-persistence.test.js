@@ -76,7 +76,7 @@ test("SQLite record API preserves decision provenance through save, read, and in
   response = await fetch(base + "/api/tournaments", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      championId: "connection-heuristic-1", challengerId: "connection-neural-1",
+      championId: "connection-neural-best", challengerId: "connection-neural-1",
       pairs: 1, seed: 3, maxPlies: 1, workerCount: 1
     })
   });

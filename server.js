@@ -12,8 +12,7 @@ globalThis.PunctGame = Game;
 const Tournament = require("./tournament.js");
 const WeightTuner = require("./tune-weights.js");
 const NeuralPlayer = require("./computer-players/neural.js");
-const NeuralModelSource = require("./computer-players/neural-model-source.js");
-const ExperimentWorkflow = require("./experiment-workflow.js");
+const NeuralModelSource = require("./neural-model-source.js");
 const { DatabaseSync } = require("node:sqlite");
 
 const ROOT = __dirname;
@@ -28,10 +27,6 @@ const STATIC_FILES = {
   "/": "index.html",
   "/index.html": "index.html",
   "/ai-comparison.html": "ai-comparison.html",
-  "/ai-tuning.html": "ai-tuning.html",
-  "/ai-tuning.js": "ai-tuning.js",
-  "/ai-tuning-plan.html": "ai-tuning-plan.html",
-  "/ai-tuning-phases.html": "ai-tuning-phases.html",
   "/ai-player.html": "ai-player.html",
   "/best-ai.html": "ai-player.html",
   "/neural-network.html": "neural-network.html",
@@ -39,15 +34,10 @@ const STATIC_FILES = {
   "/app.js": "app.js",
   "/comparison.js": "comparison.js",
   "/neural-network.js": "neural-network.js",
-  "/computer-players/balanced.js": "computer-players/balanced.js",
-  "/computer-players/defensive.js": "computer-players/defensive.js",
   "/computer-players/index.js": "computer-players/index.js",
   "/computer-players/neural.js": "computer-players/neural.js",
   "/computer-players/neural-search.js": "computer-players/neural-search.js",
   "/computer-players/ai.js": "computer-players/ai.js",
-  "/computer-players/search.js": "computer-players/search.js",
-  "/computer-players/search-2.js": "computer-players/search-2.js",
-  "/computer-players/search-3.js": "computer-players/search-3.js",
   "/computer-players/shared.js": "computer-players/shared.js",
   "/game.js": "game.js",
   "/game-search-worker.js": "game-search-worker.js",
@@ -138,14 +128,6 @@ database.exec(`
   CREATE TABLE IF NOT EXISTS app_settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS experiment_workflows (
-    id TEXT PRIMARY KEY,
-    started_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    status TEXT NOT NULL,
-    state_json TEXT NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS tuning_jobs (
@@ -364,15 +346,6 @@ function getActiveNeuralConfiguration() {
     throw new Error("Unexpected search settings for the neural evaluator.");
   }
   return { model: getNeuralModel(), playerId: configuration.playerId, search: configuration.search };
-}
-
-function saveActiveNeuralConfiguration(configuration) {
-  saveNeuralModel(configuration.model);
-  database.prepare(`
-    INSERT INTO app_settings (key, value) VALUES ('neural_player', ?)
-    ON CONFLICT(key) DO UPDATE SET value = excluded.value
-  `).run(JSON.stringify({ playerId: configuration.playerId, search: configuration.search }));
-  getActiveNeuralConfiguration();
 }
 
 function updateNeuralModelSource(model) {
@@ -907,6 +880,10 @@ function tuningJobResponse(job) {
 }
 
 function getTuningResumeData(job) {
+  if (!["connection-neural-1", "connection-neural-normalized-search-4-6-1000"]
+    .includes(job.options.playerId)) {
+    throw new Error("This tuning run used a retired player and cannot be resumed.");
+  }
   if (job.status !== "interrupted") throw new Error("Only interrupted tuning jobs can be resumed.");
   const progress = job.progress;
   let checkpoint = progress.checkpoint;
@@ -989,34 +966,19 @@ function getTuningResumeData(job) {
     if (seen.has(key)) throw new Error("The saved tuning checkpoint contains duplicate games.");
     seen.add(key);
   });
-  if (job.options.playerId === "connection-neural-1" ||
-      job.options.playerId === "connection-neural-normalized-search-4-6-1000") {
-    NeuralPlayer.validateModel(checkpoint.baselineModel);
-    NeuralPlayer.validateModel(checkpoint.currentBaselineModel);
-    if (job.options.playerId === "connection-neural-normalized-search-4-6-1000") {
-      const current = JSON.stringify(getBestAiModel());
-      if (current !== JSON.stringify(checkpoint.baselineModel) &&
-          current !== JSON.stringify(checkpoint.currentBaselineModel)) {
-        throw new Error("Best AI changed since this tuning run started; start a new run instead.");
-      }
+  NeuralPlayer.validateModel(checkpoint.baselineModel);
+  NeuralPlayer.validateModel(checkpoint.currentBaselineModel);
+  if (job.options.playerId === "connection-neural-normalized-search-4-6-1000") {
+    const current = JSON.stringify(getBestAiModel());
+    if (current !== JSON.stringify(checkpoint.baselineModel) &&
+        current !== JSON.stringify(checkpoint.currentBaselineModel)) {
+      throw new Error("Best AI changed since this tuning run started; start a new run instead.");
     }
-  } else if (!checkpoint.baselineWeights) {
-    throw new Error("The saved tuning checkpoint is missing its baseline weights.");
   }
   if (checkpoint.candidate) {
-    const expected = checkpoint.currentBaselineModel
-      ? WeightTuner.createNeuralCandidateGenerator(job.options.seed, checkpoint.randomDraws)
-        .next(checkpoint.currentBaselineModel)
-      : {
-        weights: WeightTuner.createCandidates(
-          job.options.trials, job.options.seed, checkpoint.baselineWeights
-        )[checkpoint.completedTrials]
-      };
-    if (checkpoint.currentBaselineModel) {
-      if (JSON.stringify(expected) !== JSON.stringify(checkpoint.candidate)) {
-        throw new Error("The saved candidate no longer matches the tuning sequence.");
-      }
-    } else if (JSON.stringify(expected.weights) !== JSON.stringify(checkpoint.candidate.weights)) {
+    const expected = WeightTuner.createNeuralCandidateGenerator(job.options.seed, checkpoint.randomDraws)
+      .next(checkpoint.currentBaselineModel);
+    if (JSON.stringify(expected) !== JSON.stringify(checkpoint.candidate)) {
       throw new Error("The saved candidate no longer matches the tuning sequence.");
     }
   }
@@ -1145,7 +1107,7 @@ function createTuningJob(options, persistImprovements, restored) {
       latestResult: null,
       checkpoint: {
         version: 1, baselineModel: baselineModel,
-        baselineWeights: baselineModel ? null : WeightTuner.DEFAULT_WEIGHTS[normalized.playerId],
+        baselineWeights: null,
         currentBaselineModel: baselineModel, baselineCandidateIndex: null, completedTrials: 0,
         randomDraws: 0, best: null, candidate: null, games: [], inProgressGames: [], elapsedMs: 0
       }
@@ -1283,11 +1245,6 @@ function requestTuningCancellation(id) {
   persistTuningJob(job);
   return true;
 }
-
-const experimentManager = ExperimentWorkflow.createManager(database, getNeuralModel, {
-  getActiveConfiguration: getActiveNeuralConfiguration,
-  saveActiveConfiguration: saveActiveNeuralConfiguration
-});
 
 function parseJson(value, fallback) {
   if (value === null || value === undefined) return fallback;
@@ -1635,9 +1592,9 @@ function importLegacyTournaments(tournaments) {
     const id = "legacy-" + crypto.createHash("sha256")
       .update(startedAt + ":" + String(oldTournament.seed) + ":" + String(tournamentIndex))
       .digest("hex").slice(0, 24);
-    const championId = Tournament.PLAYERS[oldTournament.championId]
+    const championId = typeof oldTournament.championId === "string" && oldTournament.championId
       ? oldTournament.championId : "connection-heuristic-1";
-    const challengerId = Tournament.PLAYERS[oldTournament.challengerId]
+    const challengerId = typeof oldTournament.challengerId === "string" && oldTournament.challengerId
       ? oldTournament.challengerId : "connection-heuristic-2-defense";
     if (championId === challengerId) return;
     const pairs = Number.isInteger(oldTournament.pairs) && oldTournament.pairs > 0
@@ -1768,51 +1725,6 @@ async function handleApi(request, response, url) {
   if (request.method === "GET" && pathname === "/api/health") {
     sendJson(response, 200, { ok: true, database: path.basename(DB_PATH) });
     return;
-  }
-  if (request.method === "POST" && pathname === "/api/experiment-workflow") {
-    const body = await readJson(request);
-    if (body.workerCount === undefined) body.workerCount = getPreferredWorkerCount();
-    const job = experimentManager.create(body);
-    sendJson(response, 202, experimentManager.view(job));
-    return;
-  }
-  if (request.method === "GET" && pathname === "/api/experiment-workflow") {
-    const job = experimentManager.latest();
-    sendJson(response, 200, { workflow: job ? experimentManager.view(job) : null });
-    return;
-  }
-  if (pathname.startsWith("/api/experiment-workflow/")) {
-    const parts = pathname.slice("/api/experiment-workflow/".length).split("/");
-    const job = experimentManager.get(decodeURIComponent(parts[0]));
-    if (!job) {
-      sendJson(response, 404, { error: "Experiment workflow not found." });
-      return;
-    }
-    if (request.method === "GET" && parts.length === 1) {
-      sendJson(response, 200, experimentManager.view(job));
-      return;
-    }
-    if (request.method === "GET" && parts.length === 2 && parts[1] === "evidence") {
-      sendJson(response, 200, job);
-      return;
-    }
-    if (request.method === "GET" && parts.length === 2 && parts[1] === "candidate-model") {
-      if (!job.finalist) {
-        sendJson(response, 404, { error: "No finalist has been selected." });
-      } else {
-        sendJson(response, 200, {
-          label: job.finalist.label, model: job.finalist.model,
-          playerId: job.finalist.playerId, search: job.finalist.search
-        });
-      }
-      return;
-    }
-    if (request.method === "POST" && parts.length === 2 &&
-        ["pause", "resume", "restart", "rollback"].includes(parts[1])) {
-      const updated = experimentManager.action(job, parts[1]);
-      sendJson(response, 202, experimentManager.view(updated));
-      return;
-    }
   }
   if (request.method === "GET" && pathname === "/api/records") {
     sendJson(response, 200, listRecords(url.searchParams));
