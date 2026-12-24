@@ -110,10 +110,10 @@
               </select>
             </label>
           </div>
-          <p class="setup-note">Changing a player starts a new game.</p>
+          <p class="setup-note">Changing a player starts a new game, except after loading a game state.</p>
           <details class="game-state-tools">
             <summary>Share or load game state</summary>
-            <p class="setup-note">Paste a game-state JSON to load it on the board. Loading archives the current game and sets both players to human.</p>
+            <p class="setup-note">Paste a game-state JSON to load it on the board. Loading archives the current game and keeps the selected players.</p>
             <textarea id="game-state-text" class="select-input" rows="5" aria-label="Game state JSON"></textarea>
             <div class="action-buttons">
               <button class="button button-quiet" id="copy-game-state" type="button">Copy current state</button>

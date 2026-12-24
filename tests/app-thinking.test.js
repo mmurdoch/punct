@@ -303,6 +303,99 @@ test("shared game states load on the playable board and can be copied", async fu
   assert.equal(copied.random, undefined);
 });
 
+test("loading keeps selected players and schedules the AI from the imported position", async function () {
+  const app = createApp();
+  const black = app.elements.get("black-player");
+  black.value = "ai";
+  black.events.change();
+  const action = {
+    type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0
+  };
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState([action]));
+  app.elements.get("load-game-state").events.click();
+  assert.equal(app.elements.get("white-player").value, "human");
+  assert.equal(black.value, "ai");
+  assert.equal(app.elements.get("history-count").textContent, "1");
+  assert.equal(app.elements.get("ai-thinking").hidden, false);
+  const turn = app.runTimer();
+  assert.equal(app.workers[0].message.player, "black");
+  assert.equal(app.workers[0].message.state.moveCount, 1);
+  const reply = {
+    type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0
+  };
+  app.workers[0].onmessage({ data: { action: reply } });
+  await turn;
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.equal(app.elements.get("history-count").textContent, "2");
+  assert.equal(app.elements.get("turn-title").textContent, "White to move");
+  const record = app.records[app.records.length - 1];
+  assert.equal(record.mode, "human-ai");
+  assert.match(record.players.black, /Best AI/);
+  assert.equal(record.actions[1].controller, "computer");
+});
+
+test("changing players after loading preserves the game and cancels stale AI moves", async function () {
+  const app = createApp();
+  const black = app.elements.get("black-player");
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState([{
+    type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0
+  }], 123));
+  app.elements.get("load-game-state").events.click();
+  black.value = "ai";
+  black.events.change();
+  assert.equal(app.elements.get("history-count").textContent, "1");
+  assert.equal(app.elements.get("ai-thinking").hidden, false);
+  const turn = app.runTimer();
+  const reply = {
+    type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0
+  };
+  app.workers[0].onmessage({ data: { action: reply } });
+  black.value = "human";
+  black.events.change();
+  await turn;
+  assert.equal(app.elements.get("history-count").textContent, "1");
+  assert.equal(app.elements.get("human-thinking").hidden, false);
+  assert.equal(app.elements.get("turn-title").textContent, "Black to move");
+  await app.elements.get("copy-game-state").events.click();
+  assert.equal(Game.loadGameState(JSON.parse(app.clipboard())).moveCount, 1);
+  assert.equal(JSON.parse(app.clipboard()).random.state, 123);
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  const record = app.records[app.records.length - 1];
+  assert.equal(record.mode, "human-human");
+  assert.equal(record.aiVersion, null);
+  assert.equal(record.players.black, "human");
+  assert.equal(record.actions.length, 1);
+  app.elements.get("new-game-top").events.click();
+  assert.equal(app.elements.get("history-count").textContent, "0");
+  app.elements.get("reserve-list").children[0].events.click();
+  app.elements.get("board").events.click({
+    target: { closest: function () { return { getAttribute: function () { return "-5,0"; } }; } }
+  });
+  app.elements.get("confirm-action").events.click();
+  assert.equal(app.elements.get("history-count").textContent, "1");
+  black.value = "ai";
+  black.events.change();
+  assert.equal(app.elements.get("history-count").textContent, "0");
+  assert.equal(app.elements.get("turn-title").textContent, "White to move");
+});
+
+test("changing a loaded game's player terminates an active AI search", async function () {
+  const app = createApp();
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState([]));
+  app.elements.get("load-game-state").events.click();
+  const white = app.elements.get("white-player");
+  white.value = "ai";
+  white.events.change();
+  const turn = app.runTimer();
+  white.value = "human";
+  white.events.change();
+  await turn;
+  assert.equal(app.workers[0].terminated, true);
+  assert.equal(app.elements.get("human-thinking").hidden, false);
+  assert.equal(app.elements.get("history-count").textContent, "0");
+  assert.doesNotMatch(app.elements.get("status-message").textContent, /No legal action/);
+});
+
 test("a game copied from history loads on the playable board", async function () {
   const elements = new Map();
   function element() {

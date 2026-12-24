@@ -76,9 +76,11 @@
   let thinkingTimer = null;
   let aiPaused = false;
   let cancelSearch = null;
+  let searchGeneration = 0;
   let resultDismissed = false;
   let gameStateRandom = null;
   let liveSnapshot = null;
+  let loadedGame = false;
 
   function isGameOver() {
     return !!state.result;
@@ -716,22 +718,25 @@
     });
   }
 
-  function makeGameRecord() {
-    const now = new Date().toISOString();
+  function updateRecordPlayers(record) {
     const computerIds = ["white", "black"].filter(isComputer).map(function (player) {
       return player + ":" + SAVED_FINALIST_ID;
     });
-    return {
+    record.aiVersion = computerIds.length ? computerIds.join(", ") : null;
+    record.mode = gameMode();
+    record.players = {
+      white: isComputer("white") ? "computer (" + ComputerPlayers.PLAYERS[SAVED_FINALIST_ID].name + ")" : "human",
+      black: isComputer("black") ? "computer (" + ComputerPlayers.PLAYERS[SAVED_FINALIST_ID].name + ")" : "human"
+    };
+  }
+
+  function makeGameRecord() {
+    const now = new Date().toISOString();
+    const record = {
       schemaVersion: 1,
       id: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10),
       ruleset: "standard",
       engineVersion: "2",
-      aiVersion: computerIds.length ? computerIds.join(", ") : null,
-      mode: gameMode(),
-      players: {
-        white: isComputer("white") ? "computer (" + ComputerPlayers.PLAYERS[SAVED_FINALIST_ID].name + ")" : "human",
-        black: isComputer("black") ? "computer (" + ComputerPlayers.PLAYERS[SAVED_FINALIST_ID].name + ")" : "human"
-      },
       startedAt: now,
       endedAt: null,
       status: "in-progress",
@@ -739,6 +744,8 @@
       actions: [],
       outcome: null
     };
+    updateRecordPlayers(record);
+    return record;
   }
 
   function getRecordWinMethod(outcome) {
@@ -883,7 +890,10 @@
         if (error) reject(error);
         else resolve(action);
       }
-      cancelSearch = function () { finish(null, null); };
+      cancelSearch = function () {
+        searchGeneration += 1;
+        finish(null, null);
+      };
       worker.onmessage = function (event) {
         if (event.data.error) finish(new Error(event.data.error));
         else finish(null, event.data.action);
@@ -935,17 +945,18 @@
       aiTimer = null;
       const currentState = state;
       const player = state.turn;
+      const generation = searchGeneration;
       let action;
       try {
         action = await chooseFinalistAction(state, player);
       } catch (error) {
-        if (state !== currentState || state.turn !== player || aiPaused) return;
+        if (generation !== searchGeneration || state !== currentState || state.turn !== player || aiPaused) return;
         stopThinking();
         render();
         updateStatus("Computer move failed: " + error.message);
         return;
       }
-      if (state !== currentState || state.turn !== player || aiPaused) return;
+      if (generation !== searchGeneration || state !== currentState || state.turn !== player || aiPaused) return;
       stopThinking();
       if (!action) {
         render();
@@ -978,6 +989,7 @@
     aiPaused = false;
     resultDismissed = false;
     gameStateRandom = null;
+    loadedGame = false;
     players = { white: elements.whitePlayer.value, black: elements.blackPlayer.value };
     state = Game.createInitialState();
     currentRecord = makeGameRecord();
@@ -990,6 +1002,25 @@
     activeAction = null;
     history = [];
     updateStatus("White moves first. Place a piece outside the central hexagon.");
+    render();
+    scheduleComputerTurn();
+  }
+
+  function changePlayers() {
+    if (!loadedGame) {
+      newGame();
+      return;
+    }
+    searchGeneration += 1;
+    if (aiTimer) window.clearTimeout(aiTimer);
+    aiTimer = null;
+    if (cancelSearch) cancelSearch();
+    stopThinking();
+    aiPaused = false;
+    players = { white: elements.whitePlayer.value, black: elements.blackPlayer.value };
+    updateRecordPlayers(currentRecord);
+    if (currentRecord.actions.length) persistRecords();
+    activeAction = null;
     render();
     scheduleComputerTurn();
   }
@@ -1041,10 +1072,8 @@
     stopThinking();
     aiPaused = false;
     resultDismissed = false;
-    elements.whitePlayer.value = "human";
-    elements.blackPlayer.value = "human";
-    players = { white: "human", black: "human" };
     state = importedState;
+    loadedGame = true;
     gameStateRandom = snapshot.random || null;
     currentRecord = makeGameRecord();
     currentRecord.actions = importedActions;
@@ -1063,7 +1092,7 @@
     }
     if (currentRecord.actions.length) persistRecords();
     activeAction = null;
-    elements.gameStateStatus.textContent = "Game state loaded. Both players are human.";
+    elements.gameStateStatus.textContent = "Game state loaded.";
     render();
     scheduleComputerTurn();
   }
@@ -1119,10 +1148,11 @@
   elements.copyLiveGameState.addEventListener("click", copyGameState);
   elements.loadGameState.addEventListener("click", loadGameState);
   elements.playAgain.addEventListener("click", newGame);
-  elements.whitePlayer.addEventListener("change", newGame);
-  elements.blackPlayer.addEventListener("change", newGame);
+  elements.whitePlayer.addEventListener("change", changePlayers);
+  elements.blackPlayer.addEventListener("change", changePlayers);
   elements.aiControl.addEventListener("click", function () {
     aiPaused = !aiPaused;
+    searchGeneration += 1;
     if (aiTimer) window.clearTimeout(aiTimer);
     aiTimer = null;
     if (cancelSearch) cancelSearch();
