@@ -241,7 +241,7 @@
     "outputBias": 0
   };
 
-  const CODE_VERSION = "best-ai-implementation-1";
+  const CODE_VERSION = "best-ai-implementation-2";
 
   function getSearchParameters(options) {
     options = options || {};

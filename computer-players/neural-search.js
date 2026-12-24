@@ -272,28 +272,70 @@
       if (safe && (forcingThreat = analyzeThreat(best.state)).status === "confirmed") {
         threatChecks.push({ action: best.action, result: forcingThreat });
         const attack = forcingThreat.attack;
-        const rotations = [];
-        for (const offset of [1, 5, 2, 4, 3]) {
-          const action = {
-            type: best.action.type,
-            pieceId: best.action.pieceId,
-            anchor: best.action.anchor,
-            orientation: (best.action.orientation + offset) % 6
-          };
-          if (!Game.validateAction(state, action, player).valid) continue;
-          const trial = Game.cloneState(state);
-          const applied = Game.applyAction(trial, action, player);
-          if (!applied.valid) throw new Error("Validated alternative became invalid: " + applied.reason);
-          rotations.push({ action: action, state: trial });
+        const legal = Shared.generateCandidates(state, player, random, true);
+        const ordered = legal.filter(function (action) { return action.type === "move"; })
+          .concat(legal.filter(function (action) { return action.type === "place"; }));
+        const hypothetical = Game.cloneState(state);
+        hypothetical.turn = best.state.turn;
+        const immediateThreat = Shared.findImmediateWinningAction(hypothetical, hypothetical.turn);
+        const threatCells = immediateThreat && immediateThreat.pieceId && immediateThreat.anchor
+          ? new Set(Game.translateCells(
+            immediateThreat.anchor, Game.getDefinition(immediateThreat.pieceId), immediateThreat.orientation
+          ))
+          : new Set();
+        const targeted = ordered.filter(function (action) {
+          return Game.translateCells(action.anchor, Game.getDefinition(action.pieceId), action.orientation)
+            .some(function (cell) { return threatCells.has(cell); });
+        });
+
+        function diversify(moves) {
+          const first = [];
+          const rest = [];
+          const groups = new Set();
+          moves.forEach(function (move) {
+            const action = move.action;
+            const key = [action.pieceId, action.anchor.q, action.anchor.r].join(":");
+            if (groups.has(key)) rest.push(move);
+            else {
+              groups.add(key);
+              first.push(move);
+            }
+          });
+          return first.concat(rest);
         }
+
+        const sources = [
+          diversify(targeted.map(function (action) { return { action: action }; })),
+          diversify(candidates),
+          diversify(ordered.map(function (action) { return { action: action }; }))
+        ];
+        const offsets = [0, 0, 0];
         const seen = new Set([JSON.stringify(best.action)]);
         let considered = 0;
-        for (const move of rotations.concat(candidates)) {
+        let analyzed = 0;
+        while (considered < 64) {
+          let move = null;
+          for (let source = 0; source < sources.length; source += 1) {
+            const index = (considered + source) % sources.length;
+            while (offsets[index] < sources[index].length) {
+              const candidate = sources[index][offsets[index]++];
+              if (!seen.has(JSON.stringify(candidate.action))) {
+                move = candidate;
+                break;
+              }
+            }
+            if (move) break;
+          }
+          if (!move) break;
           const key = JSON.stringify(move.action);
-          if (seen.has(key)) continue;
           seen.add(key);
           considered += 1;
-          if (considered > 8) break;
+          if (!move.state) {
+            const trial = Game.cloneState(state);
+            const applied = Game.applyAction(trial, move.action, player);
+            if (!applied.valid) throw new Error("Generated invalid alternative: " + applied.reason);
+            move.state = trial;
+          }
           if (!isSafe(move)) continue;
           if (move.state.result) {
             decisionReason = "avoided-confirmed-fork";
@@ -308,6 +350,8 @@
             });
             continue;
           }
+          if (analyzed >= 8) break;
+          analyzed += 1;
           const alternative = analyzeThreat(move.state);
           threatChecks.push({ action: move.action, result: alternative });
           if (alternative.status !== "confirmed") {

@@ -90,7 +90,7 @@ test("search avoids a proven fork when another immediately safe move is availabl
   let allLose = false;
   let alternativeLosesImmediately = false;
   context.mock.method(Shared, "findImmediateWinningAction", function (state) {
-    return state.lastAction && state.lastAction.anchor.r === -3 && alternativeLosesImmediately
+    return state.lastAction && state.lastAction.anchor.r !== 0 && alternativeLosesImmediately
       ? { type: "win" } : null;
   });
   context.mock.method(Shared, "analyzeForcingWinningAction", function (state) {
@@ -222,6 +222,80 @@ test("search avoids the reported fork when an alternative is available", functio
   apply(position, action);
   apply(position, reportedActions[22]);
   assert.equal(Shared.hasUnavoidableImmediateWin(position, "white"), false);
+});
+
+function recentReportedPosition() {
+  const actions = [
+    ["W-line-end-0", 3, 0, 0], ["B-angle-end-a-0", 6, -1, 1],
+    ["W-angle-end-a-0", 5, -1, 5], ["B-line-end-0", 4, 1, 3],
+    ["W-line-end-1", 7, -1, 1], ["B-line-middle-0", -1, 4, 5],
+    ["W-line-end-2", 3, -3, 1], ["B-angle-end-a-1", 2, -3, 4],
+    ["W-line-end-3", 4, -4, 4], ["B-line-end-1", 3, -6, 4],
+    ["W-line-middle-0", -2, -2, 0], ["B-angle-middle-0", -3, 6, 0],
+    ["W-line-middle-1", -5, -2, 0], ["B-angle-end-a-0", 4, 1, 4, "move"],
+    ["W-angle-end-a-1", 5, -4, 0], ["B-triangle-0", 5, 1, 0],
+    ["W-triangle-0", 4, -3, 0], ["B-angle-end-a-0", 5, 1, 5, "move"],
+    ["W-angle-end-b-0", -8, 1, 1], ["B-line-end-2", -8, 6, 0],
+    ["W-angle-end-b-1", 8, -2, 0]
+  ].map(function ([pieceId, q, r, orientation, type]) {
+    return { type: type || "place", pieceId: pieceId, anchor: { q: q, r: r }, orientation: orientation };
+  });
+  return Game.loadGameState(Game.createGameState(actions));
+}
+
+const recentChosen = {
+  type: "move", pieceId: "B-angle-end-a-1", anchor: { q: 2, r: -2 }, orientation: 4
+};
+const recentAttack = {
+  type: "place", pieceId: "W-angle-middle-0", anchor: { q: 1, r: -3 }, orientation: 2
+};
+const recentDefense = {
+  type: "move", pieceId: "B-line-middle-0", anchor: { q: -1, r: -1 }, orientation: 2
+};
+
+test("search investigates an unsampled defense in the reported game", function (context) {
+  const position = recentReportedPosition();
+  const chosenState = Game.cloneState(position);
+  apply(chosenState, recentChosen);
+  const features = Shared.extractPositionFeatures(chosenState, "black");
+  context.mock.method(Shared, "rankActions", function (state) {
+    return state === position ? [{ action: recentChosen, state: chosenState, features: features }] : [];
+  });
+  context.mock.method(Shared, "analyzeForcingWinningAction", function (state) {
+    return state === chosenState
+      ? { status: "confirmed", attack: recentAttack, checked: 1, total: 1 }
+      : { status: "unknown", attack: null, checked: 16, total: 100 };
+  });
+  let diagnostics;
+  const action = ComputerPlayers.PLAYERS["connection-neural-search-1"].chooseAction(position, "black", {
+    random: Tournament.createRandom(1), rootWidth: 1, searchDepth: 2, nodeLimit: 1,
+    checkImmediateDefenses: true, checkForcingThreats: true,
+    onDecision: function (summary) { diagnostics = summary; }
+  });
+  assert.deepEqual(action, recentDefense);
+  assert.equal(diagnostics.reason, "avoided-confirmed-fork");
+  assert.equal(diagnostics.forcingThreat.status, "unknown");
+  apply(position, action);
+  assert.equal(Shared.findImmediateWinningAction(position, "white"), null);
+  assert.equal(Game.validateAction(position, recentAttack, "white").valid, false);
+});
+
+test("Best AI investigates the reported game's defense with its recorded seed", {
+  skip: exhaustiveOnly
+}, function () {
+  const position = recentReportedPosition();
+  let diagnostics;
+  const action = ComputerPlayers.PLAYERS["connection-neural-normalized-search-4-6-1000"]
+    .chooseAction(position, "black", {
+      random: Tournament.createRandom(2989793290),
+      onDecision: function (summary) { diagnostics = summary; }
+    });
+  assert.deepEqual(action, recentDefense);
+  assert.equal(diagnostics.reason, "avoided-confirmed-fork");
+  assert.equal(diagnostics.forcingThreat.status, "unknown");
+  apply(position, action);
+  assert.equal(Shared.findImmediateWinningAction(position, "white"), null);
+  assert.equal(Game.validateAction(position, recentAttack, "white").valid, false);
 });
 
 test("Best AI avoids the reported fork in the replayed game", { skip: exhaustiveOnly }, function () {
