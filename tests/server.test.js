@@ -608,8 +608,8 @@ test("player tuning results survive server restart, including interrupted progre
     assert.equal(response.status, 202);
     return (await response.json()).id;
   }
-  async function waitForJob(baseUrl, id, predicate) {
-    const deadline = Date.now() + 90000;
+  async function waitForJob(baseUrl, id, predicate, timeoutMs) {
+    const deadline = Date.now() + (timeoutMs || 90000);
     while (Date.now() < deadline) {
       const job = await (await fetch(baseUrl + "/api/tuning/" + id)).json();
       if (predicate(job)) return job;
@@ -712,10 +712,63 @@ test("player tuning results survive server restart, including interrupted progre
   await waitForJob(baseUrl, interruptedId, function (job) {
     return job.progress.completedTrials > interruptedAgain.progress.completedTrials;
   });
-  await fetch(baseUrl + "/api/tuning/" + interruptedId, { method: "DELETE" });
-  await waitForJob(baseUrl, interruptedId, function (job) {
-    return job.status === "cancelled";
+  const pauseResponse = await fetch(baseUrl + "/api/tuning/" + interruptedId + "/pause", { method: "POST" });
+  assert.equal(pauseResponse.status, 202);
+  const paused = await waitForJob(baseUrl, interruptedId, function (job) {
+    return job.status === "paused";
   });
+  assert.equal(paused.canResume, true, paused.resumeError);
+  await new Promise(function (resolve) { setTimeout(resolve, 100); });
+  assert.deepEqual((await (await fetch(baseUrl + "/api/tuning/" + interruptedId)).json()).progress, paused.progress);
+  await stopServer();
+  baseUrl = await startServer();
+  const pausedAfterRestart = await (await fetch(baseUrl + "/api/tuning/" + interruptedId)).json();
+  assert.equal(pausedAfterRestart.status, "paused");
+  assert.equal(pausedAfterRestart.canResume, true, pausedAfterRestart.resumeError);
+  assert.deepEqual(pausedAfterRestart.progress, paused.progress);
+  const resumePaused = await fetch(baseUrl + "/api/tuning/" + interruptedId + "/resume", { method: "POST" });
+  assert.equal(resumePaused.status, 202, await resumePaused.text());
+  await waitForJob(baseUrl, interruptedId, function (job) {
+    return job.progress.completedTrials > paused.progress.completedTrials;
+  });
+  assert.equal((await fetch(baseUrl + "/api/tuning/" + interruptedId + "/pause", { method: "POST" })).status, 202);
+  await waitForJob(baseUrl, interruptedId, function (job) { return job.status === "paused"; });
+  const finishPaused = await fetch(baseUrl + "/api/tuning/" + interruptedId, { method: "DELETE" });
+  assert.equal(finishPaused.status, 202);
+  assert.equal((await (await fetch(baseUrl + "/api/tuning/" + interruptedId)).json()).status, "cancelled");
+  assert.equal((await fetch(baseUrl + "/api/tuning/" + interruptedId + "/resume", { method: "POST" })).status, 400);
+
+  const parallelId = await startTuning(baseUrl, null, { pairs: 2, workerCount: 2, maxPlies: 2 });
+  await waitForJob(baseUrl, parallelId, function (job) {
+    return job.progress.checkpoint.inProgressGames.length > 0;
+  });
+  assert.equal((await fetch(baseUrl + "/api/tuning/" + parallelId + "/pause", { method: "POST" })).status, 202);
+  const parallelPaused = await waitForJob(baseUrl, parallelId, function (job) { return job.status === "paused"; });
+  assert.equal(parallelPaused.canResume, true, parallelPaused.resumeError);
+  assert.equal((await fetch(baseUrl + "/api/tuning/" + parallelId + "/resume", { method: "POST" })).status, 202);
+  await waitForJob(baseUrl, parallelId, function (job) {
+    return job.progress.completedTrials > parallelPaused.progress.completedTrials;
+  });
+  await fetch(baseUrl + "/api/tuning/" + parallelId, { method: "DELETE" });
+  await waitForJob(baseUrl, parallelId, function (job) { return job.status === "cancelled"; });
+
+  const bestAiResponse = await fetch(baseUrl + "/api/tuning", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      playerId: "connection-neural-normalized-search-4-6-1000",
+      trials: null, pairs: 1, workerCount: 1, seed: 3
+    })
+  });
+  assert.equal(bestAiResponse.status, 202);
+  const bestAiId = (await bestAiResponse.json()).id;
+  await waitForJob(baseUrl, bestAiId, function (job) {
+    return job.progress.currentCandidate && job.progress.currentCandidate.gameMoves.length > 0;
+  });
+  assert.equal((await fetch(baseUrl + "/api/tuning/" + bestAiId + "/pause", { method: "POST" })).status, 202);
+  const bestAiPaused = await waitForJob(baseUrl, bestAiId, function (job) { return job.status === "paused"; }, 15000);
+  assert.equal(bestAiPaused.canResume, true, bestAiPaused.resumeError);
+  assert.equal((await fetch(baseUrl + "/api/tuning/" + bestAiId, { method: "DELETE" })).status, 202);
 
   const legacyDatabase = new DatabaseSync(databasePath);
   const legacyOptions = {

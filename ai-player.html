@@ -105,7 +105,7 @@
       </div>
       <div class="best-ai-notes">
         <p><strong>Why the limits?</strong> The search deepens one ply at a time and stops at its node budget. Immediate-defense and forcing-threat checks run outside that budget and can take longer. Repeated safety and threat checks are cached within a decision. A threat check that reaches its limit without finding a fork is unknown, not proof of safety; an alternative may still lose.</p>
-        <p><strong>Player tuning.</strong> AI comparison tests temporary mutations of this player's model using the same search settings. A candidate scoring above 50% against the current tuning baseline automatically becomes Best AI's model and the baseline for later candidates. Candidates are not separate playable players. This is not independent validation.</p>
+        <p><strong>Player tuning.</strong> AI comparison tests temporary mutations of this player's model using the same search settings. A candidate scoring above 50% against the current tuning baseline automatically becomes Best AI's model and the baseline for later candidates. Tuning can be paused and resumed, including after a server restart. Candidates are not separate playable players. This is not independent validation.</p>
         <p><strong>About the model.</strong> Gameplay and the Neural network page use the same Best AI model. Updates apply to subsequent computer moves; a search already in progress uses the model it started with. “Best” is a name, not a guarantee of playing strength.</p>
       </div>
     </section>

@@ -186,7 +186,7 @@ database.prepare(`
 database.prepare(`
   UPDATE tuning_jobs SET status = 'interrupted', updated_at = ?,
     error = 'Server stopped before tuning finished.'
-  WHERE status IN ('queued', 'running', 'cancelling')
+  WHERE status IN ('queued', 'running', 'cancelling', 'pausing')
 `).run(new Date().toISOString());
 
 const activeJobs = new Map();
@@ -884,7 +884,9 @@ function getTuningResumeData(job) {
     .includes(job.options.playerId)) {
     throw new Error("This tuning run used a retired player and cannot be resumed.");
   }
-  if (job.status !== "interrupted") throw new Error("Only interrupted tuning jobs can be resumed.");
+  if (!["interrupted", "paused"].includes(job.status)) {
+    throw new Error("Only interrupted or paused tuning jobs can be resumed.");
+  }
   const progress = job.progress;
   let checkpoint = progress.checkpoint;
   const count = database.prepare(
@@ -1006,7 +1008,7 @@ function getTuningJob(id) {
     result: row.result_json === null ? null : JSON.parse(row.result_json),
     error: row.error
   };
-  if (result.status === "interrupted") {
+  if (result.status === "interrupted" || result.status === "paused") {
     try {
       const resume = getTuningResumeData(result);
       result.canResume = true;
@@ -1084,7 +1086,7 @@ function createTuningJob(options, persistImprovements, restored) {
     activeTuningJobs.delete(expired.id);
   }
   const hasActiveTuning = Array.from(activeTuningJobs.values()).some(function (job) {
-    return ["queued", "running", "cancelling"].includes(job.status);
+    return ["queued", "running", "cancelling", "pausing"].includes(job.status);
   });
   if (hasActiveTuning) throw new Error("A weight-tuning job is already running.");
 
@@ -1235,8 +1237,15 @@ function resumeTuningJob(id) {
 
 function requestTuningCancellation(id) {
   const job = activeTuningJobs.get(id);
-  if (!job) return false;
-  if (job.status !== "queued" && job.status !== "running" && job.status !== "cancelling") {
+  if (!job) {
+    const saved = getTuningJob(id);
+    if (!saved || saved.status !== "paused") return false;
+    database.prepare("UPDATE tuning_jobs SET status = 'cancelled', updated_at = ? WHERE id = ?")
+      .run(new Date().toISOString(), id);
+    return true;
+  }
+  if (job.status === "pausing") throw new Error("Wait for tuning to finish pausing.");
+  if (!["queued", "running", "cancelling"].includes(job.status)) {
     return true;
   }
   job.cancelRequested = true;
@@ -1244,6 +1253,31 @@ function requestTuningCancellation(id) {
   if (job.worker) job.worker.postMessage({ type: "cancel" });
   persistTuningJob(job);
   return true;
+}
+
+function requestTuningPause(id) {
+  const job = activeTuningJobs.get(id);
+  if (!job || !["queued", "running", "pausing"].includes(job.status)) {
+    throw new Error("Only running tuning jobs can be paused.");
+  }
+  if (job.status === "pausing") return job;
+  job.status = "pausing";
+  if (!persistTuningJob(job)) throw new Error(job.error);
+  const worker = job.worker;
+  worker.removeAllListeners("message");
+  worker.terminate().then(function () {
+    if (job.status !== "pausing") return;
+    job.worker = null;
+    job.status = "paused";
+    if (persistTuningJob(job)) activeTuningJobs.delete(job.id);
+  }, function (error) {
+    if (job.status !== "pausing") return;
+    job.worker = null;
+    job.status = "failed";
+    job.error = "Could not pause player tuning: " + error.message;
+    persistTuningJob(job);
+  });
+  return job;
 }
 
 function parseJson(value, fallback) {
@@ -1821,6 +1855,13 @@ async function handleApi(request, response, url) {
     return;
   }
   if (request.method === "POST" && pathname.startsWith("/api/tuning/") &&
+      pathname.endsWith("/pause")) {
+    const id = decodeURIComponent(pathname.slice("/api/tuning/".length, -"/pause".length));
+    const job = requestTuningPause(id);
+    sendJson(response, 202, { id: job.id, status: job.status });
+    return;
+  }
+  if (request.method === "POST" && pathname.startsWith("/api/tuning/") &&
       pathname.endsWith("/resume")) {
     const id = decodeURIComponent(pathname.slice("/api/tuning/".length, -"/resume".length));
     const job = resumeTuningJob(id);
@@ -1860,13 +1901,11 @@ async function handleApi(request, response, url) {
   }
   if (request.method === "DELETE" && pathname.startsWith("/api/tuning/")) {
     const id = decodeURIComponent(pathname.slice("/api/tuning/".length));
-    const job = activeTuningJobs.get(id);
-    if (!job) {
+    if (!requestTuningCancellation(id)) {
       sendJson(response, 404, { error: "Weight-tuning job not found." });
       return;
     }
-    requestTuningCancellation(id);
-    sendJson(response, 202, { id: id, status: job.status });
+    sendJson(response, 202, { id: id, status: getTuningJob(id).status });
     return;
   }
   if (request.method === "POST" && pathname === "/api/tournaments") {
