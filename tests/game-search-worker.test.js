@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
-const bestModel = require("../computer-players/normalized-baseline-search.js").getModel();
+const bestModel = require("../computer-players/ai.js").getModel();
 
 function createWorker(fetchModel) {
   const root = path.join(__dirname, "..");
@@ -73,7 +73,7 @@ test("decision captures reproducible random state, actual options, model, and un
   assert.equal(decision.schemaVersion, 1);
   assert.equal(decision.playerId, "connection-neural-normalized-search-4-6-1000");
   assert.equal(decision.aiCodeVersion,
-    require("../computer-players/normalized-baseline-search.js").codeVersion);
+    require("../computer-players/ai.js").codeVersion);
   assert.equal(decision.player, "white");
   assert.equal(decision.summary, summary);
   assert.deepEqual(JSON.parse(JSON.stringify(decision.searchParameters)), {
@@ -95,7 +95,7 @@ test("decision captures reproducible random state, actual options, model, and un
 });
 
 test("Best AI exposes effective search settings without changing overrides", function () {
-  const best = require("../computer-players/normalized-baseline-search.js");
+  const best = require("../computer-players/ai.js");
   const settings = best.getSearchParameters({
     rootWidth: 99, searchWidth: 3, searchDepth: 2, timeBudgetMs: 42, nodeBudgetOnly: false
   });

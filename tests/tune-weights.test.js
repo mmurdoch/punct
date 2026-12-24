@@ -505,7 +505,7 @@ test("in-progress game recovery rejects incomplete checkpoint data", async funct
 
 test("tournament records Best AI model, actual options, random state, and diagnostics", async function () {
   const search = require("../computer-players/neural-search.js");
-  const best = require("../computer-players/normalized-baseline-search.js");
+  const best = require("../computer-players/ai.js");
   const original = search.chooseAction;
   const model = best.getModel();
   model.hiddenWeights[0][0] += 1;

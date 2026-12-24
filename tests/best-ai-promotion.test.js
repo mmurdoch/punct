@@ -9,7 +9,7 @@ const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const test = require("node:test");
 const Tuner = require("../tune-weights.js");
-const best = require("../computer-players/normalized-baseline-search.js");
+const best = require("../computer-players/ai.js");
 
 test("Best AI promotions are atomic, persistent, and reject stale tuning runs", { timeout: 60000 }, async function (context) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "punct-best-ai-test-"));

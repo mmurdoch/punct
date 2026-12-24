@@ -8,7 +8,7 @@
       require("./defensive.js"),
       require("./neural.js"),
       require("./neural-search.js"),
-      require("./normalized-baseline-search.js"),
+      require("./ai.js"),
       require("./search.js"),
       require("./search-2.js"),
       require("./search-3.js")

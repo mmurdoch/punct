@@ -44,7 +44,7 @@ const STATIC_FILES = {
   "/computer-players/index.js": "computer-players/index.js",
   "/computer-players/neural.js": "computer-players/neural.js",
   "/computer-players/neural-search.js": "computer-players/neural-search.js",
-  "/computer-players/normalized-baseline-search.js": "computer-players/normalized-baseline-search.js",
+  "/computer-players/ai.js": "computer-players/ai.js",
   "/computer-players/search.js": "computer-players/search.js",
   "/computer-players/search-2.js": "computer-players/search-2.js",
   "/computer-players/search-3.js": "computer-players/search-3.js",

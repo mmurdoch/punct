@@ -5,7 +5,7 @@ importScripts(
   "computer-players/shared.js",
   "computer-players/neural.js",
   "computer-players/neural-search.js",
-  "computer-players/normalized-baseline-search.js"
+  "computer-players/ai.js"
 );
 
 const PLAYER_ID = "connection-neural-normalized-search-4-6-1000";
