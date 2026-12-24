@@ -341,6 +341,47 @@
     return null;
   }
 
+  function analyzeForcingWinningAction(state, player, maxCandidates) {
+    if ((player !== "white" && player !== "black") || state.turn !== player || state.result) {
+      throw new Error("A forcing attack requires an unfinished position with the attacker to move.");
+    }
+    if (!Number.isInteger(maxCandidates) || maxCandidates < 1) {
+      throw new Error("The forcing attack limit must be a positive integer.");
+    }
+    const attacks = [];
+    generateCandidates(state, player, null, true).forEach(function (action) {
+      const trial = Game.cloneState(state);
+      const applied = Game.applyAction(trial, action, player);
+      if (!applied.valid) throw new Error("Generated invalid attack: " + applied.reason);
+      if (trial.result && trial.winner !== player) return;
+      const features = trial.result ? null : extractPositionFeatures(trial, player);
+      attacks.push({
+        action: action,
+        bestRoute: features ? features.ownBestRoute : -Infinity,
+        connection: features ? features.ownConnection : -Infinity
+      });
+    });
+    attacks.sort(function (a, b) {
+      return a.bestRoute - b.bestRoute || a.connection - b.connection;
+    });
+    const limit = Math.min(maxCandidates, attacks.length);
+    for (let index = 0; index < limit; index += 1) {
+      const action = attacks[index].action;
+      const trial = Game.cloneState(state);
+      const applied = Game.applyAction(trial, action, player);
+      if (!applied.valid) throw new Error("Generated invalid attack: " + applied.reason);
+      if (trial.winner === player || (!trial.result && hasUnavoidableImmediateWin(trial, player))) {
+        return { status: "confirmed", attack: action, checked: index + 1, total: attacks.length };
+      }
+    }
+    return {
+      status: limit === attacks.length ? "none" : "unknown",
+      attack: null,
+      checked: limit,
+      total: attacks.length
+    };
+  }
+
   function shortestConnectionCost(owners, player, sides) {
     const distances = new Float64Array(Game.BOARD.length);
     distances.fill(Infinity);
@@ -559,6 +600,7 @@
     findImmediateWinningAction: findImmediateWinningAction,
     hasUnavoidableImmediateWin: hasUnavoidableImmediateWin,
     findForcingWinningAction: findForcingWinningAction,
+    analyzeForcingWinningAction: analyzeForcingWinningAction,
     chooseGreedy: chooseGreedy,
     rankActions: rankActions,
     resolveWeights: resolveWeights

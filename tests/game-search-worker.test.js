@@ -50,6 +50,60 @@ test("the game search worker dispatches the current Best AI model", async functi
   assert.equal(received.options.nodeLimit, 1000);
   assert.equal(received.options.model.hiddenWeights[0][7], -175.17);
   assert.equal(worker.messages[0].action, action);
+  assert.equal(worker.messages[0].decision.model.hiddenWeights[0][7], -175.17);
+  assert.equal(worker.messages[0].decision.summary, null);
+});
+
+test("decision captures reproducible random state, actual options, model, and unaltered diagnostics", async function () {
+  const worker = createWorker();
+  worker.context.crypto = { getRandomValues: function (array) { array[0] = 123; return array; } };
+  const summary = { reason: "search", search: { nodes: 42, completedDepth: 3 },
+    immediateSafety: "unknown", forcingThreat: { status: "unknown", checked: 1, total: 3, attack: null } };
+  const values = [];
+  let actualOptions;
+  worker.context.PunctComputerPlayerModules["connection-neural-search-1"].chooseAction =
+    function (state, player, options) {
+      actualOptions = options;
+      values.push(options.random(), options.random());
+      options.onDecision(summary);
+      return { type: "place" };
+    };
+  await worker.context.onmessage({ data: { state: {}, player: "white" } });
+  const decision = worker.messages[0].decision;
+  assert.equal(decision.schemaVersion, 1);
+  assert.equal(decision.playerId, "connection-neural-normalized-search-4-6-1000");
+  assert.equal(decision.aiCodeVersion,
+    require("../computer-players/normalized-baseline-search.js").codeVersion);
+  assert.equal(decision.player, "white");
+  assert.equal(decision.summary, summary);
+  assert.deepEqual(JSON.parse(JSON.stringify(decision.searchParameters)), {
+    rootWidth: 4, searchWidth: 2, searchDepth: 6, nodeLimit: 1000, timeBudgetMs: 1500,
+    nodeBudgetOnly: true, checkImmediateWins: true, checkImmediateDefenses: true,
+    checkForcingThreats: true
+  });
+  for (const [key, value] of Object.entries(decision.searchParameters)) {
+    assert.equal(actualOptions[key], value);
+  }
+  assert.equal(decision.model, actualOptions.model);
+  assert.equal(decision.random.algorithm, "mulberry32");
+  assert.equal(decision.random.before, 123);
+  assert.equal(decision.random.after, (123 + 2 * 0x6D2B79F5) >>> 0);
+  assert.deepEqual(values, [0.7872516233474016, 0.1785435655619949]);
+  await worker.context.onmessage({ data: { state: {}, player: "black" } });
+  assert.deepEqual(values.slice(2), values.slice(0, 2));
+  assert.equal(worker.messages[1].decision.random.after, decision.random.after);
+});
+
+test("Best AI exposes effective search settings without changing overrides", function () {
+  const best = require("../computer-players/normalized-baseline-search.js");
+  const settings = best.getSearchParameters({
+    rootWidth: 99, searchWidth: 3, searchDepth: 2, timeBudgetMs: 42, nodeBudgetOnly: false
+  });
+  assert.equal(settings.rootWidth, 4);
+  assert.equal(settings.searchWidth, 3);
+  assert.equal(settings.searchDepth, 6);
+  assert.equal(settings.timeBudgetMs, 42);
+  assert.equal(settings.nodeBudgetOnly, true);
 });
 
 test("the game search worker reports search and model loading failures", async function () {
@@ -62,6 +116,21 @@ test("the game search worker reports search and model loading failures", async f
   const unavailable = createWorker(async function () { return { ok: false, status: 503 }; });
   await unavailable.context.onmessage({ data: { state: {}, player: "white" } });
   assert.match(unavailable.messages[0].error, /Could not load the Best AI model.*503/);
+});
+
+test("each decision records the model fetched for that search", async function () {
+  let version = 0;
+  const worker = createWorker(async function () {
+    const model = structuredClone(bestModel);
+    model.hiddenWeights[0][7] = ++version;
+    return { ok: true, json: async function () { return { model: model }; } };
+  });
+  worker.context.PunctComputerPlayerModules["connection-neural-search-1"].chooseAction =
+    function () { return { type: "place" }; };
+  await worker.context.onmessage({ data: { state: {}, player: "white" } });
+  await worker.context.onmessage({ data: { state: {}, player: "black" } });
+  assert.equal(worker.messages[0].decision.model.hiddenWeights[0][7], 1);
+  assert.equal(worker.messages[1].decision.model.hiddenWeights[0][7], 2);
 });
 
 test("the game search worker takes an immediate win without sampled search", async function () {

@@ -42,6 +42,27 @@
     const started = performance.now();
     const table = new Map();
     let nodes = 0;
+    let completedDepth = 0;
+    let decisionReason = "search";
+    let immediateSafety = "unknown";
+    let forcingThreat = { status: "not-checked", checked: 0, total: 0, attack: null };
+    const threatChecks = [];
+    if (options.onDecision !== undefined && typeof options.onDecision !== "function") {
+      throw new Error("onDecision must be a function.");
+    }
+
+    function finish(action) {
+      if (options.onDecision) {
+        options.onDecision({
+          reason: decisionReason,
+          search: { nodes: nodes, completedDepth: completedDepth },
+          immediateSafety: immediateSafety,
+          forcingThreat: forcingThreat,
+          threatChecks: threatChecks
+        });
+      }
+      return action;
+    }
 
     function terminal(position, ply) {
       if (position.winner === player) return WIN_SCORE - ply;
@@ -129,23 +150,64 @@
 
     if (options.checkImmediateWins) {
       const winningAction = Shared.findImmediateWinningAction(state, player);
-      if (winningAction) return winningAction;
+      if (winningAction) {
+        decisionReason = "immediate-win";
+        return finish(winningAction);
+      }
     }
     const rootMoves = ranked(state, player, 1);
-    if (!rootMoves.length) return null;
-    if (terminal(rootMoves[0].state, 1) === WIN_SCORE - 1) return rootMoves[0].action;
+    if (!rootMoves.length) {
+      decisionReason = "no-legal-action";
+      return finish(null);
+    }
+    if (terminal(rootMoves[0].state, 1) === WIN_SCORE - 1) {
+      decisionReason = "immediate-win";
+      return finish(rootMoves[0].action);
+    }
     const selected = rootMoves.slice(0, rootWidth);
     let bestAction = selected[0].action;
+    const safety = new Map();
+    const forcingAnalyses = new Map();
+    const verifiedAttacks = new Map();
     function isSafe(move) {
+      const key = JSON.stringify(move.action);
+      if (safety.has(key)) return safety.get(key);
       const outcome = terminal(move.state, 1);
-      return outcome === null
+      const safe = outcome === null
         ? !Shared.findImmediateWinningAction(move.state, move.state.turn)
         : outcome >= 0;
+      safety.set(key, safe);
+      return safe;
     }
 
+    function analyzeThreat(position) {
+      const key = JSON.stringify(position);
+      if (!forcingAnalyses.has(key)) {
+        forcingAnalyses.set(key, Shared.analyzeForcingWinningAction(position, position.turn, 16));
+      }
+      return forcingAnalyses.get(key);
+    }
+
+    function isForcingAttack(position, attack) {
+      const key = JSON.stringify([position, attack]);
+      if (verifiedAttacks.has(key)) return verifiedAttacks.get(key);
+      let forcing = false;
+      if (Game.validateAction(position, attack, position.turn).valid) {
+        const trial = Game.cloneState(position);
+        const applied = Game.applyAction(trial, attack, position.turn);
+        if (!applied.valid) throw new Error("Validated attack became invalid: " + applied.reason);
+        forcing = trial.winner === position.turn ||
+          (!trial.result && Shared.hasUnavoidableImmediateWin(trial, position.turn));
+      }
+      verifiedAttacks.set(key, forcing);
+      return forcing;
+    }
+
+    let knownSafe = null;
     if (options.checkImmediateDefenses) {
       const shortlistedDefense = selected.find(isSafe);
       if (shortlistedDefense) {
+        knownSafe = shortlistedDefense;
         bestAction = shortlistedDefense.action;
       } else {
         let defense = rootMoves.slice(rootWidth).find(isSafe);
@@ -167,6 +229,7 @@
           }
         }
         if (defense) {
+          knownSafe = defense;
           selected[selected.length - 1] = defense;
           bestAction = defense.action;
         }
@@ -189,29 +252,77 @@
       }
       if (!complete) break;
       bestAction = iterationAction;
+      completedDepth = depth;
+    }
+    const candidates = selected.concat(rootMoves);
+    let best = candidates.find(function (move) { return move.action === bestAction; });
+    if (options.checkImmediateDefenses && best && !isSafe(best) && knownSafe) {
+      best = knownSafe;
+      bestAction = best.action;
+      decisionReason = "immediate-defense";
+    }
+    if (options.checkImmediateDefenses && best) {
+      immediateSafety = isSafe(best) ? "safe" : "unsafe";
     }
     if (options.checkForcingThreats) {
-      const candidates = selected.concat(rootMoves);
-      const best = candidates.find(function (move) { return move.action === bestAction; });
-      if (best && !best.state.result && isSafe(best) &&
-          Shared.findForcingWinningAction(best.state, best.state.turn, random, 4)) {
+      const safe = best && !best.state.result ? isSafe(best) : false;
+      if (best && !best.state.result && immediateSafety === "unknown") {
+        immediateSafety = safe ? "safe" : "unsafe";
+      }
+      if (safe && (forcingThreat = analyzeThreat(best.state)).status === "confirmed") {
+        threatChecks.push({ action: best.action, result: forcingThreat });
+        const attack = forcingThreat.attack;
+        const rotations = [];
+        for (const offset of [1, 5, 2, 4, 3]) {
+          const action = {
+            type: best.action.type,
+            pieceId: best.action.pieceId,
+            anchor: best.action.anchor,
+            orientation: (best.action.orientation + offset) % 6
+          };
+          if (!Game.validateAction(state, action, player).valid) continue;
+          const trial = Game.cloneState(state);
+          const applied = Game.applyAction(trial, action, player);
+          if (!applied.valid) throw new Error("Validated alternative became invalid: " + applied.reason);
+          rotations.push({ action: action, state: trial });
+        }
         const seen = new Set([JSON.stringify(best.action)]);
         let considered = 0;
-        for (const move of candidates) {
+        for (const move of rotations.concat(candidates)) {
           const key = JSON.stringify(move.action);
           if (seen.has(key)) continue;
           seen.add(key);
           considered += 1;
           if (considered > 8) break;
           if (!isSafe(move)) continue;
-          if (move.state.result ||
-              !Shared.findForcingWinningAction(move.state, move.state.turn, random, 4)) {
-            return move.action;
+          if (move.state.result) {
+            decisionReason = "avoided-confirmed-fork";
+            immediateSafety = "safe";
+            forcingThreat = { status: "not-checked", checked: 0, total: 0, attack: null };
+            return finish(move.action);
+          }
+          if (isForcingAttack(move.state, attack)) {
+            threatChecks.push({
+              action: move.action,
+              result: { status: "confirmed", attack: attack, checked: 1, total: null }
+            });
+            continue;
+          }
+          const alternative = analyzeThreat(move.state);
+          threatChecks.push({ action: move.action, result: alternative });
+          if (alternative.status !== "confirmed") {
+            decisionReason = "avoided-confirmed-fork";
+            immediateSafety = "safe";
+            forcingThreat = alternative;
+            return finish(move.action);
           }
         }
+        decisionReason = "confirmed-fork-no-alternative";
+      } else if (best && !best.state.result && forcingThreat.status !== "not-checked") {
+        threatChecks.push({ action: best.action, result: forcingThreat });
       }
     }
-    return bestAction;
+    return finish(bestAction);
   }
 
   return {

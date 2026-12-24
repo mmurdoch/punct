@@ -29,6 +29,9 @@
         id: id,
         name: gamePlayer.name + " tuning " + role,
         hidden: true,
+        implementationId: gamePlayer.id,
+        codeVersion: gamePlayer.codeVersion,
+        getSearchParameters: gamePlayer.getSearchParameters,
         chooseAction: gamePlayer.chooseActionWithModel
       };
     });

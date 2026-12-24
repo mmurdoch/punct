@@ -166,6 +166,38 @@ test("copy reports missing or illegal moves without writing to the clipboard", a
   assert.deepEqual(copied, []);
 });
 
+test("full record copy and move details retain decision provenance independently of game-state export", async function () {
+  const page = createPage();
+  let copied;
+  page.window.navigator.clipboard.writeText = async function (text) { copied = text; };
+  page.migration.resolve({ imported: false });
+  await nextTurn();
+  page.requests[0].resolve({ records: [{
+    id: "1", mode: "human-ai", status: "interrupted", startedAt: "2026-01-01", actionCount: 1
+  }], total: 1 });
+  await nextTurn();
+  const card = page.elements.get("record-list").children[0];
+  const row = card.children[card.children.length - 1];
+  const full = { schemaVersion: 1, id: "1", ruleset: "standard", actions: [{
+    ply: 1, player: "white", controller: "computer", type: "place", pieceId: "W-line-middle-0",
+    to: { anchor: { q: -5, r: 0 }, orientation: 0 },
+    decision: { model: { weights: [1] }, summary: { forcingThreat: { status: "unknown" } } }
+  }] };
+  const copy = row.children[2].events.click();
+  page.requests[1].resolve(full);
+  await copy;
+  assert.deepEqual(JSON.parse(copied), full);
+  assert.equal(row.children[1].textContent, "Full record copied.");
+  const details = card.children.find(function (child) { return child.events.toggle; });
+  details.open = true;
+  details.events.toggle();
+  page.requests[2].resolve(full);
+  await nextTurn();
+  const decision = details.children[1].children[0].children[0];
+  assert.equal(decision.children[0].textContent, "AI decision details");
+  assert.deepEqual(JSON.parse(decision.children[1].textContent), full.actions[0].decision);
+});
+
 test("copy failures are reported and can be retried", async function () {
   const page = createPage();
   page.migration.resolve({ imported: false });

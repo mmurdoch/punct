@@ -241,17 +241,29 @@
     "outputBias": 0
   };
 
+  const CODE_VERSION = "best-ai-implementation-1";
+
+  function getSearchParameters(options) {
+    options = options || {};
+    return {
+      rootWidth: 4, searchWidth: options.searchWidth === undefined ? 2 : options.searchWidth,
+      searchDepth: 6, nodeLimit: 1000,
+      timeBudgetMs: options.timeBudgetMs === undefined ? 1500 : options.timeBudgetMs,
+      nodeBudgetOnly: true, checkImmediateWins: true, checkImmediateDefenses: true,
+      checkForcingThreats: true
+    };
+  }
+
   function chooseActionWithModel(state, player, options) {
     if (!options || !options.model) throw new Error("A tuning model is required.");
-    return search.chooseAction(state, player, Object.assign({}, options, {
-      rootWidth: 4, searchDepth: 6, nodeLimit: 1000, nodeBudgetOnly: true,
-      checkImmediateWins: true, checkImmediateDefenses: true, checkForcingThreats: true
-    }));
+    return search.chooseAction(state, player, Object.assign({}, options, getSearchParameters(options)));
   }
 
   return {
     id: "connection-neural-normalized-search-4-6-1000",
     name: "Best AI (normalized baseline search 4/6/1000)",
+    codeVersion: CODE_VERSION,
+    getSearchParameters: getSearchParameters,
     hidden: true,
     getModel: function () { return JSON.parse(JSON.stringify(MODEL)); },
     chooseActionWithModel: chooseActionWithModel,

@@ -646,7 +646,7 @@ test("the three-ply challenger runs in seeded tournaments under a new engine ver
     seed: 24680,
     maxPlies: 1
   });
-  assert.equal(result.engineVersion, "6");
+  assert.equal(result.engineVersion, "7");
   assert.equal(result.challengerId, "connection-search-2");
   assert.equal(result.matches.length, 2);
   assert.deepEqual(result.matches.map(function (match) {

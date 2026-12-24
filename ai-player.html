@@ -91,7 +91,7 @@
             <p>Search up to four top-ranked first moves, then up to two moves per position, alternating between the player and opponent. Immediate wins are also checked at non-leaf positions.</p>
             <p>If every shortlisted first move allows an immediate opponent win, check the remaining sampled moves and then all legal moves for a defense. Add a defense to the shortlist if one exists.</p>
             <p>Alpha-beta pruning skips branches that cannot improve the choice; a transposition table reuses previously searched positions. The same neural network scores positions throughout the search.</p>
-            <p>After the search, check up to four sampled opponent moves for a forcing threat against the chosen move. A threat is confirmed only if every legal defense still allows an immediate opponent win. If one is found, check up to eight alternative candidate moves and prefer the first without an immediate loss or a confirmed forcing threat.</p>
+            <p>After the search, retain an immediate defense if one was found. Rank legal opponent moves by connection potential and check up to 16 for a forcing threat. A threat is confirmed only if every legal defense still allows an immediate opponent win. If one is found, check up to eight alternative moves, starting with legal rotations of the chosen move, rechecking the known attack and preferring a move without an immediate loss or a confirmed forcing threat.</p>
           </div>
           <span class="best-ai-tag">UP TO 6 PLIES · 1,000 NODES</span>
         </div>
@@ -106,7 +106,7 @@
         </div>
       </div>
       <div class="best-ai-notes">
-        <p><strong>Why the limits?</strong> The search deepens one ply at a time and stops at its node budget. Immediate-defense and forcing-threat checks run outside that budget and can take longer. The threat check samples moves, so an unchecked threat may still exist and an alternative is not guaranteed safe.</p>
+        <p><strong>Why the limits?</strong> The search deepens one ply at a time and stops at its node budget. Immediate-defense and forcing-threat checks run outside that budget and can take longer. Repeated safety and threat checks are cached within a decision. A threat check that reaches its limit without finding a fork is unknown, not proof of safety; an alternative may still lose.</p>
         <p><strong>Player tuning.</strong> AI comparison tests temporary mutations of this player's model using the same search settings. A candidate scoring above 50% against the current tuning baseline automatically becomes Best AI's model and the baseline for later candidates. Candidates are not separate playable players. This is not independent validation.</p>
         <p><strong>About the model.</strong> Gameplay and the Neural network page use the same Best AI model. Updates apply to subsequent computer moves; a search already in progress uses the model it started with. “Best” is a name, not a guarantee of playing strength.</p>
       </div>

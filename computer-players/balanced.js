@@ -25,6 +25,9 @@
   return {
     id: "connection-heuristic-1",
     name: "Balanced connection heuristic",
+    getEffectiveOptions: function (options) {
+      return { weights: Shared.resolveWeights(options, weights) };
+    },
     chooseAction: function (state, player, options) {
       options = options || {};
       return Shared.chooseGreedy(

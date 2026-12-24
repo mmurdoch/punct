@@ -113,10 +113,11 @@
           <p class="setup-note">Changing a player starts a new game, except after loading a game state.</p>
           <details class="game-state-tools">
             <summary>Share or load game state</summary>
-            <p class="setup-note">Paste a game-state JSON to load it on the board. Loading archives the current game and keeps the selected players.</p>
+            <p class="setup-note">Paste a game-state or full-record JSON to load it on the board. Loading archives the current game and keeps the selected players.</p>
             <textarea id="game-state-text" class="select-input" rows="5" aria-label="Game state JSON"></textarea>
             <div class="action-buttons">
               <button class="button button-quiet" id="copy-game-state" type="button">Copy current state</button>
+              <button class="button button-quiet" id="copy-full-record" type="button">Copy full record</button>
               <button class="button button-quiet" id="load-game-state" type="button">Load game state</button>
             </div>
             <p class="setup-note" id="game-state-status" role="status"></p>
@@ -134,6 +135,7 @@
 
         <div class="panel-section" id="live-game-tools" hidden>
           <button class="button button-quiet" id="copy-live-game-state" type="button" disabled>Copy current state</button>
+          <button class="button button-quiet" id="copy-live-full-record" type="button" disabled>Copy full record</button>
           <p class="setup-note" id="live-game-state-status" role="status"></p>
         </div>
 

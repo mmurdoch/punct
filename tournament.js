@@ -9,7 +9,7 @@
     : null);
   const MAX_PAIRS = 1000;
   const DEFAULT_MAX_PLIES = 200;
-  const ENGINE_VERSION = "6";
+  const ENGINE_VERSION = "7";
   const SEQUENTIAL_ALPHA = 0.05;
   const SEQUENTIAL_LAMBDAS = [0.1, 0.2, 0.4, 0.8];
   if (!ComputerPlayers) throw new Error("Load computer-player modules before the tournament.");
@@ -419,6 +419,47 @@
     return outcome.score ? "central-control" : "connection";
   }
 
+  function decisionInputs(computer, options) {
+    const implementationId = computer.implementationId ||
+      ((computer.id === "connection-neural-best" || computer.id === "connection-neural-baseline")
+        ? options.activePlayerId || "connection-neural-1" : computer.id);
+    const neural = implementationId === "connection-neural-1" ||
+      implementationId === "connection-neural-search-1";
+    const best = !!computer.getSearchParameters;
+    const model = options.model || (best ? PLAYERS[implementationId].getModel()
+      : neural ? PLAYERS["connection-neural-1"].getDefaultModel() : null);
+    let searchParameters = null;
+    if (best) {
+      searchParameters = computer.getSearchParameters(options);
+    } else if (implementationId === "connection-neural-search-1") {
+      searchParameters = {
+        rootWidth: options.rootWidth === undefined ? 4 : options.rootWidth,
+        searchWidth: options.searchWidth === undefined ? 2 : options.searchWidth,
+        searchDepth: options.searchDepth === undefined ? 3 : options.searchDepth,
+        nodeLimit: options.nodeLimit === undefined ? 24 : options.nodeLimit,
+        timeBudgetMs: options.timeBudgetMs === undefined ? 1500 : options.timeBudgetMs,
+        nodeBudgetOnly: !!options.nodeBudgetOnly,
+        checkImmediateWins: !!options.checkImmediateWins,
+        checkImmediateDefenses: !!options.checkImmediateDefenses,
+        checkForcingThreats: !!options.checkForcingThreats
+      };
+    } else if (neural) {
+      searchParameters = {};
+    } else if (computer.getEffectiveOptions) {
+      searchParameters = computer.getEffectiveOptions(options);
+    }
+    const suppliedOptions = Object.assign({}, options);
+    delete suppliedOptions.random;
+    delete suppliedOptions.onDecision;
+    delete suppliedOptions.model;
+    return {
+      implementationId: implementationId,
+      model: model ? JSON.parse(JSON.stringify(model)) : null,
+      searchParameters: searchParameters,
+      options: JSON.parse(JSON.stringify(suppliedOptions))
+    };
+  }
+
   async function playMatch(
     championId,
     challengerId,
@@ -449,13 +490,22 @@
     if (savedGame && (state.moveCount > maxPlies || savedGame.plyDurationsMs.length !== state.moveCount)) {
       throw new Error("Saved tuning game has inconsistent move timing.");
     }
+    if (savedGame && savedGame.decisions !== undefined &&
+        (!Array.isArray(savedGame.decisions) || savedGame.decisions.length !== state.moveCount ||
+         savedGame.decisions.some(function (decision) {
+           return decision !== null && (typeof decision !== "object" || Array.isArray(decision));
+         }))) {
+      throw new Error("Saved tuning game has inconsistent decision provenance.");
+    }
     const random = createRandom(snapshot ? snapshot.random.state : seed);
     const startedAt = Date.now() - (savedGame ? savedGame.elapsedMs : 0);
     const actions = [];
     if (snapshot) {
       const replay = Game.createInitialState();
-      snapshot.actions.forEach(function (action) {
-        actions.push(makeActionRecord(replay, action, replay.turn));
+      snapshot.actions.forEach(function (action, index) {
+        const record = makeActionRecord(replay, action, replay.turn);
+        if (savedGame.decisions && savedGame.decisions[index]) record.decision = savedGame.decisions[index];
+        actions.push(record);
         const applied = Game.applyAction(replay, action, replay.turn);
         if (!applied.valid) throw new Error("Saved tuning game contains an invalid move: " + applied.reason);
       });
@@ -471,15 +521,34 @@
       const player = state.turn;
       const plyStartedAt = performance.now();
       const chooseOptions = Object.assign({}, playerOptions[player], { random: random });
+      const inputs = decisionInputs(players[player], chooseOptions);
+      if (inputs.model) chooseOptions.model = inputs.model;
+      const before = random.getState();
+      let summary = null;
+      const originalOnDecision = chooseOptions.onDecision;
+      chooseOptions.onDecision = function (value) {
+        summary = value;
+        if (originalOnDecision) originalOnDecision(value);
+      };
       const action = players[player].chooseAction(state, player, chooseOptions);
       if (!action) throw new Error(players[player].name + " found no legal move.");
       const actionRecord = makeActionRecord(state, action, player);
       const applied = Game.applyAction(state, action, player);
       if (!applied.valid) throw new Error("Tournament player produced an illegal move: " + applied.reason);
+      actionRecord.decision = {
+        schemaVersion: 1, playerId: players[player].id, implementationId: inputs.implementationId,
+        player: player, engineVersion: ENGINE_VERSION, aiCodeVersion: players[player].codeVersion || null,
+        model: inputs.model, options: inputs.options, searchParameters: inputs.searchParameters,
+        random: { algorithm: "mulberry32", before: before, after: random.getState() },
+        summary: summary
+      };
       actions.push(actionRecord);
       plyDurationsMs.push(performance.now() - plyStartedAt);
       onMove(state.moveCount, reportGameStates ? Game.createGameState(actions, random.getState()) : null,
-        reportGameStates ? { elapsedMs: Date.now() - startedAt, plyDurationsMs: plyDurationsMs.slice() } : null);
+        reportGameStates ? {
+          elapsedMs: Date.now() - startedAt, plyDurationsMs: plyDurationsMs.slice(),
+          decisions: actions.map(function (entry) { return entry.decision || null; })
+        } : null);
       await new Promise(function (resolve) { setTimeout(resolve, 0); });
     }
 

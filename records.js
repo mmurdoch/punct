@@ -90,6 +90,16 @@
     actions.forEach(function (action) {
       const item = document.createElement("li");
       item.textContent = formatAction(action);
+      if (action.decision) {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = "AI decision details";
+        const data = document.createElement("pre");
+        data.textContent = JSON.stringify(action.decision, null, 2);
+        details.appendChild(summary);
+        details.appendChild(data);
+        item.appendChild(details);
+      }
       list.appendChild(item);
     });
     return list;
@@ -194,6 +204,27 @@
     });
     copyRow.appendChild(copyButton);
     copyRow.appendChild(copyStatus);
+    const fullButton = document.createElement("button");
+    fullButton.type = "button";
+    fullButton.className = "button button-quiet";
+    fullButton.textContent = "Copy full record";
+    fullButton.addEventListener("click", async function () {
+      fullButton.disabled = true;
+      copyStatus.textContent = "";
+      try {
+        if (!window.navigator.clipboard || !window.navigator.clipboard.writeText) {
+          throw new Error("Clipboard access is unavailable.");
+        }
+        const fullRecord = await Storage.request("/records/" + encodeURIComponent(record.id));
+        await window.navigator.clipboard.writeText(JSON.stringify(fullRecord, null, 2));
+        copyStatus.textContent = "Full record copied.";
+      } catch (error) {
+        copyStatus.textContent = "Full record could not be copied: " + error.message;
+      } finally {
+        fullButton.disabled = false;
+      }
+    });
+    copyRow.appendChild(fullButton);
     card.appendChild(copyRow);
     return card;
   }

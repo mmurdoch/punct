@@ -57,8 +57,10 @@
     gameStateText: document.getElementById("game-state-text"),
     gameStateStatus: document.getElementById("game-state-status"),
     copyGameState: document.getElementById("copy-game-state"),
+    copyFullRecord: document.getElementById("copy-full-record"),
     liveGameTools: document.getElementById("live-game-tools"),
     copyLiveGameState: document.getElementById("copy-live-game-state"),
+    copyLiveFullRecord: document.getElementById("copy-live-full-record"),
     liveGameStateStatus: document.getElementById("live-game-state-status"),
     loadGameState: document.getElementById("load-game-state"),
     overlay: document.getElementById("board-overlay"),
@@ -80,6 +82,7 @@
   let resultDismissed = false;
   let gameStateRandom = null;
   let liveSnapshot = null;
+  let liveRecord = null;
   let loadedGame = false;
 
   function isGameOver() {
@@ -786,6 +789,7 @@
 
   function saveActionRecord(actionRecord) {
     if (!currentRecord) currentRecord = makeGameRecord();
+    updateRecordPlayers(currentRecord);
     currentRecord.actions.push(actionRecord);
     if (state.result) {
       currentRecord.status = "completed";
@@ -871,6 +875,7 @@
       return;
     }
     gameStateRandom = null;
+    if (currentRecord) delete currentRecord.random;
     if (actionRecord) saveActionRecord(actionRecord);
     history.push({ player: player, text: description });
     activeAction = null;
@@ -882,21 +887,22 @@
     return new Promise(function (resolve, reject) {
       const worker = new Worker("game-search-worker.js");
       let finished = false;
-      function finish(error, action) {
+      function finish(error, response) {
         if (finished) return;
         finished = true;
         cancelSearch = null;
         worker.terminate();
         if (error) reject(error);
-        else resolve(action);
+        else resolve(response);
       }
       cancelSearch = function () {
         searchGeneration += 1;
         finish(null, null);
       };
       worker.onmessage = function (event) {
-        if (event.data.error) finish(new Error(event.data.error));
-        else finish(null, event.data.action);
+        if (!event.data || typeof event.data !== "object") finish(new Error("The search worker returned an invalid response."));
+        else if (event.data.error) finish(new Error(event.data.error));
+        else finish(null, event.data);
       };
       worker.onerror = function (event) {
         event.preventDefault();
@@ -946,9 +952,9 @@
       const currentState = state;
       const player = state.turn;
       const generation = searchGeneration;
-      let action;
+      let response;
       try {
-        action = await chooseFinalistAction(state, player);
+        response = await chooseFinalistAction(state, player);
       } catch (error) {
         if (generation !== searchGeneration || state !== currentState || state.turn !== player || aiPaused) return;
         stopThinking();
@@ -958,6 +964,7 @@
       }
       if (generation !== searchGeneration || state !== currentState || state.turn !== player || aiPaused) return;
       stopThinking();
+      const action = response && response.action;
       if (!action) {
         render();
         updateStatus("No legal action was found for the computer.");
@@ -972,7 +979,11 @@
         return;
       }
       gameStateRandom = null;
-      if (actionRecord) saveActionRecord(actionRecord);
+      if (currentRecord) delete currentRecord.random;
+      if (actionRecord) {
+        if (response.decision) actionRecord.decision = response.decision;
+        saveActionRecord(actionRecord);
+      }
       history.push({ player: player, text: description });
       activeAction = null;
       render();
@@ -1042,22 +1053,47 @@
     }
   }
 
+  async function copyFullRecord() {
+    const status = liveTuning ? elements.liveGameStateStatus : elements.gameStateStatus;
+    try {
+      if (!window.navigator || !window.navigator.clipboard || !window.navigator.clipboard.writeText) {
+        throw new Error("Clipboard access is unavailable.");
+      }
+      if (liveTuning && !liveRecord) throw new Error("No saved position is available yet.");
+      await window.navigator.clipboard.writeText(JSON.stringify(liveTuning ? liveRecord : currentRecord, null, 2));
+      status.textContent = "Full record copied.";
+    } catch (error) {
+      status.textContent = "Full record could not be copied: " + error.message;
+    }
+  }
+
   function loadGameState() {
     let snapshot;
+    let importedRecord = null;
     let importedState;
     const importedActions = [];
     const importedHistory = [];
     try {
       snapshot = JSON.parse(elements.gameStateText.value);
+      if (snapshot && snapshot.schemaVersion === 1 && snapshot.ruleset === "standard" &&
+          Array.isArray(snapshot.actions)) {
+        importedRecord = snapshot;
+        if (importedRecord.actions.length > 10000) throw new Error("Game state contains too many moves.");
+        snapshot = Game.createGameState(importedRecord.actions);
+        if (importedRecord.random !== undefined) snapshot.random = importedRecord.random;
+      }
       importedState = Game.loadGameState(snapshot);
       const replay = Game.createInitialState();
-      snapshot.actions.forEach(function (action) {
+      snapshot.actions.forEach(function (action, index) {
         const player = replay.turn;
         const description = actionDescription(action, replay);
-        const record = makeActionRecord(action, player, replay, "human");
+        const source = importedRecord && importedRecord.actions[index];
+        if (source && source.player && source.player !== player) throw new Error("Record move player does not match the turn.");
+        const controller = source && source.controller === "computer" ? "computer" : "human";
+        const record = makeActionRecord(action, player, replay, controller);
         const applied = Game.applyAction(replay, action, player);
         if (!applied.valid || !record) throw new Error("Validated game state could not be replayed.");
-        importedActions.push(record);
+        importedActions.push(source ? Object.assign({}, source, record) : record);
         importedHistory.push({ player: player, text: description });
       });
     } catch (error) {
@@ -1075,7 +1111,11 @@
     state = importedState;
     loadedGame = true;
     gameStateRandom = snapshot.random || null;
-    currentRecord = makeGameRecord();
+    const newRecord = makeGameRecord();
+    currentRecord = importedRecord ? Object.assign({}, importedRecord, {
+      id: newRecord.id, status: "in-progress", endedAt: null, outcome: null, winMethod: "unfinished"
+    }) : newRecord;
+    if (gameStateRandom) currentRecord.random = gameStateRandom;
     currentRecord.actions = importedActions;
     history = importedHistory;
     if (state.result) {
@@ -1092,7 +1132,7 @@
     }
     if (currentRecord.actions.length) persistRecords();
     activeAction = null;
-    elements.gameStateStatus.textContent = "Game state loaded.";
+    elements.gameStateStatus.textContent = importedRecord ? "Full record loaded." : "Game state loaded.";
     render();
     scheduleComputerTurn();
   }
@@ -1145,6 +1185,8 @@
   });
   elements.newGame.addEventListener("click", newGame);
   elements.copyGameState.addEventListener("click", copyGameState);
+  elements.copyFullRecord.addEventListener("click", copyFullRecord);
+  elements.copyLiveFullRecord.addEventListener("click", copyFullRecord);
   elements.copyLiveGameState.addEventListener("click", copyGameState);
   elements.loadGameState.addEventListener("click", loadGameState);
   elements.playAgain.addEventListener("click", newGame);
@@ -1184,6 +1226,29 @@
         throw new Error("No saved position is available for this game. Older games must restart before their positions can be shown.");
       }
       const serialized = JSON.stringify(snapshot);
+      const checkpoint = progress.currentCandidate && progress.currentCandidate.index === candidate.index
+        ? progress.checkpoint || {} : {};
+      const savedGame = (checkpoint.inProgressGames || []).find(function (entry) {
+        return entry.pairIndex === game.pairIndex && entry.gameIndex === game.gameIndex;
+      });
+      const savedMatch = (checkpoint.games || []).find(function (entry) {
+        return entry.pairIndex === game.pairIndex && entry.gameIndex === game.gameIndex;
+      });
+      const decisions = game.decisions || (savedGame && savedGame.decisions) ||
+        (savedMatch && savedMatch.match && savedMatch.match.decisions) || [];
+      liveRecord = {
+        schemaVersion: 1, ruleset: "standard", mode: "ai-ai", status: "in-progress",
+        startedAt: new Date().toISOString(), random: snapshot.random,
+        tuning: { id: liveTuning.id, candidate: candidate.index,
+          pair: game.pairIndex, game: game.gameIndex },
+        actions: snapshot.actions.map(function (action, index) {
+          const record = Object.assign({}, action, {
+            player: index % 2 ? "black" : "white", controller: "computer"
+          });
+          if (decisions[index]) record.decision = decisions[index];
+          return record;
+        })
+      };
       const changed = serialized !== liveSnapshot;
       if (changed) {
         const importedState = Game.loadGameState(snapshot);
@@ -1201,6 +1266,7 @@
         render();
       }
       elements.copyLiveGameState.disabled = false;
+      elements.copyLiveFullRecord.disabled = false;
       if (game.status === "running" && ["running", "cancelling"].includes(job.status)) {
         if (changed || thinkingTimer === null) {
           stopThinking();

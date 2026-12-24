@@ -160,6 +160,63 @@ test("live tuning board follows moves and loads completed candidates without sav
   assert.deepEqual(app.records, []);
 });
 
+test("live tuning exports a loadable full record with checkpoint decisions", async function () {
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 }
+  ];
+  const decision = { schemaVersion: 1, model: { weight: 1 }, summary: { reason: "search" } };
+  const game = { pairIndex: 0, gameIndex: 0, moves: 1, status: "running",
+    gameState: Game.createGameState(actions, 123) };
+  const candidate = { index: 0, gameMoves: [game] };
+  const job = { status: "running", progress: { currentCandidate: candidate, checkpoint: {
+    inProgressGames: [{ pairIndex: 0, gameIndex: 0, decisions: [decision] }]
+  } } };
+  const app = createApp(null, false, {
+    search: "?tuning=test&candidate=0&pair=0&game=0",
+    request: async function () { return job; }
+  });
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.equal(app.elements.get("copy-live-full-record").disabled, false);
+  await app.elements.get("copy-live-full-record").events.click();
+  const full = JSON.parse(app.clipboard());
+  assert.deepEqual(full.actions[0].decision, decision);
+  assert.equal(full.actions[0].controller, "computer");
+  assert.equal(full.random.state, 123);
+  const restored = createApp();
+  restored.elements.get("game-state-text").value = JSON.stringify(full);
+  restored.elements.get("load-game-state").events.click();
+  await restored.elements.get("copy-full-record").events.click();
+  assert.deepEqual(JSON.parse(restored.clipboard()).actions[0].decision, decision);
+  await app.elements.get("copy-live-game-state").events.click();
+  assert.deepEqual(JSON.parse(app.clipboard()), game.gameState);
+  const completedDecision = { schemaVersion: 1, playerId: "completed-player" };
+  game.status = "finished";
+  game.decisions = [completedDecision];
+  job.status = "completed";
+  job.progress.checkpoint.inProgressGames = [];
+  await app.runTimer();
+  await app.elements.get("copy-live-full-record").events.click();
+  assert.deepEqual(JSON.parse(app.clipboard()).actions[0].decision, completedDecision);
+});
+
+test("tournament full records load without losing decision provenance", async function () {
+  const app = createApp();
+  const decision = { schemaVersion: 1, playerId: "connection-neural-1", model: { weight: 1 } };
+  const record = { schemaVersion: 1, id: "match-1", ruleset: "standard", mode: "ai-ai",
+    status: "interrupted", startedAt: "2026-01-01", tournament: { id: "t-1", pair: 0 },
+    actions: [{ ply: 1, player: "white", controller: "computer", type: "place",
+      pieceId: "W-line-middle-0", to: { anchor: { q: -5, r: 0 }, orientation: 0 },
+      decision: decision }] };
+  app.elements.get("game-state-text").value = JSON.stringify(record);
+  app.elements.get("load-game-state").events.click();
+  await app.elements.get("copy-full-record").events.click();
+  const loaded = JSON.parse(app.clipboard());
+  assert.notEqual(loaded.id, record.id);
+  assert.deepEqual(loaded.actions[0].decision, decision);
+  assert.equal(loaded.actions[0].controller, "computer");
+  assert.equal(loaded.tournament.id, "t-1");
+});
+
 test("live board labels axes outside the playing spaces and describes angular placement", async function () {
   const actions = [
     { type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
@@ -287,6 +344,8 @@ test("shared game states load on the playable board and can be copied", async fu
   }));
   await app.elements.get("copy-game-state").events.click();
   assert.deepEqual(JSON.parse(app.clipboard()).random, { algorithm: "mulberry32", state: 123 });
+  await app.elements.get("copy-full-record").events.click();
+  assert.deepEqual(JSON.parse(app.clipboard()).random, { algorithm: "mulberry32", state: 123 });
   app.elements.get("game-state-text").value = "{\"version\":99}";
   app.elements.get("load-game-state").events.click();
   assert.match(app.elements.get("game-state-status").textContent, /could not be loaded/);
@@ -323,7 +382,8 @@ test("loading keeps selected players and schedules the AI from the imported posi
   const reply = {
     type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0
   };
-  app.workers[0].onmessage({ data: { action: reply } });
+  const decision = { schemaVersion: 1, model: { weights: [1] }, summary: { reason: "search" } };
+  app.workers[0].onmessage({ data: { action: reply, decision: decision } });
   await turn;
   await new Promise(function (resolve) { setImmediate(resolve); });
   assert.equal(app.elements.get("history-count").textContent, "2");
@@ -332,6 +392,38 @@ test("loading keeps selected players and schedules the AI from the imported posi
   assert.equal(record.mode, "human-ai");
   assert.match(record.players.black, /Best AI/);
   assert.equal(record.actions[1].controller, "computer");
+  assert.deepEqual(JSON.parse(JSON.stringify(record.actions[1].decision)), decision);
+  await app.elements.get("copy-full-record").events.click();
+  const full = JSON.parse(app.clipboard());
+  assert.deepEqual(full.actions[1].decision, decision);
+  const restored = createApp();
+  restored.elements.get("game-state-text").value = JSON.stringify(full);
+  restored.elements.get("load-game-state").events.click();
+  await restored.elements.get("copy-full-record").events.click();
+  const copied = JSON.parse(restored.clipboard());
+  assert.deepEqual(copied.actions[1].decision, decision);
+  assert.equal(copied.actions[1].controller, "computer");
+  assert.notEqual(copied.id, full.id);
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.deepEqual(JSON.parse(JSON.stringify(restored.records[0].actions[1].decision)), decision);
+  await restored.elements.get("copy-game-state").events.click();
+  assert.equal(JSON.parse(restored.clipboard()).actions[1].decision, undefined);
+});
+
+test("invalid AI moves never persist their decision", async function () {
+  const app = createApp();
+  app.elements.get("white-player").value = "ai";
+  app.elements.get("white-player").events.change();
+  const turn = app.runTimer();
+  app.workers[0].onmessage({ data: {
+    action: { type: "place", pieceId: "W-line-middle-0", anchor: { q: 0, r: 0 }, orientation: 0 },
+    decision: { summary: { reason: "test" } }
+  } });
+  await turn;
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.equal(app.records.length, 0);
+  await app.elements.get("copy-full-record").events.click();
+  assert.equal(JSON.parse(app.clipboard()).actions.length, 0);
 });
 
 test("changing players after loading preserves the game and cancels stale AI moves", async function () {
@@ -349,7 +441,7 @@ test("changing players after loading preserves the game and cancels stale AI mov
   const reply = {
     type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0
   };
-  app.workers[0].onmessage({ data: { action: reply } });
+  app.workers[0].onmessage({ data: { action: reply, decision: { summary: { reason: "stale" } } } });
   black.value = "human";
   black.events.change();
   await turn;

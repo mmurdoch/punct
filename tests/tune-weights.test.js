@@ -455,6 +455,9 @@ test("in-progress tuning games resume from saved moves and random state", async 
     assert.ok(checkpoint);
     const saved = checkpoint.inProgressGames[0];
     assert.equal(Game.loadGameState(saved.gameState).moveCount, 1);
+    assert.equal(saved.decisions.length, 1);
+    assert.ok(saved.decisions[0].model);
+    assert.equal(saved.decisions[0].random.algorithm, "mulberry32");
     const resumed = await Tuner.tune(Object.assign({}, options, {
       resume: { checkpoint: checkpoint, candidates: [] }
     }));
@@ -465,6 +468,23 @@ test("in-progress tuning games resume from saved moves and random state", async 
     assert.deepEqual(actual.find(function (game) {
       return JSON.stringify(game.actions.slice(0, 1)) === JSON.stringify(saved.gameState.actions);
     }).actions.slice(0, 1), saved.gameState.actions);
+    const continued = resumed.candidates[0].gameMoves.find(function (game) {
+      return game.pairIndex === saved.pairIndex && game.gameIndex === saved.gameIndex;
+    });
+    assert.deepEqual(continued.decisions.slice(0, 1), saved.decisions);
+    assert.equal(continued.decisions.length, 3);
+    assert.equal(continued.decisions[1].random.before, saved.gameState.random.state);
+
+    const legacy = structuredClone(checkpoint);
+    delete legacy.inProgressGames[0].decisions;
+    const legacyResumed = await Tuner.tune(Object.assign({}, options, {
+      resume: { checkpoint: legacy, candidates: [] }
+    }));
+    const legacyGame = legacyResumed.candidates[0].gameMoves.find(function (game) {
+      return game.pairIndex === saved.pairIndex && game.gameIndex === saved.gameIndex;
+    });
+    assert.equal(legacyGame.decisions[0], null);
+    assert.ok(legacyGame.decisions[1]);
   }
 });
 
@@ -473,6 +493,50 @@ test("in-progress game recovery rejects incomplete checkpoint data", async funct
     pairs: 1, seed: 1, maxPlies: 3,
     inProgressGames: [{ pairIndex: 0, gameIndex: 0, elapsedMs: 1, plyDurationsMs: [] }]
   }), /invalid state or timing/);
+  const gameState = Game.createGameState([{
+    type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0
+  }], 1);
+  await assert.rejects(Tournament.run({
+    pairs: 1, seed: 1, maxPlies: 3,
+    inProgressGames: [{ pairIndex: 0, gameIndex: 0, gameState: gameState,
+      elapsedMs: 1, plyDurationsMs: [1], decisions: [] }]
+  }), /inconsistent decision provenance/);
+});
+
+test("tournament records Best AI model, actual options, random state, and diagnostics", async function () {
+  const search = require("../computer-players/neural-search.js");
+  const best = require("../computer-players/normalized-baseline-search.js");
+  const original = search.chooseAction;
+  const model = best.getModel();
+  model.hiddenWeights[0][0] += 1;
+  const summary = { reason: "search", search: { nodes: 1, completedDepth: 0 },
+    immediateSafety: "unknown", forcingThreat: { status: "not-checked", checked: 0, total: 0, attack: null } };
+  search.chooseAction = function (state, player, options) {
+    options.random();
+    options.onDecision(summary);
+    return { type: "place", pieceId: state.inventory[player][0],
+      anchor: { q: -5, r: 0 }, orientation: 0 };
+  };
+  try {
+    const result = await Tournament.run({
+      championId: best.id, challengerId: "connection-heuristic-1", pairs: 1, maxPlies: 1,
+      championOptions: { model: model, rootWidth: 99, searchWidth: 3 }
+    });
+    const decision = result.matches[0].actions[0].decision;
+    assert.equal(decision.playerId, best.id);
+    assert.equal(decision.aiCodeVersion, best.codeVersion);
+    assert.deepEqual(decision.model, model);
+    assert.deepEqual(decision.searchParameters, best.getSearchParameters({ searchWidth: 3 }));
+    assert.equal(decision.random.before, 1);
+    assert.equal(decision.random.after, (1 + 0x6D2B79F5) >>> 0);
+    assert.deepEqual(decision.summary, summary);
+    const heuristic = result.matches[1].actions[0].decision;
+    assert.equal(heuristic.model, null);
+    assert.equal(heuristic.summary, null);
+    assert.equal(heuristic.searchParameters.weights.opponentWeight, 1);
+  } finally {
+    search.chooseAction = original;
+  }
 });
 
 test("heuristic tuning resumes its candidate sequence and handles an already-finished checkpoint", async function (context) {

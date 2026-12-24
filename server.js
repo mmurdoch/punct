@@ -978,6 +978,13 @@ function getTuningResumeData(job) {
     if (state.moveCount > job.options.maxPlies || entry.plyDurationsMs.length !== state.moveCount) {
       throw new Error("The saved tuning game has inconsistent move timing.");
     }
+    if (entry.decisions !== undefined &&
+        (!Array.isArray(entry.decisions) || entry.decisions.length !== state.moveCount ||
+         entry.decisions.some(function (decision) {
+           return decision !== null && (typeof decision !== "object" || Array.isArray(decision));
+         }))) {
+      throw new Error("The saved tuning game has inconsistent decision provenance.");
+    }
     const key = entry.pairIndex * 2 + entry.gameIndex;
     if (seen.has(key)) throw new Error("The saved tuning checkpoint contains duplicate games.");
     seen.add(key);
