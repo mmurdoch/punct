@@ -14,6 +14,7 @@ function createApp(startingPlayer, finishOnMove, live) {
   const intervals = new Map();
   const workers = [];
   const records = [];
+  const animations = [];
   let clipboard = "";
   let nextTimer = 0;
   let now = 0;
@@ -26,6 +27,7 @@ function createApp(startingPlayer, finishOnMove, live) {
       replaceChildren: function () { this.children = []; },
       contains: function (child) { return this.children.includes(child); },
       focus: function () { this.focused = true; },
+      animate: function (frames, options) { animations.push({ element: this, frames: frames, options: options }); },
       addEventListener: function (name, handler) { this.events[name] = handler; }
     };
   }
@@ -93,6 +95,7 @@ function createApp(startingPlayer, finishOnMove, live) {
     document: document,
     workers: workers,
     records: records,
+    animations: animations,
     clipboard: function () { return clipboard; },
     advanceClock: function (milliseconds) {
       now += milliseconds;
@@ -106,6 +109,110 @@ function createApp(startingPlayer, finishOnMove, live) {
     }
   };
 }
+
+test("replay navigates positions and animates moves in both directions, but not placements", function () {
+  const app = createApp();
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "place", pieceId: "W-line-middle-1", anchor: { q: 0, r: 5 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-1", anchor: { q: -5, r: 2 }, orientation: 0 },
+    { type: "move", pieceId: "W-line-middle-1", anchor: { q: 3, r: 2 }, orientation: 0 }
+  ];
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState(actions));
+  app.elements.get("load-game-state").events.click();
+  const board = app.elements.get("board");
+  const previous = app.elements.get("history-previous");
+  const next = app.elements.get("history-next");
+  function piece(id) {
+    return board.children.find(function (child) { return child.attributes["data-piece"] === id; });
+  }
+  const finalPath = piece("W-line-middle-1").children[0].attributes.d;
+  assert.equal(next.disabled, true);
+  previous.events.click();
+  const earlierPath = piece("W-line-middle-1").children[0].attributes.d;
+  assert.notEqual(earlierPath, finalPath);
+  assert.equal(app.elements.get("history-position").textContent, "Ply 4 / 5");
+  assert.equal(app.elements.get("turn-title").textContent, "White to move (replay)");
+  assert.equal(app.animations.length, 1);
+  assert.equal(app.animations[0].element.attributes["data-piece"], "W-line-middle-1");
+  assert.notEqual(app.animations[0].frames[0].transform, app.animations[0].frames[1].transform);
+  assert.ok(app.elements.get("reserve-list").children.every(function (entry) { return entry.disabled; }));
+  board.events.click({ target: { closest: function () {
+    return { getAttribute: function () { return "0,5"; } };
+  } } });
+  assert.equal(app.elements.get("selected-piece-name").textContent, "");
+  previous.events.click();
+  assert.equal(piece("B-line-middle-1"), undefined);
+  assert.equal(app.animations.length, 1);
+  next.events.click();
+  assert.equal(app.animations.length, 1);
+  next.events.click();
+  assert.equal(piece("W-line-middle-1").children[0].attributes.d, finalPath);
+  assert.equal(app.animations.length, 2);
+  assert.equal(app.elements.get("history-position").textContent, "Live");
+  assert.equal(next.disabled, true);
+  app.elements.get("move-history").children[4].children[2].events.click();
+  assert.equal(piece("W-line-middle-1"), undefined);
+  assert.equal(app.elements.get("history-position").textContent, "Ply 1 / 5");
+  previous.events.click();
+  assert.equal(previous.disabled, true);
+  assert.equal(piece("W-line-middle-0"), undefined);
+  app.elements.get("new-game-top").events.click();
+  assert.equal(app.elements.get("history-position").textContent, "Live");
+  assert.equal(previous.disabled, true);
+});
+
+test("AI continues from the live position during replay until the latest move is selected", async function () {
+  const app = createApp();
+  app.elements.get("black-player").value = "ai";
+  app.elements.get("black-player").events.change();
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 }
+  ];
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState(actions));
+  app.elements.get("load-game-state").events.click();
+  app.elements.get("history-previous").events.click();
+  const turn = app.runTimer();
+  assert.equal(app.workers[0].message.state.moveCount, 1);
+  app.workers[0].onmessage({ data: {
+    action: { type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 }
+  } });
+  await turn;
+  assert.equal(app.elements.get("history-count").textContent, "2");
+  assert.equal(app.elements.get("history-position").textContent, "Ply 0 / 2");
+  assert.match(app.elements.get("status-message").textContent, /Live: White to move/);
+  assert.equal(app.elements.get("board").children.some(function (child) { return child.attributes["data-piece"]; }), false);
+  await app.elements.get("copy-game-state").events.click();
+  assert.equal(JSON.parse(app.clipboard()).actions.length, 2);
+  app.elements.get("move-history").children[0].children[2].events.click();
+  assert.equal(app.elements.get("history-position").textContent, "Live");
+  assert.equal(app.elements.get("board").children.filter(function (child) { return child.attributes["data-piece"]; }).length, 2);
+});
+
+test("live tuning updates do not displace a replayed position", async function () {
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 }
+  ];
+  const game = { pairIndex: 0, gameIndex: 0, moves: 1, status: "running",
+    gameState: Game.createGameState(actions.slice(0, 1)) };
+  const app = createApp(null, false, {
+    search: "?tuning=test&candidate=0&pair=0&game=0",
+    request: async function () {
+      return { status: "running", progress: { currentCandidate: { index: 0, gameMoves: [game] } } };
+    }
+  });
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  app.elements.get("history-previous").events.click();
+  game.gameState = Game.createGameState(actions);
+  await app.runTimer();
+  assert.equal(app.elements.get("history-position").textContent, "Ply 0 / 2");
+  assert.match(app.elements.get("status-message").textContent, /Viewing ply 0 of 2/);
+  assert.equal(app.elements.get("board").children.some(function (child) { return child.attributes["data-piece"]; }), false);
+  app.elements.get("move-history").children[0].children[2].events.click();
+  assert.equal(app.elements.get("history-position").textContent, "Live");
+});
 
 test("live tuning board follows moves and loads completed candidates without saving records", async function () {
   const actions = [

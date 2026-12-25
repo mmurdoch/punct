@@ -189,6 +189,11 @@
             <span class="history-count" id="history-count">0</span>
           </div>
           <ol class="move-history" id="move-history" aria-label="Move history"></ol>
+          <div class="history-navigation" aria-label="Replay navigation">
+            <button class="button button-icon" id="history-previous" type="button" aria-label="Previous ply">&lt;</button>
+            <span id="history-position" aria-live="polite">Live</span>
+            <button class="button button-icon" id="history-next" type="button" aria-label="Next ply">&gt;</button>
+          </div>
         </div>
 
         <p class="record-storage-note" id="record-storage-status" aria-live="polite">Game records are saved in the local SQLite database.</p>

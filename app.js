@@ -53,6 +53,9 @@
     rotateRight: document.getElementById("rotate-right"),
     history: document.getElementById("move-history"),
     historyCount: document.getElementById("history-count"),
+    historyPrevious: document.getElementById("history-previous"),
+    historyNext: document.getElementById("history-next"),
+    historyPosition: document.getElementById("history-position"),
     recordStorageStatus: document.getElementById("record-storage-status"),
     gameStateText: document.getElementById("game-state-text"),
     gameStateStatus: document.getElementById("game-state-status"),
@@ -71,6 +74,8 @@
   let players = { white: elements.whitePlayer.value, black: elements.blackPlayer.value };
   let activeAction = null;
   let history = [];
+  let replayPly = null;
+  let replayState = null;
   let highlightedPieceId = null;
   let currentRecord = null;
   let storageWarning = "";
@@ -88,6 +93,10 @@
 
   function isGameOver() {
     return !!state.result;
+  }
+
+  function displayedState() {
+    return replayState || state;
   }
 
   function isComputer(player) {
@@ -348,7 +357,7 @@
     }));
   }
 
-  function drawPiece(piece, faded) {
+  function drawPiece(piece, faded, animation) {
     const definition = Game.getDefinition(piece.id);
     const group = svgElement("g", {
       "data-piece": piece.id,
@@ -358,19 +367,34 @@
     });
     drawPieceShape(group, piece.cells, definition.shape, definition.punctIndex, COLORS[piece.owner], null);
     elements.board.appendChild(group);
+    if (animation && animation.from && animation.to && group.animate &&
+        !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+      const from = pointFor(Game.keyOf(animation.from.anchor.q, animation.from.anchor.r));
+      const to = pointFor(Game.keyOf(animation.to.anchor.q, animation.to.anchor.r));
+      let rotation = (animation.from.orientation - animation.to.orientation) * 60;
+      if (rotation > 180) rotation -= 360;
+      if (rotation < -180) rotation += 360;
+      group.animate([
+        { transform: "translate(" + (from.x - to.x) + "px, " + (from.y - to.y) +
+            "px) rotate(" + rotation + "deg)", transformOrigin: to.x + "px " + to.y + "px" },
+        { transform: "translate(0px, 0px) rotate(0deg)", transformOrigin: to.x + "px " + to.y + "px" }
+      ], { duration: 400, easing: "ease-in-out" });
+    }
   }
 
-  function drawStacks() {
-    Object.keys(state.pieces).map(function (pieceId) {
-      return state.pieces[pieceId];
+  function drawStacks(animation) {
+    const position = displayedState();
+    Object.keys(position.pieces).map(function (pieceId) {
+      return position.pieces[pieceId];
     }).sort(function (a, b) {
       return a.level - b.level;
     }).forEach(function (piece) {
-      drawPiece(piece, activeAction && activeAction.type === "move" && activeAction.pieceId === piece.id);
+      drawPiece(piece, activeAction && activeAction.type === "move" && activeAction.pieceId === piece.id,
+        animation && animation.pieceId === piece.id ? animation : null);
     });
 
     Game.BOARD.forEach(function (cell) {
-      const top = Game.getTop(state, cell.key);
+      const top = Game.getTop(position, cell.key);
       if (!top || top.level === 0) return;
       const point = pointFor(cell.key);
       const label = svgElement("text", {
@@ -401,7 +425,7 @@
   }
 
   function drawHistoryHighlight() {
-    const piece = state.pieces[highlightedPieceId];
+    const piece = displayedState().pieces[highlightedPieceId];
     if (!piece) return;
     const shape = Game.getDefinition(piece.id).shape;
     const path = piecePath(piece.cells.map(pointFor), shape);
@@ -476,10 +500,10 @@
     elements.board.appendChild(group);
   }
 
-  function drawBoard() {
+  function drawBoard(animation) {
     elements.board.replaceChildren();
     drawCellGrid();
-    drawStacks();
+    drawStacks(animation);
     drawPreview();
     drawHistoryHighlight();
     drawCoordinates();
@@ -556,7 +580,7 @@
         if (!groups[type]) groups[type] = { definition: definition, ids: [] };
       });
     }
-    state.inventory[player].forEach(function (pieceId) {
+    displayedState().inventory[player].forEach(function (pieceId) {
       const definition = Game.getDefinition(pieceId);
       const type = definition.shape + ":" + definition.punctIndex;
       if (!groups[type]) groups[type] = { definition: definition, ids: [] };
@@ -579,8 +603,9 @@
   }
 
   function renderReserve() {
-    const humanTurn = !isGameOver() && !isComputer(state.turn);
-    const groups = groupInventory(state.turn);
+    const position = displayedState();
+    const humanTurn = replayPly === null && !isGameOver() && !isComputer(state.turn);
+    const groups = groupInventory(position.turn);
     elements.reserveList.replaceChildren();
     groups.forEach(function (group) {
       const button = document.createElement("button");
@@ -591,7 +616,7 @@
         Game.getDefinition(activeAction.pieceId).shape === group.definition.shape &&
         Game.getDefinition(activeAction.pieceId).punctIndex === group.definition.punctIndex;
       if (chosen) button.classList.add("selected");
-      button.appendChild(miniPiece(group.definition, state.turn));
+      button.appendChild(miniPiece(group.definition, position.turn));
       const text = document.createElement("span");
       text.className = "reserve-piece-text";
       const title = document.createElement("strong");
@@ -623,11 +648,12 @@
   }
 
   function renderOpponentReserve() {
-    const player = state.turn === "white" ? "black" : "white";
+    const position = displayedState();
+    const player = position.turn === "white" ? "black" : "white";
     const groups = groupInventory(player, true);
     elements.opponentReservePlayer.textContent = player === "white" ? "White" : "Black";
     elements.opponentReserveDot.className = "player-dot " + player + "-dot";
-    elements.opponentReserveCount.textContent = String(state.inventory[player].length);
+    elements.opponentReserveCount.textContent = String(position.inventory[player].length);
     elements.opponentReserveList.replaceChildren();
 
     groups.forEach(function (group) {
@@ -682,15 +708,18 @@
   }
 
   function renderTurn() {
-    const whiteActive = state.turn === "white" && !isGameOver();
-    const blackActive = state.turn === "black" && !isGameOver();
+    const position = displayedState();
+    const whiteActive = position.turn === "white" && !position.result;
+    const blackActive = position.turn === "black" && !position.result;
     elements.whiteChip.classList.toggle("active", whiteActive);
     elements.blackChip.classList.toggle("active", blackActive);
-    elements.turnIndicator.className = "turn-indicator " + state.turn;
+    elements.turnIndicator.className = "turn-indicator " + position.turn;
     const label = state.turn === "white" ? "White" : "Black";
     const playerType = isComputer(state.turn) ? "computer" : "player";
-    elements.turnTitle.textContent = isGameOver() ? "Game complete" : label + " to move";
-    elements.moveCount.textContent = "Move " + (Math.floor(state.moveCount / 2) + 1);
+    const viewedLabel = position.turn === "white" ? "White" : "Black";
+    elements.turnTitle.textContent = position.result ? "Game complete" :
+      viewedLabel + " to move" + (replayPly === null ? "" : " (replay)");
+    elements.moveCount.textContent = "Move " + (Math.floor(position.moveCount / 2) + 1);
     elements.aiControl.hidden = gameMode() !== "ai-ai" || isGameOver();
     elements.aiControl.textContent = aiPaused ? "Resume computers" : "Pause computers";
     if (!isGameOver() && isComputer(state.turn)) {
@@ -698,7 +727,10 @@
         "Computer is choosing a move. This search can take several minutes.");
     }
     else if (!isGameOver() && !activeAction) updateStatus(label + " (" + playerType + ") — place a piece or move one already in play.");
-    elements.overlay.hidden = !isGameOver() || resultDismissed;
+    if (replayPly !== null) updateStatus("Viewing ply " + replayPly + " of " + history.length +
+      ". " + (isGameOver() ? "Live game complete." : "Live: " + label + " to move.") +
+      " Select the latest move to return to live play.");
+    elements.overlay.hidden = replayPly !== null || !isGameOver() || resultDismissed;
     if (isGameOver()) elements.result.textContent = state.result;
   }
 
@@ -717,6 +749,10 @@
   function renderHistory() {
     elements.history.replaceChildren();
     elements.historyCount.textContent = String(history.length);
+    const ply = replayPly === null ? history.length : replayPly;
+    elements.historyPrevious.disabled = ply === 0;
+    elements.historyNext.disabled = ply === history.length;
+    elements.historyPosition.textContent = replayPly === null ? "Live" : "Ply " + ply + " / " + history.length;
     if (!history.length) {
       const empty = document.createElement("li");
       empty.className = "history-empty";
@@ -734,8 +770,10 @@
       const text = document.createElement("button");
       text.type = "button";
       text.className = "history-move";
+      if (history.length - reverseIndex === ply) text.setAttribute("aria-current", "true");
       text.textContent = entry.player[0].toUpperCase() + entry.player.slice(1) + " " + entry.text;
       text.addEventListener("click", function () {
+        navigateHistory(history.length - reverseIndex, false);
         highlightedPieceId = entry.pieceId;
         drawBoard();
       });
@@ -744,6 +782,28 @@
       item.appendChild(text);
       elements.history.appendChild(item);
     });
+  }
+
+  function navigateHistory(ply, animate) {
+    const previousPly = replayPly === null ? history.length : replayPly;
+    if (ply < 0 || ply > history.length || (ply === previousPly && replayPly === null)) return;
+    const previous = displayedState();
+    replayPly = ply === history.length ? null : ply;
+    replayState = replayPly === null ? null : Game.loadGameState(
+      Game.createGameState(history.slice(0, ply).map(function (entry) { return entry.action; }))
+    );
+    activeAction = null;
+    highlightedPieceId = null;
+    const crossed = history[Math.max(previousPly, ply) - 1];
+    let animation = null;
+    if (animate && Math.abs(previousPly - ply) === 1 && crossed && crossed.action.type === "move") {
+      animation = {
+        pieceId: crossed.action.pieceId,
+        from: previous.pieces[crossed.action.pieceId],
+        to: displayedState().pieces[crossed.action.pieceId]
+      };
+    }
+    render(animation);
   }
 
   function persistRecords() {
@@ -849,13 +909,13 @@
     persistRecords();
   }
 
-  function render() {
+  function render(animation) {
     renderTurn();
     renderReserve();
     renderOpponentReserve();
     renderActionTools();
     renderHistory();
-    drawBoard();
+    drawBoard(animation);
   }
 
   function selectBoardPiece(cellKey) {
@@ -880,7 +940,7 @@
   }
 
   function handleBoardSpace(cellKey) {
-    if (liveTuning || isGameOver() || isComputer(state.turn)) return;
+    if (liveTuning || replayPly !== null || isGameOver() || isComputer(state.turn)) return;
     const cell = Game.BOARD_BY_KEY[cellKey];
     if (!activeAction) {
       selectBoardPiece(cellKey);
@@ -904,6 +964,7 @@
   }
 
   function finishAction() {
+    if (replayPly !== null) return;
     const action = currentAction();
     if (!action) return;
     const player = state.turn;
@@ -918,7 +979,7 @@
     gameStateRandom = null;
     if (currentRecord) delete currentRecord.random;
     if (actionRecord) saveActionRecord(actionRecord);
-    history.push({ player: player, text: description, pieceId: action.pieceId });
+    history.push({ player: player, text: description, pieceId: action.pieceId, action: action });
     activeAction = null;
     render();
     scheduleComputerTurn();
@@ -1025,7 +1086,7 @@
         if (response.decision) actionRecord.decision = response.decision;
         saveActionRecord(actionRecord);
       }
-      history.push({ player: player, text: description, pieceId: action.pieceId });
+      history.push({ player: player, text: description, pieceId: action.pieceId, action: action });
       activeAction = null;
       render();
       scheduleComputerTurn();
@@ -1053,6 +1114,8 @@
     }
     activeAction = null;
     history = [];
+    replayPly = null;
+    replayState = null;
     highlightedPieceId = null;
     updateStatus("White moves first. Place a piece outside the central hexagon.");
     render();
@@ -1136,7 +1199,7 @@
         const applied = Game.applyAction(replay, action, player);
         if (!applied.valid || !record) throw new Error("Validated game state could not be replayed.");
         importedActions.push(source ? Object.assign({}, source, record) : record);
-        importedHistory.push({ player: player, text: description, pieceId: action.pieceId });
+        importedHistory.push({ player: player, text: description, pieceId: action.pieceId, action: action });
       });
     } catch (error) {
       elements.gameStateStatus.textContent = "Game state could not be loaded: " + error.message;
@@ -1160,6 +1223,8 @@
     if (gameStateRandom) currentRecord.random = gameStateRandom;
     currentRecord.actions = importedActions;
     history = importedHistory;
+    replayPly = null;
+    replayState = null;
     highlightedPieceId = null;
     if (state.result) {
       currentRecord.status = "completed";
@@ -1238,6 +1303,12 @@
   elements.copyLiveFullRecord.addEventListener("click", copyFullRecord);
   elements.copyLiveGameState.addEventListener("click", copyGameState);
   elements.loadGameState.addEventListener("click", loadGameState);
+  elements.historyPrevious.addEventListener("click", function () {
+    navigateHistory((replayPly === null ? history.length : replayPly) - 1, true);
+  });
+  elements.historyNext.addEventListener("click", function () {
+    navigateHistory((replayPly === null ? history.length : replayPly) + 1, true);
+  });
   elements.playAgain.addEventListener("click", newGame);
   elements.whitePlayer.addEventListener("change", changePlayers);
   elements.blackPlayer.addEventListener("change", changePlayers);
@@ -1307,8 +1378,19 @@
           const description = actionDescription(action, replay);
           const applied = Game.applyAction(replay, action, player);
           if (!applied.valid) throw new Error("The saved game could not be replayed.");
-          return { player: player, text: description, pieceId: action.pieceId };
+          return { player: player, text: description, pieceId: action.pieceId, action: action };
         });
+        if (replayPly !== null) {
+          if (replayPly >= importedHistory.length) {
+            replayPly = null;
+            replayState = null;
+            highlightedPieceId = null;
+          } else if (JSON.stringify(history.slice(0, replayPly).map(function (entry) { return entry.action; })) !==
+              JSON.stringify(snapshot.actions.slice(0, replayPly))) {
+            replayState = Game.loadGameState(Game.createGameState(snapshot.actions.slice(0, replayPly)));
+            highlightedPieceId = null;
+          }
+        }
         state = importedState;
         history = importedHistory;
         liveSnapshot = serialized;
@@ -1326,7 +1408,8 @@
       }
       elements.status.textContent = "Watching candidate " + (candidate.index + 1) +
         ", pair " + (Number(liveTuning.pair) + 1) + ", game " + (Number(liveTuning.game) + 1) +
-        " · " + (job.status === "interrupted" && game.status === "running" ? "interrupted" : game.status) + ".";
+        " · " + (job.status === "interrupted" && game.status === "running" ? "interrupted" : game.status) + "." +
+        (replayPly === null ? "" : " Viewing ply " + replayPly + " of " + history.length + ".");
       elements.recordStorageStatus.textContent = "Read-only live view · tuning " + job.status + ".";
     } catch (error) {
       stopThinking();
