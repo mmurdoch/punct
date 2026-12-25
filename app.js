@@ -806,19 +806,12 @@
     const selected = history[ply - 1];
     highlightedPieceId = selected ? selected.pieceId : null;
     let animation = null;
-    if (selected && selected.action.type === "move") {
+    if (ply !== previousPly - 1 && selected && selected.action.type === "move") {
       const before = previousPly === ply - 1 ? previous : historyState(ply - 1);
       animation = {
         pieceId: selected.pieceId,
         from: before.pieces[selected.pieceId],
         to: displayedState().pieces[selected.pieceId]
-      };
-    } else if (previousPly === ply + 1 && history[ply].action.type === "move") {
-      const crossed = history[ply];
-      animation = {
-        pieceId: crossed.action.pieceId,
-        from: previous.pieces[crossed.action.pieceId],
-        to: displayedState().pieces[crossed.action.pieceId]
       };
     }
     render(animation);
