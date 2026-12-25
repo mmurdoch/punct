@@ -110,7 +110,7 @@ function createApp(startingPlayer, finishOnMove, live) {
   };
 }
 
-test("replay highlights previous positions and animates forward moves, but not placements", function () {
+test("replay highlights previous positions and animates moves in both directions, but not placements", function () {
   const app = createApp();
   const actions = [
     { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
@@ -134,7 +134,9 @@ test("replay highlights previous positions and animates forward moves, but not p
   assert.notEqual(earlierPath, finalPath);
   assert.equal(app.elements.get("history-position").textContent, "Ply 4 / 5");
   assert.equal(app.elements.get("turn-title").textContent, "White to move (replay)");
-  assert.equal(app.animations.length, 0);
+  assert.equal(app.animations.length, 1);
+  assert.equal(app.animations[0].element.attributes["data-piece"], "W-line-middle-1");
+  assert.match(app.animations[0].frames[0].transform, /translate\(84px, -145\.492/);
   assert.equal(board.children.find(function (child) {
     return child.attributes.class === "history-highlight";
   }).attributes["data-highlighted-piece"], "B-line-middle-1");
@@ -148,17 +150,17 @@ test("replay highlights previous positions and animates forward moves, but not p
   assert.equal(board.children.find(function (child) {
     return child.attributes.class === "history-highlight";
   }).attributes["data-highlighted-piece"], "W-line-middle-1");
-  assert.equal(app.animations.length, 0);
+  assert.equal(app.animations.length, 1);
   next.events.click();
-  assert.equal(app.animations.length, 0);
+  assert.equal(app.animations.length, 1);
   assert.equal(board.children.find(function (child) {
     return child.attributes.class === "history-highlight";
   }).attributes["data-highlighted-piece"], "B-line-middle-1");
   next.events.click();
   assert.equal(piece("W-line-middle-1").children[0].attributes.d, finalPath);
-  assert.equal(app.animations.length, 2);
-  assert.equal(app.animations[1].element.attributes["data-highlighted-piece"], "W-line-middle-1");
-  assert.deepEqual(app.animations[0].frames, app.animations[1].frames);
+  assert.equal(app.animations.length, 3);
+  assert.equal(app.animations[2].element.attributes["data-highlighted-piece"], "W-line-middle-1");
+  assert.deepEqual(app.animations[1].frames, app.animations[2].frames);
   assert.equal(app.elements.get("history-position").textContent, "Live");
   assert.equal(next.disabled, true);
   app.elements.get("move-history").children[4].children[2].events.click();
@@ -197,12 +199,16 @@ test("history clicks and navigation buttons highlight and animate the same selec
   }
   app.elements.get("history-previous").events.click();
   assert.equal(highlighted().attributes["data-highlighted-piece"], "W-line-middle-1");
-  assert.equal(app.animations.length, 0);
+  assert.equal(app.animations.length, 1);
+  assert.equal(app.animations[0].element.attributes["data-piece"], "B-line-middle-1");
+  assert.match(app.animations[0].frames[0].transform, /translate\(-112px, 0px\)/);
   clickPly(6);
   app.animations.length = 0;
   clickPly(5);
   assert.equal(highlighted().attributes["data-highlighted-piece"], "W-line-middle-1");
-  assert.equal(app.animations.length, 0);
+  assert.equal(app.animations.length, 1);
+  assert.equal(app.animations[0].element.attributes["data-piece"], "B-line-middle-1");
+  assert.match(app.animations[0].frames[0].transform, /translate\(-112px, 0px\)/);
   app.animations.length = 0;
   clickPly(1);
   assert.equal(highlighted().attributes["data-highlighted-piece"], "W-line-middle-0");
@@ -217,11 +223,12 @@ test("history clicks and navigation buttons highlight and animate the same selec
   assert.deepEqual(app.animations[2].frames, clickedFrames);
   app.elements.get("history-previous").events.click();
   assert.equal(highlighted().attributes["data-highlighted-piece"], "B-line-middle-1");
-  assert.equal(app.animations.length, 4);
+  assert.equal(app.animations.length, 5);
+  assert.equal(app.animations[4].element.attributes["data-piece"], "W-line-middle-1");
   app.elements.get("history-next").events.click();
   assert.equal(highlighted().attributes["data-highlighted-piece"], "W-line-middle-1");
-  assert.deepEqual(app.animations[4].frames, clickedFrames);
   assert.deepEqual(app.animations[5].frames, clickedFrames);
+  assert.deepEqual(app.animations[6].frames, clickedFrames);
 });
 
 test("replay uses the shortest visible rotation for symmetric pieces", function () {
@@ -246,9 +253,13 @@ test("replay uses the shortest visible rotation for symmetric pieces", function 
     assert.match(forward.frames[0].transform, /translate\(-112px, 0px\)/);
     assert.deepEqual(app.animations[1].frames, forward.frames);
     app.elements.get("history-previous").events.click();
-    assert.equal(app.animations.length, 2);
+    const reverse = app.animations[2];
+    assert.equal(reverse.element.attributes["data-piece"], example.pieceId);
+    const reverseRotation = example.rotation === 0 ? 0 : -example.rotation;
+    assert.match(reverse.frames[0].transform, new RegExp("rotate\\(" + reverseRotation + "deg\\)"));
+    assert.match(reverse.frames[0].transform, /translate\(112px, 0px\)/);
     app.elements.get("history-next").events.click();
-    assert.deepEqual(app.animations[2].frames, forward.frames);
+    assert.deepEqual(app.animations[3].frames, forward.frames);
   });
 });
 

@@ -806,7 +806,14 @@
     const selected = history[ply - 1];
     highlightedPieceId = selected ? selected.pieceId : null;
     let animation = null;
-    if (ply !== previousPly - 1 && selected && selected.action.type === "move") {
+    if (ply === previousPly - 1 && history[ply].action.type === "move") {
+      const current = history[ply];
+      animation = {
+        pieceId: current.pieceId,
+        from: previous.pieces[current.pieceId],
+        to: displayedState().pieces[current.pieceId]
+      };
+    } else if (ply !== previousPly - 1 && selected && selected.action.type === "move") {
       const before = previousPly === ply - 1 ? previous : historyState(ply - 1);
       animation = {
         pieceId: selected.pieceId,
