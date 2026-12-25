@@ -479,7 +479,7 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .history-mark { position: relative; z-index: 1; flex: 0 0 auto; padding: 3px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--green); font: inherit; cursor: pointer; }
 .history-annotation { margin-top: 10px; font-size: 10px; }
 .history-annotation label { display: block; margin-bottom: 5px; }
-.history-annotation textarea { width: 100%; padding: 6px; resize: vertical; font: inherit; }
+.history-annotation select { width: 100%; padding: 6px; font: inherit; }
 .history-annotation-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
 .history-annotation-actions .button { padding: 6px 8px; font-size: 10px; }
 .record-annotation { white-space: pre-wrap; overflow-wrap: anywhere; }

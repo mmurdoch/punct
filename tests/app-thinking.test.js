@@ -128,6 +128,9 @@ test("questionable marks and optional notes persist, export, import, and can be 
   const history = app.elements.get("move-history");
   history.children[1].children[3].events.click();
   assert.equal(app.elements.get("history-annotation").hidden, false);
+  assert.deepEqual(app.elements.get("history-note").children.map(function (option) { return option.value; }), [
+    "", "Does not move towards a win", "Does not hinder opponent"
+  ]);
   app.elements.get("history-note-save").events.click();
   await new Promise(function (resolve) { setImmediate(resolve); });
   assert.equal(app.records[app.records.length - 1].actions[0].annotation.questionable, true);
@@ -135,24 +138,30 @@ test("questionable marks and optional notes persist, export, import, and can be 
   assert.match(history.children[1].children[2].textContent, /Questionable/);
 
   history.children[1].children[3].events.click();
-  app.elements.get("history-note").value = "Why not here?\n<test>";
+  app.elements.get("history-note").value = "Does not move towards a win";
   app.elements.get("history-previous").events.click();
-  assert.equal(app.elements.get("history-note").value, "Why not here?\n<test>");
+  assert.equal(app.elements.get("history-note").value, "Does not move towards a win");
   app.elements.get("history-note-save").events.click();
   await new Promise(function (resolve) { setImmediate(resolve); });
-  assert.equal(app.records[app.records.length - 1].actions[0].annotation.note, "Why not here?\n<test>");
-  assert.match(history.children[1].children[2].textContent, /<test>/);
+  assert.equal(app.records[app.records.length - 1].actions[0].annotation.note, "Does not move towards a win");
+  assert.match(history.children[1].children[2].textContent, /Does not move towards a win/);
   await app.elements.get("copy-full-record").events.click();
   const exported = JSON.parse(app.clipboard());
-  assert.equal(exported.actions[0].annotation.note, "Why not here?\n<test>");
+  assert.equal(exported.actions[0].annotation.note, "Does not move towards a win");
   await app.elements.get("copy-game-state").events.click();
   assert.equal(JSON.parse(app.clipboard()).actions[0].annotation, undefined);
 
+  exported.actions[0].annotation.note = "Why not here?\n<test>";
   app.elements.get("game-state-text").value = JSON.stringify(exported);
   app.elements.get("load-game-state").events.click();
   assert.match(history.children[1].children[2].textContent, /Questionable: Why not here/);
   history.children[1].children[3].events.click();
   assert.equal(app.elements.get("history-note").value, "Why not here?\n<test>");
+  assert.equal(app.elements.get("history-note").children[3].textContent, "Existing note: Why not here?\n<test>");
+  app.elements.get("history-note-save").events.click();
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.equal(app.records[app.records.length - 1].actions[0].annotation.note, "Why not here?\n<test>");
+  history.children[1].children[3].events.click();
   app.elements.get("history-note-remove").events.click();
   await new Promise(function (resolve) { setImmediate(resolve); });
   assert.equal(app.records[app.records.length - 1].actions[0].annotation, undefined);
@@ -394,16 +403,16 @@ test("live tuning moves support persistent annotations without changing the save
   let history = app.elements.get("move-history");
   assert.equal(history.children[0].children[3].textContent, "Mark ?");
   history.children[0].children[3].events.click();
-  app.elements.get("history-note").value = "Review this";
+  app.elements.get("history-note").value = "Does not hinder opponent";
   failSave = true;
   await app.elements.get("history-note-save").events.click();
   assert.match(app.elements.get("history-note-status").textContent, /offline/);
   assert.equal(app.elements.get("history-annotation").hidden, false);
   failSave = false;
   await app.elements.get("history-note-save").events.click();
-  assert.match(history.children[0].children[2].textContent, /Questionable: Review this/);
+  assert.match(history.children[0].children[2].textContent, /Questionable: Does not hinder opponent/);
   await app.elements.get("copy-live-full-record").events.click();
-  assert.equal(JSON.parse(app.clipboard()).actions[0].annotation.note, "Review this");
+  assert.equal(JSON.parse(app.clipboard()).actions[0].annotation.note, "Does not hinder opponent");
   await app.elements.get("copy-live-game-state").events.click();
   assert.deepEqual(JSON.parse(app.clipboard()), game.gameState);
 
@@ -414,7 +423,7 @@ test("live tuning moves support persistent annotations without changing the save
   const reopened = createApp(null, false, live);
   await new Promise(function (resolve) { setImmediate(resolve); });
   history = reopened.elements.get("move-history");
-  assert.match(history.children[1].children[2].textContent, /Questionable: Review this/);
+  assert.match(history.children[1].children[2].textContent, /Questionable: Does not hinder opponent/);
   history.children[1].children[3].events.click();
   await reopened.elements.get("history-note-remove").events.click();
   assert.equal(annotations.length, 0);
@@ -452,19 +461,19 @@ test("a stale annotation refresh cannot overwrite a newer save", async function 
   const refresh = app.runTimer();
   await new Promise(function (resolve) { setImmediate(resolve); });
   app.elements.get("move-history").children[0].children[3].events.click();
-  app.elements.get("history-note").value = "New note";
+  app.elements.get("history-note").value = "Does not move towards a win";
   await app.elements.get("history-note-save").events.click();
   resolveRefresh({ annotations: [] });
   await refresh;
-  assert.match(app.elements.get("move-history").children[0].children[2].textContent, /New note/);
+  assert.match(app.elements.get("move-history").children[0].children[2].textContent, /Does not move towards a win/);
   await app.elements.get("copy-live-full-record").events.click();
-  assert.equal(JSON.parse(app.clipboard()).actions[0].annotation.note, "New note");
+  assert.equal(JSON.parse(app.clipboard()).actions[0].annotation.note, "Does not move towards a win");
   const nextRefresh = app.runTimer();
   await new Promise(function (resolve) { setImmediate(resolve); });
   await app.elements.get("copy-live-full-record").events.click();
-  assert.equal(JSON.parse(app.clipboard()).actions[0].annotation.note, "New note");
+  assert.equal(JSON.parse(app.clipboard()).actions[0].annotation.note, "Does not move towards a win");
   resolveRefresh({ annotations: [{ ply: 1, actions: [action],
-    annotation: { questionable: true, note: "New note" } }] });
+    annotation: { questionable: true, note: "Does not move towards a win" } }] });
   await nextRefresh;
 });
 

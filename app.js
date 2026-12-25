@@ -14,6 +14,7 @@
   } : null;
   const SAVED_FINALIST_ID = "connection-neural-normalized-search-4-6-1000";
   const CURRENT_RECORD_KEY = "punct.standard.current-record.v1";
+  const QUESTIONABLE_NOTES = ["Does not move towards a win", "Does not hinder opponent"];
   const SVG_NS = "http://www.w3.org/2000/svg";
   const COLORS = {
     white: { fill: "#eeeae0", strokeDark: "#77786f", punct: "#355848", pattern: "punct-white-stone" },
@@ -821,7 +822,21 @@
           ? Game.createGameState(history.slice(0, index + 1).map(function (item) { return item.action; })).actions
           : null;
         elements.historyNoteLabel.textContent = "Questionable move " + (index + 1) + " — note (optional)";
-        elements.historyNote.value = questionable && typeof annotation.note === "string" ? annotation.note : "";
+        const note = questionable && typeof annotation.note === "string" ? annotation.note : "";
+        elements.historyNote.replaceChildren();
+        ["", ...QUESTIONABLE_NOTES].forEach(function (value) {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = value || "No note";
+          elements.historyNote.appendChild(option);
+        });
+        if (note && !QUESTIONABLE_NOTES.includes(note)) {
+          const option = document.createElement("option");
+          option.value = note;
+          option.textContent = "Existing note: " + note;
+          elements.historyNote.appendChild(option);
+        }
+        elements.historyNote.value = note;
         elements.historyNoteRemove.hidden = !questionable;
         elements.historyAnnotation.hidden = false;
         elements.historyNote.focus();
