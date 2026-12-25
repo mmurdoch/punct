@@ -90,6 +90,13 @@
     actions.forEach(function (action) {
       const item = document.createElement("li");
       item.textContent = formatAction(action);
+      if (action.annotation && action.annotation.questionable === true) {
+        const annotation = document.createElement("div");
+        annotation.className = "record-annotation";
+        annotation.textContent = "Questionable" +
+          (typeof action.annotation.note === "string" && action.annotation.note ? ": " + action.annotation.note : "");
+        item.appendChild(annotation);
+      }
       if (action.decision) {
         const details = document.createElement("details");
         const summary = document.createElement("summary");

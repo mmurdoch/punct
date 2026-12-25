@@ -198,6 +198,33 @@ test("full record copy and move details retain decision provenance independently
   assert.deepEqual(JSON.parse(decision.children[1].textContent), full.actions[0].decision);
 });
 
+test("saved questionable marks and notes appear in the recorded move list", async function () {
+  const page = createPage();
+  page.migration.resolve({ imported: false });
+  await nextTurn();
+  page.requests[0].resolve({ records: [{
+    id: "1", mode: "human-human", status: "interrupted", startedAt: "2026-01-01", actionCount: 2
+  }], total: 1 });
+  await nextTurn();
+  const details = page.elements.get("record-list").children[0].children.find(function (child) {
+    return child.events.toggle;
+  });
+  details.open = true;
+  details.events.toggle();
+  const action = {
+    ply: 1, player: "white", type: "place", pieceId: "W-line-middle-0",
+    to: { anchor: { q: -5, r: 0 }, orientation: 0 }
+  };
+  page.requests[1].resolve({ actions: [
+    { ...action, annotation: { questionable: true, note: "<consider>" } },
+    { ...action, annotation: { questionable: true, note: "" } }
+  ] });
+  await nextTurn();
+  const moves = details.children[1].children;
+  assert.equal(moves[0].children[0].textContent, "Questionable: <consider>");
+  assert.equal(moves[1].children[0].textContent, "Questionable");
+});
+
 test("copy failures are reported and can be retried", async function () {
   const page = createPage();
   page.migration.resolve({ imported: false });

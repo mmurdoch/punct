@@ -110,6 +110,48 @@ function createApp(startingPlayer, finishOnMove, live) {
   };
 }
 
+test("questionable marks and optional notes persist, export, import, and can be removed", async function () {
+  const app = createApp();
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 }
+  ];
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState(actions));
+  app.elements.get("load-game-state").events.click();
+  const history = app.elements.get("move-history");
+  history.children[1].children[3].events.click();
+  assert.equal(app.elements.get("history-annotation").hidden, false);
+  app.elements.get("history-note-save").events.click();
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.equal(app.records[app.records.length - 1].actions[0].annotation.questionable, true);
+  assert.equal(app.records[app.records.length - 1].actions[0].annotation.note, "");
+  assert.match(history.children[1].children[2].textContent, /Questionable/);
+
+  history.children[1].children[3].events.click();
+  app.elements.get("history-note").value = "Why not here?\n<test>";
+  app.elements.get("history-previous").events.click();
+  assert.equal(app.elements.get("history-note").value, "Why not here?\n<test>");
+  app.elements.get("history-note-save").events.click();
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.equal(app.records[app.records.length - 1].actions[0].annotation.note, "Why not here?\n<test>");
+  assert.match(history.children[1].children[2].textContent, /<test>/);
+  await app.elements.get("copy-full-record").events.click();
+  const exported = JSON.parse(app.clipboard());
+  assert.equal(exported.actions[0].annotation.note, "Why not here?\n<test>");
+  await app.elements.get("copy-game-state").events.click();
+  assert.equal(JSON.parse(app.clipboard()).actions[0].annotation, undefined);
+
+  app.elements.get("game-state-text").value = JSON.stringify(exported);
+  app.elements.get("load-game-state").events.click();
+  assert.match(history.children[1].children[2].textContent, /Questionable: Why not here/);
+  history.children[1].children[3].events.click();
+  assert.equal(app.elements.get("history-note").value, "Why not here?\n<test>");
+  app.elements.get("history-note-remove").events.click();
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.equal(app.records[app.records.length - 1].actions[0].annotation, undefined);
+  assert.doesNotMatch(history.children[1].children[2].textContent, /Questionable/);
+});
+
 test("replay highlights previous positions and animates moves in both directions, but not placements", function () {
   const app = createApp();
   const actions = [
@@ -304,6 +346,7 @@ test("live tuning updates do not displace a replayed position", async function (
     }
   });
   await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.equal(app.elements.get("move-history").children[0].children.length, 3);
   app.elements.get("history-previous").events.click();
   game.gameState = Game.createGameState(actions);
   await app.runTimer();

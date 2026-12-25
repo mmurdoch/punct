@@ -194,6 +194,15 @@
             <span id="history-position" aria-live="polite">Live</span>
             <button class="button button-icon" id="history-next" type="button" aria-label="Next ply">&gt;</button>
           </div>
+          <div class="history-annotation" id="history-annotation" hidden>
+            <label for="history-note" id="history-note-label">Note (optional)</label>
+            <textarea id="history-note" rows="3"></textarea>
+            <div class="history-annotation-actions">
+              <button class="button button-quiet" id="history-note-save" type="button">Save</button>
+              <button class="button button-quiet" id="history-note-remove" type="button">Remove mark</button>
+              <button class="button button-quiet" id="history-note-cancel" type="button">Cancel</button>
+            </div>
+          </div>
         </div>
 
         <p class="record-storage-note" id="record-storage-status" aria-live="polite">Game records are saved in the local SQLite database.</p>

@@ -56,6 +56,12 @@
     historyPrevious: document.getElementById("history-previous"),
     historyNext: document.getElementById("history-next"),
     historyPosition: document.getElementById("history-position"),
+    historyAnnotation: document.getElementById("history-annotation"),
+    historyNoteLabel: document.getElementById("history-note-label"),
+    historyNote: document.getElementById("history-note"),
+    historyNoteSave: document.getElementById("history-note-save"),
+    historyNoteRemove: document.getElementById("history-note-remove"),
+    historyNoteCancel: document.getElementById("history-note-cancel"),
     recordStorageStatus: document.getElementById("record-storage-status"),
     gameStateText: document.getElementById("game-state-text"),
     gameStateStatus: document.getElementById("game-state-status"),
@@ -76,6 +82,7 @@
   let history = [];
   let replayPly = null;
   let replayState = null;
+  let annotationIndex = null;
   let highlightedPieceId = null;
   let currentRecord = null;
   let storageWarning = "";
@@ -769,6 +776,10 @@
       return;
     }
     history.slice().reverse().forEach(function (entry, reverseIndex) {
+      const index = history.length - reverseIndex - 1;
+      const actionRecord = currentRecord && currentRecord.actions[index];
+      const annotation = !liveTuning && actionRecord && actionRecord.annotation;
+      const questionable = annotation && annotation.questionable === true;
       const item = document.createElement("li");
       const number = document.createElement("span");
       number.className = "history-number";
@@ -780,12 +791,33 @@
       text.className = "history-move";
       if (history.length - reverseIndex === ply) text.setAttribute("aria-current", "true");
       text.textContent = entry.player[0].toUpperCase() + entry.player.slice(1) + " " + entry.text;
+      if (questionable) {
+        text.textContent += " — Questionable" +
+          (typeof annotation.note === "string" && annotation.note ? ": " + annotation.note : "");
+      }
       text.addEventListener("click", function () {
         navigateHistory(history.length - reverseIndex);
       });
       item.appendChild(number);
       item.appendChild(dot);
       item.appendChild(text);
+      if (!liveTuning) {
+        const mark = document.createElement("button");
+        mark.type = "button";
+        mark.className = "history-mark";
+        mark.textContent = questionable ? "Edit ?" : "Mark ?";
+        mark.setAttribute("aria-label", (questionable ? "Edit questionable mark on" : "Mark questionable") +
+          " move " + (index + 1));
+        mark.addEventListener("click", function () {
+          annotationIndex = index;
+          elements.historyNoteLabel.textContent = "Questionable move " + (index + 1) + " — note (optional)";
+          elements.historyNote.value = questionable && typeof annotation.note === "string" ? annotation.note : "";
+          elements.historyNoteRemove.hidden = !questionable;
+          elements.historyAnnotation.hidden = false;
+          elements.historyNote.focus();
+        });
+        item.appendChild(mark);
+      }
       elements.history.appendChild(item);
     });
   }
@@ -1112,6 +1144,8 @@
   }
 
   function newGame() {
+    annotationIndex = null;
+    elements.historyAnnotation.hidden = true;
     archiveInterruptedGame();
     if (aiTimer) window.clearTimeout(aiTimer);
     aiTimer = null;
@@ -1224,6 +1258,8 @@
       return;
     }
     if (state.moveCount && !window.confirm("Loading this state will archive the current game. Continue?")) return;
+    annotationIndex = null;
+    elements.historyAnnotation.hidden = true;
     archiveInterruptedGame();
     if (aiTimer) window.clearTimeout(aiTimer);
     aiTimer = null;
@@ -1326,6 +1362,29 @@
   });
   elements.historyNext.addEventListener("click", function () {
     navigateHistory((replayPly === null ? history.length : replayPly) + 1);
+  });
+  elements.historyNoteSave.addEventListener("click", function () {
+    if (annotationIndex === null || !currentRecord || !currentRecord.actions[annotationIndex]) return;
+    currentRecord.actions[annotationIndex].annotation = {
+      questionable: true,
+      note: elements.historyNote.value
+    };
+    annotationIndex = null;
+    elements.historyAnnotation.hidden = true;
+    persistRecords();
+    renderHistory();
+  });
+  elements.historyNoteRemove.addEventListener("click", function () {
+    if (annotationIndex === null || !currentRecord || !currentRecord.actions[annotationIndex]) return;
+    delete currentRecord.actions[annotationIndex].annotation;
+    annotationIndex = null;
+    elements.historyAnnotation.hidden = true;
+    persistRecords();
+    renderHistory();
+  });
+  elements.historyNoteCancel.addEventListener("click", function () {
+    annotationIndex = null;
+    elements.historyAnnotation.hidden = true;
   });
   elements.playAgain.addEventListener("click", newGame);
   elements.whitePlayer.addEventListener("change", changePlayers);

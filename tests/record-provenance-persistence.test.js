@@ -58,6 +58,13 @@ test("SQLite record API preserves decision provenance through save, read, and in
   assert.equal(saved.status, 201);
   let response = await fetch(base + "/api/records/provenance");
   assert.deepEqual(await response.json(), record);
+  record.actions[0].annotation = { questionable: true, note: "Consider another move" };
+  response = await fetch(base + "/api/records", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ record: record })
+  });
+  assert.equal(response.status, 201);
+  response = await fetch(base + "/api/records/provenance");
+  assert.deepEqual(await response.json(), record);
   response = await fetch(base + "/api/records/provenance/interrupt", { method: "POST" });
   assert.equal(response.status, 200);
   response = await fetch(base + "/api/records/provenance");
