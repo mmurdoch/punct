@@ -606,6 +606,9 @@
     if (!Number.isInteger(maxPlies) || maxPlies < 1 || maxPlies > DEFAULT_MAX_PLIES) {
       throw new Error("The move limit must be between 1 and " + DEFAULT_MAX_PLIES + ".");
     }
+    if (options.gameIndex !== undefined && options.gameIndex !== 0 && options.gameIndex !== 1) {
+      throw new Error("The game index must be 0 or 1.");
+    }
 
     const startedAt = new Date().toISOString();
     const savedMatches = options.completedMatches || [];
@@ -618,6 +621,7 @@
       const colors = ["white", "black"];
       for (let colorIndex = 0; colorIndex < colors.length; colorIndex += 1) {
         if (isCancelled()) break;
+        if (options.gameIndex !== undefined && options.gameIndex !== colorIndex) continue;
         if (completedGames.has(pairIndex * 2 + colorIndex)) continue;
         const savedGame = inProgressGames.find(function (entry) {
           return entry.pairIndex === pairIndex && entry.gameIndex === colorIndex;

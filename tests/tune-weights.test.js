@@ -297,6 +297,68 @@ test("tuner evaluates color-swapped pairs using the configured parallel workers"
   });
 });
 
+test("both games in one color-swapped pair can run simultaneously", async function () {
+  let checkpoint;
+  let firstFinishedBeforeBothStarted = false;
+  const options = {
+    playerId: "connection-neural-1",
+    trials: 1,
+    pairs: 1,
+    workerCount: 2,
+    seed: 54321,
+    maxPlies: 10
+  };
+  const result = await Tuner.tune(Object.assign({}, options, {
+    isCancelled: function () { return !!checkpoint; },
+    onProgress: function (progress) {
+      const current = progress.currentCandidate;
+      if (!current) return;
+      if (!checkpoint && current.completedGames > 0) firstFinishedBeforeBothStarted = true;
+      if (!checkpoint && progress.checkpoint.inProgressGames.length === 2) {
+        checkpoint = structuredClone(progress.checkpoint);
+      }
+    }
+  }));
+  assert.equal(firstFinishedBeforeBothStarted, false);
+  assert.ok(checkpoint);
+  assert.equal(result.cancelled, true);
+  let sawActiveTimer = false;
+  const resumed = await Tuner.tune(Object.assign({}, options, {
+    resume: { checkpoint: checkpoint, candidates: [] },
+    onProgress: function (progress) {
+      const current = progress.currentCandidate;
+      if (current && current.completedGames === 1 && current.gameMoves.some(function (game) {
+        return game.status === "running";
+      })) {
+        assert.ok(Number.isFinite(current.currentGameStartedAt));
+        sawActiveTimer = true;
+      }
+    }
+  }));
+  const sequential = await Tuner.tune(Object.assign({}, options, { workerCount: 1 }));
+  assert.equal(sawActiveTimer, true);
+  assert.deepEqual(resumed.best.gameMoves.map(function (game) { return game.gameState; }),
+    sequential.best.gameMoves.map(function (game) { return game.gameState; }));
+});
+
+test("parallel games preserve the color-swapped results of a sequential pair", async function () {
+  const options = {
+    playerId: "connection-neural-1",
+    trials: 1,
+    pairs: 1,
+    seed: 123,
+    maxPlies: 3
+  };
+  const sequential = await Tuner.tune(Object.assign({}, options, { workerCount: 1 }));
+  const parallel = await Tuner.tune(Object.assign({}, options, { workerCount: 2 }));
+  assert.deepEqual(parallel.best.score, sequential.best.score);
+  assert.deepEqual(parallel.best.gameMoves.map(function (game) {
+    return game.gameState;
+  }), sequential.best.gameMoves.map(function (game) {
+    return game.gameState;
+  }));
+});
+
 test("tuner retains in-progress move counts when cancelled", async function () {
   let cancelled = false;
   const progressUpdates = [];

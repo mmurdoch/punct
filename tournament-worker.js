@@ -19,6 +19,7 @@ Tournament.run({
   championOptions: workerData.championOptions,
   challengerOptions: workerData.challengerOptions,
   pairs: 1,
+  gameIndex: workerData.gameIndex,
   seed: workerData.seed,
   maxPlies: workerData.maxPlies,
   completedMatches: workerData.completedMatches,

@@ -50,7 +50,7 @@
         <label class="comparison-field" for="tuning-workers">
           <span class="field-label">Parallel workers</span>
           <input id="tuning-workers" class="select-input" type="number" min="1" max="50" step="1" value="5">
-          <small class="field-hint">Each worker evaluates one color-swapped pair at a time; the number running is limited by pairs per candidate.</small>
+          <small class="field-hint">Each worker evaluates one game at a time, including games in the same color-swapped pair. The number running is limited by games per candidate.</small>
         </label>
         <label class="comparison-field tuning-seed-field" for="tuning-seed">
           <span class="field-label">Starting seed</span>

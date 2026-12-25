@@ -288,8 +288,9 @@ function runParallelTournament(options, workerCount) {
       matchesByPair[entry.pairIndex][entry.gameIndex] = entry.match;
     });
     const workers = new Map();
-    const concurrency = Math.min(workerCount, options.pairs);
-    let nextPairIndex = 0;
+    const totalGames = options.pairs * 2;
+    const concurrency = Math.min(workerCount, totalGames);
+    let nextGame = 0;
     let completedGames = savedMatches.length;
     let settled = false;
     let cancellationTimer = null;
@@ -314,11 +315,11 @@ function runParallelTournament(options, workerCount) {
     function finishIfDone() {
       if (settled || workers.size > 0) return;
       const cancelled = options.isCancelled();
-      if (!cancelled && nextPairIndex < options.pairs) return;
+      if (!cancelled && nextGame < totalGames) return;
       settled = true;
       clearCancellationTimer();
       resolve({
-        cancelled: cancelled || nextPairIndex < options.pairs,
+        cancelled: cancelled || nextGame < totalGames,
         matches: collectMatches()
       });
     }
@@ -353,18 +354,19 @@ function runParallelTournament(options, workerCount) {
 
     function dispatch() {
       if (settled || cancelActiveWorkers()) return;
-      while (!settled && workers.size < concurrency &&
-          nextPairIndex < options.pairs) {
+      while (!settled && workers.size < concurrency && nextGame < totalGames) {
         if (options.isCancelled()) break;
-        if (!matchesByPair[nextPairIndex] || matchesByPair[nextPairIndex].filter(Boolean).length < 2) {
-          startPair(nextPairIndex);
+        const pairIndex = Math.floor(nextGame / 2);
+        const gameIndex = nextGame % 2;
+        if (!matchesByPair[pairIndex] || !matchesByPair[pairIndex][gameIndex]) {
+          startGame(pairIndex, gameIndex);
         }
-        nextPairIndex += 1;
+        nextGame += 1;
       }
       finishIfDone();
     }
 
-    function startPair(pairIndex) {
+    function startGame(pairIndex, gameIndex) {
       let worker;
       try {
         worker = new Worker(path.join(__dirname, "tournament-worker.js"), {
@@ -374,16 +376,12 @@ function runParallelTournament(options, workerCount) {
             championOptions: options.championOptions,
             challengerOptions: options.challengerOptions,
             pairIndex: pairIndex,
+            gameIndex: gameIndex,
             seed: (options.seed + pairIndex) >>> 0,
             maxPlies: options.maxPlies,
             reportMoves: true,
-            completedMatches: savedMatches.filter(function (entry) {
-              return entry.pairIndex === pairIndex;
-            }).map(function (entry) {
-              return { pairIndex: 0, gameIndex: entry.gameIndex, match: entry.match };
-            }),
             inProgressGames: (options.inProgressGames || []).filter(function (entry) {
-              return entry.pairIndex === pairIndex;
+              return entry.pairIndex === pairIndex && entry.gameIndex === gameIndex;
             }).map(function (entry) {
               return Object.assign({}, entry, { pairIndex: 0 });
             })
@@ -398,7 +396,8 @@ function runParallelTournament(options, workerCount) {
         cancelRequested: false,
         completed: false
       };
-      workers.set(pairIndex, entry);
+      const gameKey = pairIndex * 2 + gameIndex;
+      workers.set(gameKey, entry);
       worker.on("message", function (message) {
         if (settled) return;
         if (message.type === "game-start") {
@@ -422,27 +421,28 @@ function runParallelTournament(options, workerCount) {
             fail(error);
           }
         } else if (message.type === "pair-error") {
-          fail(new Error("Tuning pair " + (pairIndex + 1) + " failed: " +
+          fail(new Error("Tuning pair " + (pairIndex + 1) + ", game " + (gameIndex + 1) + " failed: " +
             message.error));
         } else if (message.type === "pair-complete") {
-          if (!Array.isArray(message.matches)) {
-            fail(new Error("Tuning pair " + (pairIndex + 1) +
+          if (!Array.isArray(message.matches) || message.matches.length > 1) {
+            fail(new Error("Tuning pair " + (pairIndex + 1) + ", game " + (gameIndex + 1) +
               " returned invalid match results."));
             return;
           }
           entry.completed = true;
-          matchesByPair[pairIndex] = message.matches;
-          workers.delete(pairIndex);
+          if (!matchesByPair[pairIndex]) matchesByPair[pairIndex] = [];
+          if (message.matches.length) matchesByPair[pairIndex][gameIndex] = message.matches[0];
+          workers.delete(gameKey);
           dispatch();
         }
       });
       worker.on("error", function (error) {
-        fail(new Error("Tuning pair " + (pairIndex + 1) + " worker failed: " +
+        fail(new Error("Tuning pair " + (pairIndex + 1) + ", game " + (gameIndex + 1) + " worker failed: " +
           error.message));
       });
       worker.on("exit", function (code) {
         if (!entry.completed && !settled) {
-          fail(new Error("Tuning pair " + (pairIndex + 1) +
+          fail(new Error("Tuning pair " + (pairIndex + 1) + ", game " + (gameIndex + 1) +
             " worker exited before completing (code " + code + ")."));
         }
       });
@@ -551,6 +551,7 @@ async function tune(options) {
       checkpointActiveGames.reduce(function (total, entry) { return total + entry.gameState.actions.length; }, 0);
     let candidateEliminated = candidateHasLostTooManyGames(candidateMatches, challengerId, settings.pairs * 2);
     let currentGameStartedAt = null;
+    const activeGameStarts = new Map();
     const currentCandidateProgress = function (includeDecisions) {
       const candidateDurationMs = Math.max(0, Date.now() - candidateStartedAt);
       return {
@@ -647,8 +648,9 @@ async function tune(options) {
         });
       },
       onGameStart: function (startedAt, totalGames, pairIndex, gameIndex) {
-        currentGameStartedAt = startedAt;
         const key = pairIndex * 2 + gameIndex;
+        activeGameStarts.set(key, startedAt);
+        currentGameStartedAt = Math.max.apply(null, Array.from(activeGameStarts.values()));
         if (!gameMoves.has(key)) {
           gameMoves.set(key, { pairIndex: pairIndex, gameIndex: gameIndex, moves: 0, status: "running" });
         }
@@ -689,7 +691,9 @@ async function tune(options) {
             match: savedMatch
           });
         }
-        currentGameStartedAt = null;
+        activeGameStarts.delete(pairIndex * 2 + gameIndex);
+        currentGameStartedAt = activeGameStarts.size
+          ? Math.max.apply(null, Array.from(activeGameStarts.values())) : null;
         candidateEliminated = candidateHasLostTooManyGames(
           candidateMatches,
           challengerId,
