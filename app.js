@@ -382,7 +382,7 @@
       let rotation = (animation.from.orientation - animation.to.orientation) * 60;
       while (rotation > period / 2) rotation -= period;
       while (rotation < -period / 2) rotation += period;
-      group.animate([
+      return group.animate([
         { transform: "translate(" + (from.x - to.x) + "px, " + (from.y - to.y) +
             "px) rotate(" + rotation + "deg)", transformOrigin: to.x + "px " + to.y + "px" },
         { transform: "translate(0px, 0px) rotate(0deg)", transformOrigin: to.x + "px " + to.y + "px" }
@@ -390,7 +390,7 @@
     }
   }
 
-  function drawPiece(piece, faded, animation) {
+  function drawPiece(piece, faded) {
     const definition = Game.getDefinition(piece.id);
     const group = svgElement("g", {
       "data-piece": piece.id,
@@ -400,18 +400,19 @@
     });
     drawPieceShape(group, piece.cells, definition.shape, definition.punctIndex, COLORS[piece.owner], null);
     elements.board.appendChild(group);
-    animatePiece(group, animation);
+    return group;
   }
 
   function drawStacks(animation) {
     const position = displayedState();
+    let animatedGroup = null;
     Object.keys(position.pieces).map(function (pieceId) {
       return position.pieces[pieceId];
     }).sort(function (a, b) {
       return a.level - b.level;
     }).forEach(function (piece) {
-      drawPiece(piece, activeAction && activeAction.type === "move" && activeAction.pieceId === piece.id,
-        animation && animation.pieceId === piece.id ? animation : null);
+      const group = drawPiece(piece, activeAction && activeAction.type === "move" && activeAction.pieceId === piece.id);
+      if (animation && animation.pieceId === piece.id) animatedGroup = group;
     });
 
     Game.BOARD.forEach(function (cell) {
@@ -426,6 +427,19 @@
       label.textContent = String(top.level + 1);
       elements.board.appendChild(label);
     });
+
+    if (animatedGroup) {
+      const effect = animatePiece(animatedGroup, animation);
+      const next = animatedGroup.nextSibling;
+      if (effect && next) {
+        elements.board.appendChild(animatedGroup);
+        effect.onfinish = function () {
+          if (animatedGroup.parentNode === elements.board && next.parentNode === elements.board) {
+            elements.board.insertBefore(animatedGroup, next);
+          }
+        };
+      }
+    }
   }
 
   function drawPreview() {

@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const Game = require("../game.js");
 const ComputerPlayers = require("../computer-players/index.js");
 
-function createApp(startingPlayer, finishOnMove, live) {
+function createApp(startingPlayer, finishOnMove, live, reducedMotion) {
   const elements = new Map();
   const timers = new Map();
   const intervals = new Map();
@@ -23,11 +23,38 @@ function createApp(startingPlayer, finishOnMove, live) {
       hidden: false, value: "", textContent: "", children: [], events: {}, attributes: {},
       classList: { add: function () {}, toggle: function () {} },
       setAttribute: function (name, value) { this.attributes[name] = value; },
-      appendChild: function (child) { this.children.push(child); },
-      replaceChildren: function () { this.children = []; },
+      get nextSibling() {
+        if (!this.parentNode) return null;
+        const siblings = this.parentNode.children;
+        return siblings[siblings.indexOf(this) + 1] || null;
+      },
+      appendChild: function (child) {
+        if (child.parentNode) {
+          const siblings = child.parentNode.children;
+          siblings.splice(siblings.indexOf(child), 1);
+        }
+        this.children.push(child);
+        child.parentNode = this;
+      },
+      insertBefore: function (child, next) {
+        if (child.parentNode) {
+          const siblings = child.parentNode.children;
+          siblings.splice(siblings.indexOf(child), 1);
+        }
+        this.children.splice(this.children.indexOf(next), 0, child);
+        child.parentNode = this;
+      },
+      replaceChildren: function () {
+        this.children.forEach(function (child) { child.parentNode = null; });
+        this.children = [];
+      },
       contains: function (child) { return this.children.includes(child); },
       focus: function () { this.focused = true; },
-      animate: function (frames, options) { animations.push({ element: this, frames: frames, options: options }); },
+      animate: function (frames, options) {
+        const effect = { element: this, frames: frames, options: options };
+        animations.push(effect);
+        return effect;
+      },
       addEventListener: function (name, handler) { this.events[name] = handler; }
     };
   }
@@ -77,6 +104,7 @@ function createApp(startingPlayer, finishOnMove, live) {
       }
     },
     location: { search: live ? live.search : "" },
+    matchMedia: function () { return { matches: !!reducedMotion }; },
     confirm: function () { return true; },
     navigator: { clipboard: { writeText: async function (text) { clipboard = text; } } },
     sessionStorage: { getItem: function () { return null; }, setItem: function () {} },
@@ -231,6 +259,52 @@ test("replay highlights previous positions and animates moves in both directions
   app.elements.get("new-game-top").events.click();
   assert.equal(app.elements.get("history-position").textContent, "Live");
   assert.equal(previous.disabled, true);
+});
+
+test("moving pieces render above stacked pieces and return to their normal order", function () {
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "place", pieceId: "W-line-middle-1", anchor: { q: 0, r: 5 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-1", anchor: { q: -5, r: 2 }, orientation: 0 },
+    { type: "move", pieceId: "W-line-middle-1", anchor: { q: 3, r: 2 }, orientation: 0 },
+    { type: "move", pieceId: "B-line-middle-1", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "move", pieceId: "W-line-middle-1", anchor: { q: 0, r: 5 }, orientation: 0 }
+  ];
+  function load(app) {
+    app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState(actions));
+    app.elements.get("load-game-state").events.click();
+  }
+  function pieceOrder(app) {
+    return app.elements.get("board").children.filter(function (child) {
+      return child.attributes["data-piece"];
+    }).map(function (child) { return child.attributes["data-piece"]; });
+  }
+
+  const app = createApp();
+  load(app);
+  const normalOrder = pieceOrder(app);
+  app.elements.get("move-history").children[0].children[2].events.click();
+  assert.equal(pieceOrder(app).at(-1), "W-line-middle-1");
+  assert.equal(app.animations[0].element.attributes["data-piece"], "W-line-middle-1");
+  app.animations[0].onfinish();
+  assert.deepEqual(pieceOrder(app), normalOrder);
+
+  app.elements.get("history-previous").events.click();
+  assert.equal(pieceOrder(app).at(-1), "W-line-middle-1");
+  const reverse = app.animations[2];
+  app.elements.get("history-next").events.click();
+  const currentOrder = pieceOrder(app);
+  reverse.onfinish();
+  assert.deepEqual(pieceOrder(app), currentOrder);
+  app.animations[3].onfinish();
+  assert.deepEqual(pieceOrder(app), normalOrder);
+
+  const reduced = createApp(null, false, null, true);
+  load(reduced);
+  reduced.elements.get("move-history").children[0].children[2].events.click();
+  assert.equal(reduced.animations.length, 0);
+  assert.deepEqual(pieceOrder(reduced), normalOrder);
 });
 
 test("history clicks and navigation buttons highlight and animate the same selected move", function () {
