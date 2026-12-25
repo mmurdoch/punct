@@ -362,9 +362,12 @@
         !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
       const from = pointFor(Game.keyOf(animation.from.anchor.q, animation.from.anchor.r));
       const to = pointFor(Game.keyOf(animation.to.anchor.q, animation.to.anchor.r));
+      const definition = Game.getDefinition(animation.pieceId);
+      // A straight piece with a central PÜNCT is unchanged by a half-turn.
+      const period = definition.shape === "straight" && definition.punctIndex === 1 ? 180 : 360;
       let rotation = (animation.from.orientation - animation.to.orientation) * 60;
-      if (rotation > 180) rotation -= 360;
-      if (rotation < -180) rotation += 360;
+      while (rotation > period / 2) rotation -= period;
+      while (rotation < -period / 2) rotation += period;
       group.animate([
         { transform: "translate(" + (from.x - to.x) + "px, " + (from.y - to.y) +
             "px) rotate(" + rotation + "deg)", transformOrigin: to.x + "px " + to.y + "px" },

@@ -221,6 +221,36 @@ test("history clicks and navigation buttons highlight and animate the same selec
   assert.deepEqual(app.animations[6].frames, clickedFrames);
 });
 
+test("replay uses the shortest visible rotation for symmetric pieces", function () {
+  [
+    { pieceId: "W-line-middle-0", orientation: 3, rotation: 0 },
+    { pieceId: "W-line-middle-0", orientation: 2, rotation: 60 },
+    { pieceId: "W-line-end-0", orientation: 3, rotation: -180 },
+    { pieceId: "W-angle-middle-0", orientation: 3, rotation: -180 }
+  ].forEach(function (example) {
+    const app = createApp();
+    const actions = [
+      { type: "place", pieceId: example.pieceId, anchor: { q: -5, r: 0 }, orientation: 0 },
+      { type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 },
+      { type: "move", pieceId: example.pieceId, anchor: { q: -3, r: 0 }, orientation: example.orientation }
+    ];
+    app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState(actions));
+    app.elements.get("load-game-state").events.click();
+    app.elements.get("move-history").children[0].children[2].events.click();
+    const forward = app.animations[0];
+    assert.equal(forward.element.attributes["data-piece"], example.pieceId);
+    assert.match(forward.frames[0].transform, new RegExp("rotate\\(" + example.rotation + "deg\\)"));
+    assert.match(forward.frames[0].transform, /translate\(-112px, 0px\)/);
+    assert.deepEqual(app.animations[1].frames, forward.frames);
+    app.elements.get("history-previous").events.click();
+    const reverse = app.animations[2];
+    assert.equal(reverse.element.attributes["data-piece"], example.pieceId);
+    const reverseRotation = example.rotation === 0 ? 0 : -example.rotation;
+    assert.match(reverse.frames[0].transform, new RegExp("rotate\\(" + reverseRotation + "deg\\)"));
+    assert.match(reverse.frames[0].transform, /translate\(112px, 0px\)/);
+  });
+});
+
 test("AI continues from the live position during replay until the latest move is selected", async function () {
   const app = createApp();
   app.elements.get("black-player").value = "ai";
