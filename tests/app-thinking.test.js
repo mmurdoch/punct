@@ -443,12 +443,17 @@ test("live tuning updates do not displace a replayed position", async function (
   game.gameState = Game.createGameState(actions);
   await app.runTimer();
   assert.equal(app.elements.get("history-position").textContent, "Ply 0 / 2");
+  assert.equal(app.elements.get("move-count").textContent, "Move 0");
   assert.equal(app.elements.get("white-reserve-count").textContent, "18");
   assert.equal(app.elements.get("opponent-reserve-count").textContent, "18");
   assert.match(app.elements.get("status-message").textContent, /Viewing ply 0 of 2/);
   assert.equal(app.elements.get("board").children.some(function (child) { return child.attributes["data-piece"]; }), false);
+  app.elements.get("move-history").children[1].children[2].events.click();
+  assert.equal(app.elements.get("history-position").textContent, "Ply 1 / 2");
+  assert.equal(app.elements.get("move-count").textContent, "Move 1");
   app.elements.get("move-history").children[0].children[2].events.click();
   assert.equal(app.elements.get("history-position").textContent, "Live");
+  assert.equal(app.elements.get("move-count").textContent, "Move 2");
   assert.equal(app.elements.get("white-reserve-count").textContent, "17");
   assert.equal(app.elements.get("opponent-reserve-count").textContent, "17");
 });
@@ -483,6 +488,7 @@ test("finished tuning games show the winning color and action number with both r
     }
     app.elements.get("history-previous").events.click();
     assert.equal(app.elements.get("turn-title").textContent, winner + " to move (replay)");
+    assert.equal(app.elements.get("move-count").textContent, "Move " + (moves - 1));
     app.elements.get("history-next").events.click();
     assert.equal(app.elements.get("turn-title").textContent, winner + " won on move " + moves);
   }

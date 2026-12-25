@@ -778,9 +778,7 @@
       elements.turnTitle.textContent = position.result ? "Game complete" :
         viewedLabel + " to move" + (replayPly === null ? "" : " (replay)");
     }
-    const moveNumber = liveTuning
-      ? position.moveCount + (position.result ? 0 : 1)
-      : Math.floor(position.moveCount / 2) + 1;
+    const moveNumber = liveTuning ? position.moveCount : Math.floor(position.moveCount / 2) + 1;
     elements.moveCount.textContent = "Move " + moveNumber;
     elements.aiControl.hidden = gameMode() !== "ai-ai" || isGameOver();
     elements.aiControl.textContent = aiPaused ? "Resume computers" : "Pause computers";
