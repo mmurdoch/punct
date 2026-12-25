@@ -71,6 +71,7 @@
   let players = { white: elements.whitePlayer.value, black: elements.blackPlayer.value };
   let activeAction = null;
   let history = [];
+  let highlightedPieceId = null;
   let currentRecord = null;
   let storageWarning = "";
   let recordSaveQueue = Promise.resolve();
@@ -399,6 +400,21 @@
     elements.board.appendChild(group);
   }
 
+  function drawHistoryHighlight() {
+    const piece = state.pieces[highlightedPieceId];
+    if (!piece) return;
+    const group = svgElement("g", {
+      class: "history-highlight",
+      "data-highlighted-piece": piece.id,
+      "aria-hidden": "true"
+    });
+    piece.cells.forEach(function (cell) {
+      const point = pointFor(cell);
+      group.appendChild(svgElement("circle", { cx: point.x, cy: point.y, r: "22" }));
+    });
+    elements.board.appendChild(group);
+  }
+
   function drawHitTargets() {
     const group = svgElement("g", { class: "hit-targets" });
     Game.BOARD.forEach(function (cell) {
@@ -447,6 +463,7 @@
     drawCellGrid();
     drawStacks();
     drawPreview();
+    drawHistoryHighlight();
     drawCoordinates();
     if (!liveTuning) drawHitTargets();
   }
@@ -696,8 +713,14 @@
       number.textContent = String(history.length - reverseIndex);
       const dot = document.createElement("span");
       dot.className = "history-color " + entry.player;
-      const text = document.createElement("span");
+      const text = document.createElement("button");
+      text.type = "button";
+      text.className = "history-move";
       text.textContent = entry.player[0].toUpperCase() + entry.player.slice(1) + " " + entry.text;
+      text.addEventListener("click", function () {
+        highlightedPieceId = entry.pieceId;
+        drawBoard();
+      });
       item.appendChild(number);
       item.appendChild(dot);
       item.appendChild(text);
@@ -877,7 +900,7 @@
     gameStateRandom = null;
     if (currentRecord) delete currentRecord.random;
     if (actionRecord) saveActionRecord(actionRecord);
-    history.push({ player: player, text: description });
+    history.push({ player: player, text: description, pieceId: action.pieceId });
     activeAction = null;
     render();
     scheduleComputerTurn();
@@ -984,7 +1007,7 @@
         if (response.decision) actionRecord.decision = response.decision;
         saveActionRecord(actionRecord);
       }
-      history.push({ player: player, text: description });
+      history.push({ player: player, text: description, pieceId: action.pieceId });
       activeAction = null;
       render();
       scheduleComputerTurn();
@@ -1012,6 +1035,7 @@
     }
     activeAction = null;
     history = [];
+    highlightedPieceId = null;
     updateStatus("White moves first. Place a piece outside the central hexagon.");
     render();
     scheduleComputerTurn();
@@ -1094,7 +1118,7 @@
         const applied = Game.applyAction(replay, action, player);
         if (!applied.valid || !record) throw new Error("Validated game state could not be replayed.");
         importedActions.push(source ? Object.assign({}, source, record) : record);
-        importedHistory.push({ player: player, text: description });
+        importedHistory.push({ player: player, text: description, pieceId: action.pieceId });
       });
     } catch (error) {
       elements.gameStateStatus.textContent = "Game state could not be loaded: " + error.message;
@@ -1118,6 +1142,7 @@
     if (gameStateRandom) currentRecord.random = gameStateRandom;
     currentRecord.actions = importedActions;
     history = importedHistory;
+    highlightedPieceId = null;
     if (state.result) {
       currentRecord.status = "completed";
       currentRecord.endedAt = new Date().toISOString();
@@ -1136,6 +1161,12 @@
     render();
     scheduleComputerTurn();
   }
+
+  document.addEventListener("click", function () {
+    if (!highlightedPieceId) return;
+    highlightedPieceId = null;
+    drawBoard();
+  }, true);
 
   elements.board.addEventListener("click", function (event) {
     const target = event.target.closest("[data-cell]");
@@ -1258,7 +1289,7 @@
           const description = actionDescription(action, replay);
           const applied = Game.applyAction(replay, action, player);
           if (!applied.valid) throw new Error("The saved game could not be replayed.");
-          return { player: player, text: description };
+          return { player: player, text: description, pieceId: action.pieceId };
         });
         state = importedState;
         history = importedHistory;

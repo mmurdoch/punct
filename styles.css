@@ -276,6 +276,7 @@ h1 em { color: var(--green); font-weight: 500; }
   stroke-linejoin: round;
 }
 .piece-punct, .piece-outline { pointer-events: none; }
+.history-highlight { fill: none; stroke: #ffd35a; stroke-width: 4; pointer-events: none; filter: drop-shadow(0 0 2px #3b2b08); }
 .stack-label {
   font: 500 9px "DM Mono", monospace;
   text-anchor: middle;
@@ -470,6 +471,10 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .log-section .section-title-row { margin-bottom: 8px; }
 .move-history { max-height: 148px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .move-history li { display: flex; align-items: center; gap: 8px; padding: 6px 1px; border-top: 1px solid #eeebe5; color: #696a62; font-size: 9px; }
+.move-history li { position: relative; }
+.history-move { flex: 1; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.history-move::before { content: ""; position: absolute; inset: 0; }
+.history-move:hover, .history-move:focus-visible { color: var(--green); text-decoration: underline; }
 .history-number { width: 18px; color: #aaa59b; font: 9px "DM Mono", monospace; }
 .history-color { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; }
 .history-color.white { background: var(--white-piece); border: 1px solid #aaa398; }

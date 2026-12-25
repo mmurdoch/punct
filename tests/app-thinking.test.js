@@ -273,6 +273,48 @@ test("move history identifies the original and destination PÜNCT spaces", async
   await new Promise(function (resolve) { setImmediate(resolve); });
   assert.equal(app.elements.get("move-history").children[0].children[2].textContent,
     "White moved a straight piece from PÜNCT (0, 5): PÜNCT (3, 2); other dots (2, 2) and (4, 2); orientation 1/6");
+  const history = app.elements.get("move-history").children;
+  const board = app.elements.get("board");
+  history[2].children[2].events.click();
+  let highlight = board.children.find(function (child) { return child.attributes.class === "history-highlight"; });
+  assert.equal(highlight.attributes["data-highlighted-piece"], "W-line-middle-1");
+  assert.equal(highlight.children.length, 3);
+  assert.equal(highlight.children[1].attributes.cx, 224);
+  app.document.events.click();
+  history[4].children[2].events.click();
+  highlight = board.children.find(function (child) { return child.attributes.class === "history-highlight"; });
+  assert.equal(highlight.attributes["data-highlighted-piece"], "W-line-middle-0");
+  assert.ok(board.children.indexOf(highlight) > board.children.findIndex(function (child) {
+    return child.attributes["data-piece"] === "W-line-middle-1";
+  }));
+  app.document.events.click();
+  assert.equal(board.children.some(function (child) { return child.attributes.class === "history-highlight"; }), false);
+});
+
+test("played and loaded moves highlight their pieces and clear on the next click", function () {
+  const app = createApp();
+  const board = app.elements.get("board");
+  function highlighted() {
+    return board.children.find(function (child) { return child.attributes.class === "history-highlight"; });
+  }
+  app.elements.get("reserve-list").children[0].events.click();
+  board.events.click({
+    target: { closest: function () { return { getAttribute: function () { return "-5,0"; } }; } }
+  });
+  app.elements.get("confirm-action").events.click();
+  const playedPiece = board.children.find(function (child) { return child.attributes["data-piece"]; });
+  app.elements.get("move-history").children[0].children[2].events.click();
+  assert.equal(highlighted().attributes["data-highlighted-piece"], playedPiece.attributes["data-piece"]);
+  app.document.events.click();
+  assert.equal(highlighted(), undefined);
+
+  const action = { type: "place", pieceId: "W-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 };
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState([action]));
+  app.elements.get("load-game-state").events.click();
+  app.elements.get("move-history").children[0].children[2].events.click();
+  assert.equal(highlighted().attributes["data-highlighted-piece"], action.pieceId);
+  app.elements.get("new-game-top").events.click();
+  assert.equal(highlighted(), undefined);
 });
 
 test("live tuning board reports an unavailable older position and recovers when saved", async function () {
