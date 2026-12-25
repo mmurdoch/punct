@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3efe8">
+  <title>PÜNCT — Human feedback plan and mockups</title>
+  <style>
+    :root {
+      --paper: #f3efe8;
+      --surface: #fbfaf7;
+      --ink: #232521;
+      --muted: #62645d;
+      --line: #ded9d0;
+      --green: #355848;
+      --soft: #e4ece5;
+      --ochre: #b58444;
+      --amber: #f5ead8;
+      --brown: #79501e;
+      font: 16px/1.6 "DM Sans", "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: var(--surface);
+    }
+    * { box-sizing: border-box; }
+    body, h1, h2, h3, h4, p, figure, dl, dd { margin: 0; }
+    main, header, footer { width: min(1100px, 92%); margin: auto; }
+    header, footer { padding: 24px 0; }
+    header { border-bottom: 1px solid var(--line); }
+    .row, nav, .actions, .tabs, .steps, .pieces {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    }
+    .row { justify-content: space-between; }
+    .brand { display: inline-flex; gap: 11px; align-items: center; letter-spacing: .2em; font-weight: 700; }
+    nav { gap: 8px 22px; font-size: 14px; }
+    a, summary { color: var(--green); font-weight: 600; text-underline-offset: 4px; }
+    summary { cursor: pointer; }
+    h1, h2, .screen-title, .turn strong, .number {
+      font-family: "Playfair Display", Georgia, serif; font-weight: 400; line-height: 1.12;
+    }
+    h1 { font-size: clamp(42px, 7vw, 76px); letter-spacing: -.05em; margin: 12px 0 20px; }
+    h1 em, .number, .link { color: var(--green); }
+    h2 { font-size: clamp(29px, 4vw, 43px); letter-spacing: -.035em; margin: 8px 0 14px; }
+    h3 { font-size: 19px; line-height: 1.3; }
+    h4 { font-size: 15px; }
+    main > section { padding: clamp(32px, 5vw, 60px) 0; border-bottom: 1px solid var(--line); }
+    .lead { max-width: 760px; font-size: clamp(17px, 2vw, 20px); }
+    .copy { max-width: 78ch; }
+    .kicker { font: 600 11px/1.5 "DM Mono", monospace; letter-spacing: .12em; text-transform: uppercase; color: var(--green); }
+    .muted, figcaption, footer { color: var(--muted); }
+    .note { border-left: 3px solid var(--green); background: var(--soft); padding: 15px 18px; margin-top: 22px; color: #294638; }
+    .mock {
+      background: var(--paper); border: 1px solid var(--line); border-radius: 14px;
+      padding: clamp(12px, 3vw, 32px); margin-top: 24px; font-size: 14px; line-height: 1.5;
+    }
+    .mock .muted, figcaption, .link { font-size: 13px; }
+    .mock .top { border-bottom: 1px solid var(--line); padding-bottom: 16px; }
+    .screen-title { font-size: clamp(30px, 4vw, 46px); letter-spacing: -.04em; margin: 18px 0 10px; }
+    .tabs { gap: 24px; border-bottom: 1px solid #d6d1c8; color: var(--muted); font-weight: 600; }
+    .tabs > span { padding: 10px 0; }
+    .tabs .active { border-bottom: 3px solid var(--green); color: var(--green); }
+    .card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 11px;
+      padding: clamp(14px, 2vw, 22px); margin-top: 16px; min-width: 0;
+    }
+    .card > p, details > p, .turn p { margin-top: 8px; }
+    .pill, .steps span {
+      background: var(--soft); color: var(--green); border-radius: 5px; display: inline-block;
+      padding: 5px 9px; font-size: 12px; font-weight: 600;
+    }
+    .pill { font-size: 11px; letter-spacing: .03em; }
+    .amber { color: var(--brown); background: var(--amber); }
+    .stats, .cols, .review { display: grid; gap: 20px; margin: 20px 0; }
+    .stats { grid-template-columns: repeat(4, 1fr); }
+    .number { display: block; font-size: 35px; margin-bottom: 4px; }
+    .stats small { display: block; color: var(--muted); font-size: 12px; }
+    .track { display: flex; height: 9px; border-radius: 6px; overflow: hidden; background: #e6e3db; margin: 8px 0; }
+    .track i { background: #527b62; }
+    .track .gold { background: var(--ochre); }
+    .track .grey { background: #a5aaa0; }
+    .track .loss { background: #b67a70; }
+    .control, .field {
+      padding: 9px 13px; border: 1px solid var(--line); border-radius: 7px; font-size: 13px;
+      background: var(--surface); font-weight: 600; display: inline-block;
+    }
+    .control.selected { background: var(--soft); border-color: #bdcfc0; color: var(--green); }
+    .control.flagged { background: var(--amber); border-color: #d3b58c; color: var(--brown); }
+    .primary, .steps .current { background: var(--green); color: white; border-color: var(--green); }
+    .disabled, .steps .later { background: #e5e1d9; color: var(--muted); }
+    .actions, .steps { margin-top: 15px; gap: 7px; }
+    .scroll { overflow-x: auto; margin: 12px 0; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; min-width: 630px; }
+    th, td { padding: 12px 8px; border-bottom: 1px solid var(--line); }
+    th { color: var(--muted); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; }
+    td small { display: block; font-size: 12px; color: var(--muted); }
+    tbody tr:first-child { background: #f1f5ef; }
+    .link { font-weight: 600; }
+    .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 12px; }
+    .breakdown .row { margin-top: 12px; }
+    figcaption { margin-top: 16px; text-align: center; }
+    .review { grid-template-columns: minmax(0, 1.5fr) minmax(315px, 1fr); align-items: start; margin: 0; gap: 16px; }
+    .switch { display: flex; flex-wrap: wrap; background: #ebe8e1; padding: 4px; border-radius: 7px; margin: 14px 0; }
+    .switch span { flex: 1; text-align: center; white-space: nowrap; padding: 7px; font-size: 13px; }
+    .switch .on { background: white; border-radius: 5px; color: var(--green); font-weight: 600; }
+    .board { display: block; width: 100%; border-radius: 8px; background: #789c7e; }
+    .legend { margin: 12px 0; font-size: 13px; }
+    .legend i { display: inline-block; width: 17px; height: 12px; border: 2px dashed var(--brown); border-radius: 4px; margin-right: 5px; }
+    .legend .preferred { border: 2px solid var(--green); background: var(--soft); }
+    .rule { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
+    .pieces { margin: 10px 0; gap: 6px; }
+    .pieces span { display: flex; align-items: center; gap: 5px; background: #efede6; padding: 6px; border-radius: 6px; font-size: 12px; }
+    .pieces .chosen { background: var(--soft); outline: 1px solid var(--green); }
+    .pieces svg { width: 36px; height: 24px; }
+    .turn, .choice, .warning { background: var(--soft); color: var(--green); border-radius: 7px; padding: 14px; margin-bottom: 16px; }
+    .turn strong { display: block; font-size: 24px; margin-top: 5px; }
+    .choice { background: #f0f5ef; border: 1px solid #c7d9c8; margin: 12px 0; }
+    .field { display: block; font-weight: 400; background: white; margin-top: 5px; }
+    .original { border-left: 3px solid var(--ochre); padding-left: 12px; margin-top: 12px; }
+    .original .kicker, .brown { color: var(--brown); }
+    .data .row { border-bottom: 1px solid var(--line); padding: 10px 0; font-size: 13px; }
+    .data dd { font-weight: 600; }
+    .analysis .cols > div { padding: 15px; border-radius: 7px; border: 1px solid var(--line); }
+    .analysis .number { margin: 6px 0; font-size: 29px; }
+    .analysis .choice { margin: 0; }
+    .metric { margin-top: 18px; }
+    .bar-row { display: grid; grid-template-columns: 76px 1fr 40px; align-items: center; gap: 10px; font-size: 13px; }
+    .warning { color: var(--brown); background: var(--amber); margin: 16px 0; }
+    .phase { display: grid; grid-template-columns: minmax(190px, 1fr) 2fr; gap: 20px; padding: 25px 0; border-bottom: 1px solid var(--line); }
+    .phase h3 { margin-top: 6px; }
+    .phase ul { margin: 0 0 12px; padding-left: 20px; }
+    .phase li + li { margin-top: 6px; }
+    .phase p { color: var(--green); }
+    @media (max-width: 850px) {
+      .review { grid-template-columns: 1fr; gap: 0; }
+      .stats { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 620px) {
+      .cols, .phase { grid-template-columns: 1fr; gap: 14px; }
+      .mock .top .link { display: none; }
+      .stats { gap: 14px; font-size: 13px; }
+      .switch span { font-size: 12px; padding: 6px 4px; }
+      .review .card { padding: 10px; }
+      .control { padding: 8px 10px; }
+    }
+    @media print {
+      :root { font-size: 11pt; print-color-adjust: exact; }
+      main, header, footer { width: 100%; }
+      nav, footer a { display: none; }
+      main > section { padding: 18px 0; }
+      .mock { padding: 12px; }
+      .phase, .card, .board, .note, .metric { break-inside: avoid; }
+      h2, h3, .screen-title { break-after: avoid; }
+      .scroll { overflow: visible; }
+      table { min-width: 0; }
+    }
+  </style>
+</head>
+<body id="top">
+  <header class="row">
+    <div class="brand">
+      <svg width="25" height="25" viewBox="0 0 25 25" aria-hidden="true">
+        <g transform="rotate(30 12 12)">
+          <rect x="2" y="6" width="6" height="13" rx="3" fill="#355848"/>
+          <rect x="10" y="3" width="6" height="19" rx="3" fill="#c28d4b"/>
+          <rect x="18" y="6" width="6" height="13" rx="3" fill="#355848"/>
+        </g>
+      </svg>
+      PÜNCT
+    </div>
+    <nav aria-label="Plan contents">
+      <a href="#dashboard">Dashboard</a>
+      <a href="#review">Review</a>
+      <a href="#analysis">Analysis</a>
+      <a href="#training">Training</a>
+      <a href="#plan">Delivery plan</a>
+    </nav>
+  </header>
+  <main>
+    <section aria-labelledby="title">
+      <div class="kicker">AI comparison / Design proposal</div>
+      <h1 id="title">Human <em>feedback</em></h1>
+      <p class="lead">Review a questionable move, show what you would play instead, and find out whether the change helps Best AI win more games.</p>
+      <div class="note">
+        <strong>Recommendation: start with collection and review.</strong>
+        Bring existing marks together and let players propose alternatives on the familiar board.
+        Diagnose the first 20–30 examples before deciding whether to change the search, train the network, or both.
+      </div>
+      <p class="muted" style="margin-top:16px">This is a design document, not a live training tool. All games, positions, counts and results are illustrative. The mock controls are static; section links and expandable notes work offline.</p>
+    </section>
+
+    <section id="dashboard" aria-labelledby="dashboard-title">
+      <div class="kicker">01 / Collect</div>
+      <h2 id="dashboard-title">One queue for every marked move</h2>
+      <p class="copy">Add Human feedback beside Player tuning on the AI comparison page. Include AI moves already marked in ordinary games and on read-only tuning boards. Keep the source game, player and model attached so a reviewer can always get back to the original decision.</p>
+      <figure class="mock" aria-label="Human feedback dashboard mockup">
+        <div class="row top"><span class="brand">PÜNCT</span><span class="link">Play　 Game history　 AI Player</span></div>
+        <div class="screen-title">AI comparison</div>
+        <div class="tabs"><span>Player tuning</span><span class="active">Human feedback　<span class="pill">24</span></span></div>
+        <div class="card">
+          <div class="row"><h3>Human feedback</h3><span class="pill">COLLECTING FEEDBACK</span></div>
+          <p class="muted">Review AI decisions and show Best AI how you would have played instead.</p>
+          <div class="stats">
+            <div><strong class="number">86</strong>Moves assessed<small>Across 23 games</small></div>
+            <div><strong class="number brown">42</strong>Questionable<small>49% of assessed moves</small></div>
+            <div><strong class="number">18</strong>Alternatives supplied<small>Preference examples</small></div>
+            <div><strong class="number">44</strong>Good moves<small>Explicitly approved</small></div>
+          </div>
+          <div class="row"><b>First training experiment</b><span class="muted">18 of 50 preferred alternatives</span></div>
+          <div class="track"><i style="width:36%"></i></div>
+          <p class="muted">Suggested starting point, not a minimum requirement.</p>
+          <div class="note row">
+            <div><b>24 moves are waiting for your review</b><br>Suggest a better move or reconsider your assessment.</div>
+            <span class="control primary">Continue reviewing →</span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="row"><h3>Review queue</h3><span class="muted">24 outstanding</span></div>
+          <div class="actions">
+            <span class="control selected">Needs review　24</span><span class="control">Reviewed　62</span>
+            <span class="control">All games ▾</span><span class="control">All reasons ▾</span>
+            <span class="control">Both colours ▾</span><span class="control">More filters ▾</span>
+          </div>
+          <div class="scroll" role="region" aria-label="Example queue, scroll for all columns" tabindex="0">
+            <table>
+              <thead><tr><th>Game</th><th>Move</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody>
+                <tr><td><b>Tuning #18</b><small>Candidate 4 · Pair 2</small></td><td>○ White 13</td><td>Does not hinder opponent</td><td><span class="pill amber">Needs review</span></td><td class="link">Review →</td></tr>
+                <tr><td><b>Game #142</b><small>Human vs Best AI</small></td><td>● Black 24</td><td>Does not move towards a win</td><td><span class="pill amber">Needs review</span></td><td class="link">Review →</td></tr>
+                <tr><td><b>Tuning #17</b><small>Candidate 3 · Pair 5</small></td><td>● Black 18</td><td>Does not hinder opponent</td><td><span class="pill amber">Needs review</span></td><td class="link">Review →</td></tr>
+                <tr><td><b>Game #139</b><small>Best AI vs Best AI</small></td><td>○ White 31</td><td>No reason specified</td><td><span class="pill amber">Needs review</span></td><td class="link">Review →</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="row"><span class="muted">Showing 1–4 of 24</span><span class="link">‹　 1　 2　 3　 …　 6　 ›</span></div>
+        </div>
+        <div class="card">
+          <div class="row"><h3>Recurring concerns</h3><span class="muted">42 questionable moves</span></div>
+          <div class="cols breakdown">
+            <div>
+              <div class="kicker">Reason given</div>
+              <div class="row">Does not hinder opponent <b>24</b></div><div class="track"><i class="gold" style="width:57.1%"></i></div>
+              <div class="row">Does not move towards a win <b>15</b></div><div class="track"><i class="gold" style="width:35.7%"></i></div>
+              <div class="row">Other or unspecified <b>3</b></div><div class="track"><i class="gold" style="width:7.1%"></i></div>
+            </div>
+            <div>
+              <div class="kicker">Stage of game</div>
+              <div class="row">Opening <b>6</b></div><div class="track"><i style="width:14.3%"></i></div>
+              <div class="row">Midgame <b>27</b></div><div class="track"><i style="width:64.3%"></i></div>
+              <div class="row">Endgame <b>9</b></div><div class="track"><i style="width:21.4%"></i></div>
+            </div>
+          </div>
+          <p class="muted">These figures describe the moves you flagged, not the overall AI error rate.</p>
+        </div>
+        <figcaption>Dashboard · Example early collection period</figcaption>
+      </figure>
+      <details class="rule">
+        <summary>What counts as reviewed?</summary>
+        <p>An existing questionable mark starts in the queue. The reviewer can supply a better move, confirm the concern without an alternative, change the assessment to Good or Unsure, or skip it for later. Skip leaves it in the queue. Saving completes the review, which can be reopened. Unmarked moves are not approvals.</p>
+        <p>Filter by source game, AI model, tuning candidate, game phase, colour and reason. Keep older notes even when they don't match a preset. Count each source decision once, not once per edit or export.</p>
+      </details>
+    </section>
+
+    <section id="review" aria-labelledby="review-title">
+      <div class="kicker">02 / Review</div>
+      <h2 id="review-title">Show the AI a different move</h2>
+      <p class="copy">Open the position immediately before the marked move. Choose a reserve piece or move a piece already in play, rotate it and confirm a legal alternative. The original game stays untouched, even if a tuning game is still running.</p>
+      <figure class="mock" aria-label="Individual move review mockup">
+        <div class="row"><span class="link">← Human feedback</span><span class="muted">‹　 Previous　　<b>1 of 24</b>　　Next　 ›</span></div>
+        <div class="screen-title">Review move 13</div>
+        <div class="row"><span class="muted">Tuning #18 · Candidate 4 · Pair 2 · White</span><span class="pill">REVIEW MODE</span></div>
+        <div class="review">
+          <div class="card">
+            <div class="row"><b>○ White　<span class="muted">vs</span>　● Black</b><span class="muted">After move 12</span></div>
+            <div class="switch"><span>Before</span><span>AI move</span><span>Your move</span><span class="on">Compare</span></div>
+            <svg class="board" viewBox="0 0 400 365" role="img" aria-labelledby="board-title board-desc">
+              <title id="board-title">Comparing two possible placements for White</title>
+              <desc id="board-desc">The dashed amber AI move extends a group below the centre. The solid green alternative fills the gap between two black groups above the centre. These are alternatives, not simultaneous moves.</desc>
+              <defs>
+                <radialGradient id="felt"><stop stop-color="#8cae90"/><stop offset="1" stop-color="#6d9275"/></radialGradient>
+                <pattern id="mesh" x="2" y="28" width="22" height="38" patternUnits="userSpaceOnUse">
+                  <path d="M0 0H22M0 19H22M0 38H22M0 0L22 38M22 0L0 38" stroke="#587b61" stroke-width=".85" fill="none"/>
+                  <g fill="#aec1ad" stroke="#d4e0d0" stroke-width=".45">
+                    <circle cx="11" cy="19" r="2.9"/><circle r="2.9"/><circle cx="22" r="2.9"/>
+                    <circle cy="38" r="2.9"/><circle cx="22" cy="38" r="2.9"/>
+                  </g>
+                </pattern>
+                <g id="white-line" stroke-linecap="round">
+                  <path d="M0 0H44" stroke="#4e5449" stroke-opacity=".4" stroke-width="18"/>
+                  <path d="M0 0H44" stroke="#f5f0e6" stroke-width="15"/>
+                </g>
+                <g id="white-end"><use href="#white-line"/><circle r="3.4" fill="#79776c"/></g>
+                <g id="black-end" stroke-linecap="round">
+                  <path d="M0 0H44" stroke="#26342b" stroke-width="17"/>
+                  <path d="M0 0H44" stroke="#383e39" stroke-width="14"/><circle r="3" fill="#e1ded2"/>
+                </g>
+                <path id="triangle" d="M0 0H22L11 19Z" fill="currentColor" stroke="currentColor" stroke-width="15" stroke-linejoin="round"/>
+                <g id="white-triangle"><use href="#triangle" color="#f5f0e6"/><circle r="3.2" fill="#77766b"/></g>
+                <g id="black-triangle"><use href="#triangle" color="#343936"/><circle r="3" fill="#e7e4da"/></g>
+              </defs>
+              <rect width="400" height="365" fill="url(#felt)"/>
+              <path d="M129 23H271L305 43L371 157V203L305 317L271 337H129L95 317L29 203V157L95 43Z" fill="url(#mesh)" stroke="#638368"/>
+              <path d="M174 136H226L251 180L226 224H174L149 180Z" fill="#d6c78c" fill-opacity=".31" stroke="#d4dbb8" stroke-width="1.3"/>
+              <g fill="#203d2d" font-size="8.5" font-family="monospace" text-anchor="middle">
+                <text x="117" y="31">−8</text><text x="84" y="50">−7</text><text x="73" y="69">−6</text>
+                <text x="62" y="88">−5</text><text x="51" y="107">−4</text><text x="40" y="126">−3</text>
+                <text x="29" y="145">−2</text><text x="18" y="164">−1</text><text x="29" y="183">0</text>
+                <text x="18" y="202">1</text><text x="29" y="221">2</text><text x="40" y="240">3</text>
+                <text x="51" y="259">4</text><text x="62" y="278">5</text><text x="73" y="297">6</text>
+                <text x="84" y="316">7</text><text x="117" y="335">8</text>
+                <text x="113" y="351">−8</text><text x="135" y="351">−7</text><text x="157" y="351">−6</text>
+                <text x="179" y="351">−5</text><text x="201" y="351">−4</text><text x="223" y="351">−3</text>
+                <text x="245" y="351">−2</text><text x="267" y="351">−1</text><text x="289" y="351">0</text>
+                <text x="300" y="332">1</text><text x="311" y="313">2</text><text x="322" y="294">3</text>
+                <text x="333" y="275">4</text><text x="344" y="256">5</text><text x="355" y="237">6</text>
+                <text x="366" y="218">7</text><text x="377" y="199">8</text>
+              </g>
+              <use href="#black-end" x="101" y="123"/><use href="#black-end" x="233" y="123"/>
+              <use href="#black-triangle" x="288" y="104"/><use href="#black-triangle" x="68" y="142"/>
+              <use href="#black-end" transform="translate(288 180) rotate(60)"/>
+              <use href="#black-triangle" x="123" y="237"/>
+              <use href="#white-triangle" x="145" y="85"/><use href="#white-end" transform="translate(200 66) rotate(120)"/>
+              <g transform="translate(112 180) rotate(60)"><use href="#white-line"/><circle cx="22" r="3.4" fill="#79776c"/></g>
+              <use href="#white-triangle" x="277" y="237"/><use href="#white-triangle" x="79" y="199"/>
+              <use href="#white-end" transform="translate(156 256) rotate(60)"/>
+              <rect x="153" y="109" width="72" height="28" rx="14" fill="#badac0" stroke="#204d35" stroke-width="2.6"/>
+              <use href="#white-end" x="167" y="123"/>
+              <rect x="186" y="242" width="72" height="28" rx="14" fill="#f3d9a8" fill-opacity=".62" stroke="#85521d" stroke-width="2.4" stroke-dasharray="5 3"/>
+              <path d="M200 256H244" stroke="#fbf7ed" stroke-width="14" stroke-linecap="round" opacity=".75"/>
+              <circle cx="200" cy="256" r="3.1" fill="#956329"/>
+              <g font-size="10" font-weight="600" text-anchor="middle">
+                <path d="M188 139V151" stroke="#244c35" stroke-width="1.5"/>
+                <rect x="152" y="151" width="72" height="21" rx="5" fill="#294e39"/>
+                <text x="188" y="165" fill="white">Your move</text>
+                <path d="M224 271V282" stroke="#83551f" stroke-width="1.5"/>
+                <rect x="191" y="282" width="66" height="21" rx="5" fill="#f5e8d2" stroke="#9a6a32"/>
+                <text x="224" y="296" fill="#744716">AI move</text>
+              </g>
+            </svg>
+            <div class="row legend"><span><i></i>AI move</span><span><i class="preferred"></i>Your alternative</span></div>
+            <div class="row"><span class="muted">‹　 Move 12　 ›</span><span class="link">Reset position</span></div>
+            <div class="rule">
+              <div class="row"><b>White's reserve</b><span class="muted">12 pieces</span></div>
+              <div class="pieces">
+                <span class="chosen"><svg viewBox="0 0 39 24" role="img" aria-label="Straight, end PÜNCT"><path d="M6 12H33" stroke="#a69f91" stroke-width="11" stroke-linecap="round"/><path d="M6 12H33" stroke="#fffaf0" stroke-width="9" stroke-linecap="round"/><circle cx="6" cy="12" r="2" fill="#555"/></svg>×2</span>
+                <span><svg viewBox="0 0 39 24" role="img" aria-label="Straight, middle PÜNCT"><path d="M6 12H33" stroke="#a69f91" stroke-width="11" stroke-linecap="round"/><path d="M6 12H33" stroke="#fffaf0" stroke-width="9" stroke-linecap="round"/><circle cx="19" cy="12" r="2" fill="#555"/></svg>×1</span>
+                <span><svg viewBox="0 0 35 24" role="img" aria-label="Angular pieces"><path d="M6 18L13 6H29" stroke="#a69f91" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M6 18L13 6H29" stroke="#fffaf0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="13" cy="6" r="2" fill="#555"/></svg>×6</span>
+                <span><svg viewBox="0 0 31 24" role="img" aria-label="Triangles"><path d="M7 18L15 6L23 18Z" stroke="#a69f91" stroke-width="10" stroke-linejoin="round"/><path d="M7 18L15 6L23 18Z" stroke="#fffaf0" fill="#fffaf0" stroke-width="8" stroke-linejoin="round"/><circle cx="15" cy="6" r="2" fill="#555"/></svg>×3</span>
+              </div>
+              <div class="row"><span class="control">↶</span><span class="muted">Orientation 1 / 6</span><span class="control">↷</span></div>
+            </div>
+            <div class="rule row"><b>Black's reserve</b><span class="muted">12 pieces　▾</span></div>
+          </div>
+          <div class="card">
+            <div class="turn">
+              <span class="kicker">Reviewing White's decision</span>
+              <strong>What would you play?</strong>
+              <p>Try a different legal move without changing the original game.</p>
+            </div>
+            <h3>Your assessment</h3>
+            <div class="actions">
+              <span class="control">✓ Good move</span><span class="control flagged">? Questionable</span><span class="control">Unsure</span>
+            </div>
+            <p class="muted">Reason</p>
+            <div class="field">Does not hinder opponent　⌄</div>
+            <h3 class="rule">Compare moves</h3>
+            <div class="original">
+              <div class="kicker">AI played</div>
+              <b>Straight · End PÜNCT</b><div class="muted">Place at (−2, 4) · Orientation 1</div>
+            </div>
+            <div class="choice">
+              <div class="row"><span class="kicker">Your preferred move</span><b>✓ Legal</b></div>
+              <b>Straight · End PÜNCT</b>
+              <div>Place at (0, −3) · Orientation 1</div>
+              <div class="row actions"><span class="link">Change move</span><span class="link">Remove</span></div>
+            </div>
+            <p class="muted">Why is this better? (optional)</p>
+            <div class="field">This blocks the gap between Black's two groups rather than extending our isolated piece.</div>
+            <details class="rule">
+              <summary>AI decision details</summary>
+              <dl class="data">
+                <div class="row"><dt>Player</dt><dd>Best AI</dd></div>
+                <div class="row"><dt>Played move's neural rank</dt><dd>2</dd></div>
+                <div class="row"><dt>Original shortlist</dt><dd>Yes</dd></div>
+                <div class="row"><dt>Tactical override</dt><dd>None</dd></div>
+                <div class="row"><dt>Thinking time</dt><dd>38.2 s</dd></div>
+              </dl>
+              <p class="muted">Re-analysis is needed to tell whether the AI considered your alternative.</p>
+            </details>
+            <details class="rule">
+              <summary>Analyse both moves more deeply</summary>
+              <p class="muted">Compare likely replies and check for threats with a wider search. This may take several minutes.</p>
+              <p><a href="#analysis">See example analysis →</a></p>
+            </details>
+            <div class="actions"><span class="control primary">Save &amp; review next →</span><span class="control">Skip</span></div>
+            <p class="muted">Your feedback is saved separately. The original game and Best AI remain unchanged.</p>
+          </div>
+        </div>
+        <figcaption>Review board · Compare mode shows two alternatives, not two moves played together.</figcaption>
+      </figure>
+      <div class="cols">
+        <p><b>Before</b> shows the position the AI faced. <b>AI move</b> shows the recorded decision and highlights the piece.</p>
+        <p><b>Your move</b> previews the alternative. <b>Compare</b> overlays both options. Switching views preserves the proposed move.</p>
+      </div>
+      <p class="copy"><strong>No alternative required.</strong> A concern is useful even if the reviewer cannot find a better move. Keep it for diagnosis, but don't turn it into a training pair. If deeper search proposes a replacement, ask the reviewer to confirm it first.</p>
+    </section>
+
+    <section id="analysis" aria-labelledby="analysis-title">
+      <div class="kicker">03 / Diagnose</div>
+      <h2 id="analysis-title">Find out why the AI missed it</h2>
+      <p class="copy">Keep deeper analysis hidden until the reviewer has made an assessment. First reproduce the original decision where possible. Then give each alternative the same larger search budget. The analysis can support the reviewer, favour the original move or remain inconclusive.</p>
+      <figure class="mock analysis" aria-label="Deeper analysis mockup">
+        <div class="card">
+          <div class="row"><h3>Deeper analysis</h3><span class="pill">ANALYSIS COMPLETE</span></div>
+          <p class="muted">Move 13 · White · 10,000 search nodes per alternative</p>
+          <div class="cols">
+            <div>
+              <div class="kicker brown">AI move</div>
+              <strong class="number brown">−0.32</strong>Position evaluation
+              <div class="track"><i class="gold" style="width:34%"></i></div>
+              <p class="muted">Black retains a strong connection opportunity.</p>
+            </div>
+            <div class="choice">
+              <div class="kicker">Your alternative</div>
+              <strong class="number">+0.18</strong>Position evaluation
+              <div class="track"><i style="width:59%"></i></div>
+              <p class="muted">Black must find a different route to connect.</p>
+            </div>
+          </div>
+          <dl class="data">
+            <div class="row"><dt>Was your move sampled?</dt><dd>Yes</dd></div>
+            <div class="row"><dt>Neural ranking of your move</dt><dd>17th</dd></div>
+            <div class="row"><dt>Moves shortlisted for normal search</dt><dd>4</dd></div>
+            <div class="row"><dt>Was your move searched?</dt><dd>No</dd></div>
+          </dl>
+          <div class="note"><b>Likely cause: neural ranking</b><br>The network ranked your alternative too low for the normal search to consider it. A wider search favours your suggestion.</div>
+          <p class="muted">Example scores use a −1 to +1 display scale from White's perspective. They are not win probabilities or proof of the best move.</p>
+        </div>
+        <figcaption>Optional analysis · The recorded rank of the played move alone cannot explain a rejected alternative.</figcaption>
+      </figure>
+      <div class="cols">
+        <div>
+          <h3>Where did the decision change?</h3>
+          <p>Distinguish an unsampled move, a low neural rank, a search rejection and a tactical override. Check for a missed reply that justifies the original decision. Only some of these problems point to training the evaluator.</p>
+        </div>
+        <div>
+          <h3>What if replay is incomplete?</h3>
+          <p>Exact replay needs matching engine and AI code, model, settings and random state. Label unavailable evidence as unknown. Keep fresh analysis separate from historical facts, and never treat a bounded threat check as proof of safety.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="training" aria-labelledby="training-title">
+      <div class="kicker">04 / Train and validate</div>
+      <h2 id="training-title">Agreement is not playing strength</h2>
+      <p class="copy">Start with a copy of Best AI. For each confirmed preference, compare the two resulting positions from the same player's perspective. Train the network to score the preferred position higher. Measure that ranking separately from the decisions and results of the full search.</p>
+      <figure class="mock" aria-label="Feedback training and independent validation mockup">
+        <div class="row"><div class="screen-title">Feedback training</div><span class="pill">EXPERIMENTAL</span></div>
+        <p class="muted">Teach a candidate model from your reviews, then test it against Best AI.</p>
+        <div class="steps"><span>✓ Collect feedback</span><span>✓ Train candidate</span><span class="current">3　Validate</span><span class="later">4　Promote</span></div>
+        <div class="card">
+          <div class="row"><h3>Training dataset</h3><span class="pill">SNAPSHOT #3</span></div>
+          <div class="stats">
+            <div><strong class="number">125</strong>Preferred moves</div>
+            <div><strong class="number">38</strong>Source games</div>
+            <div><strong class="number">100</strong>Training examples</div>
+            <div><strong class="number">25</strong>Held-out examples</div>
+          </div>
+          <div class="track"><i style="width:80%"></i><i class="gold" style="width:20%"></i></div>
+          <div class="row muted"><span>80% training</span><span>20% independent testing</span></div>
+          <p class="muted">Entire games are kept together. Test positions are not used to train the candidate.</p>
+          <div class="rule row"><span class="muted">Starting model: Current Best AI</span><span class="control">View training settings ▾</span></div>
+        </div>
+        <div class="card">
+          <div class="row"><h3>Candidate HF-003</h3><span class="pill">TRAINING COMPLETE</span></div>
+          <p class="muted">How often does the model rank your preferred move above the original AI move?</p>
+          <div class="metric">
+            <div class="row"><b>Training positions</b><span class="link">+32 percentage points</span></div>
+            <div class="bar-row">Best AI<div class="track"><i class="grey" style="width:46%"></i></div><b>46%</b></div>
+            <div class="bar-row">Candidate<div class="track"><i style="width:78%"></i></div><b>78%</b></div>
+          </div>
+          <div class="metric">
+            <div class="row"><b>Unseen positions</b><span class="link">+20 percentage points</span></div>
+            <div class="bar-row">Best AI<div class="track"><i class="grey" style="width:44%"></i></div><b>44%</b></div>
+            <div class="bar-row">Candidate<div class="track"><i style="width:64%"></i></div><b>64%</b></div>
+          </div>
+          <p class="muted">The candidate preferred your move in 16 of 25 unseen positions, compared with 11 for Best AI.</p>
+          <div class="rule row"><span class="link">Inspect individual decisions →</span><span class="control">View model changes</span></div>
+        </div>
+        <div class="card">
+          <div class="row"><h3>Playing strength</h3><span class="pill amber">INCONCLUSIVE</span></div>
+          <p class="muted">Independent colour-swapped matches against the original Best AI.</p>
+          <div class="stats">
+            <div><strong class="number">100</strong>Games completed</div>
+            <div><strong class="number">54</strong>Wins</div>
+            <div><strong class="number">4</strong>Draws</div>
+            <div><strong class="number">42</strong>Losses</div>
+          </div>
+          <div class="track"><i style="width:54%"></i><i class="grey" style="width:4%"></i><i class="loss" style="width:42%"></i></div>
+          <div class="row"><b>Candidate score: 56%</b><span class="muted">50 matched pairs</span></div>
+          <dl class="data rule">
+            <div class="row"><dt>Improved preference ranking on unseen positions</dt><dd class="pill">✓ PASSED</dd></div>
+            <div class="row"><dt>Existing tactical regression tests</dt><dd class="pill">✓ PASSED</dd></div>
+            <div class="row"><dt>Statistically supported improvement in playing strength</dt><dd class="pill amber">PENDING</dd></div>
+          </dl>
+          <div class="warning"><b>More games needed</b><br>The candidate is ahead, but there is not yet sufficient evidence that it is stronger. Best AI has not been changed.</div>
+          <div class="row"><span class="control primary">Continue validation</span><span class="control disabled">Promote to Best AI</span></div>
+        </div>
+        <figcaption>Later training experiment · A positive match score alone does not unlock promotion.</figcaption>
+      </figure>
+      <div class="note"><strong>Keep feedback experiments separate from Player tuning.</strong> Existing tuning mutates weights and can promote a candidate after an exploratory score above 50%. The proposed feedback workflow would require independent validation and explicit approval before changing Best AI.</div>
+      <details class="rule">
+        <summary>How much feedback is useful?</summary>
+        <p>These are planning estimates, not statistically established thresholds. Aim first for 50–100 distinct questionable moves across at least 20 games. Include both colours, all stages of play, attacks and defences. A questionable mark is not necessarily a confirmed preference.</p>
+        <ul>
+          <li><b>10–20 flags:</b> look for obvious tactical and strategic mistakes.</li>
+          <li><b>20–30 well-documented positions:</b> diagnose recurring causes and decide what to change.</li>
+          <li><b>50–100 flags:</b> build a benchmark. Around 50 confirmed alternatives is a useful first experiment if ranking is the problem.</li>
+          <li><b>200–500 diverse reviews:</b> explore whether preferences generalise across games.</li>
+          <li><b>1,000+ reviews:</b> support larger experiments and more detailed validation by category.</li>
+        </ul>
+      </details>
+      <details class="rule">
+        <summary>How would validation work?</summary>
+        <p>Freeze the feedback snapshot, baseline model and settings. Group examples by source game and keep duplicate positions out of the test split. Reserve roughly 20% for testing, without using them to choose training settings. Report counts alongside percentages, especially for small samples.</p>
+        <p>Check known tactics and replay held-out positions through the full player. Then run fresh seeded, colour-swapped pairs against the frozen baseline. Score a win as 1, a draw as ½ and a loss as 0. Use the comparison system's 95% anytime-valid confidence sequence over complete pairs. Only an interval entirely above 50% supports an advantage. If evidence is inconclusive, continue testing or retain the baseline.</p>
+      </details>
+    </section>
+
+    <section id="plan" aria-labelledby="plan-title">
+      <div class="kicker">05 / Delivery plan</div>
+      <h2 id="plan-title">Five phases, with a decision after diagnosis</h2>
+      <p class="copy">Each phase should be useful on its own. The first two deliver the review workflow without changing AI behaviour. Use the third to decide whether preference training is the right next step.</p>
+      <article class="phase">
+        <div><div class="kicker">Phase 1</div><h3>Feedback collection</h3></div>
+        <div>
+          <ul>
+            <li>Add the Human feedback tab, queue, filters and progress dashboard alongside Player tuning.</li>
+            <li>Bring together existing full-record annotations and separately saved tuning marks. Preserve source references, notes and available decision details.</li>
+            <li>Support Good, Questionable and Unsure. Store reviews in SQLite without modifying game actions or tuning results.</li>
+          </ul>
+          <p><b>Done when:</b> existing marks from both sources appear once, and reviews, edits and removals survive a restart.</p>
+        </div>
+      </article>
+      <article class="phase">
+        <div><div class="kicker">Phase 2</div><h3>Preferred alternatives</h3></div>
+        <div>
+          <ul>
+            <li>Reconstruct the position before the selected move. Reuse the board, both reserves, rotation controls and legal move validation for placements, movement and stacking.</li>
+            <li>Provide all four views, optional explanations, Save &amp; review next, Skip and keyboard shortcuts.</li>
+            <li>Allow a review without an alternative. Reject illegal or equivalent replacements as preference examples.</li>
+          </ul>
+          <p><b>Done when:</b> reviewers can save and reopen a legal alternative without changing the source game, live tuning run or model.</p>
+        </div>
+      </article>
+      <article class="phase">
+        <div><div class="kicker">Phase 3</div><h3>Decision analysis</h3></div>
+        <div>
+          <ul>
+            <li>Replay compatible recorded decisions and trace sampling, ranking, search and tactical overrides. Explain gaps in older records.</li>
+            <li>Offer a deeper comparison of both moves, including likely replies and tactical threats. Summarise recurring causes across reviews.</li>
+            <li>Use the first 20–30 examples to decide which problems call for better search, tactical checks or evaluation.</li>
+          </ul>
+          <p><b>Done when:</b> reviewers can distinguish evidence from a replay, a new analysis and an unknown cause.</p>
+        </div>
+      </article>
+      <article class="phase">
+        <div><div class="kicker">Phase 4</div><h3>Preference training</h3></div>
+        <div>
+          <ul>
+            <li>If ranking is a recurring problem, snapshot confirmed preference pairs and split by source game.</li>
+            <li>Train a copy of the neural network using pairwise preferences. Record model versions, settings and seeds so the run can be reproduced.</li>
+            <li>Compare baseline and candidate rankings on training and held-out examples. Allow inspection of individual decisions and model changes.</li>
+          </ul>
+          <p><b>Done when:</b> a repeatable experiment reports unseen results without overwriting Best AI.</p>
+        </div>
+      </article>
+      <article class="phase">
+        <div><div class="kicker">Phase 5</div><h3>Validation and promotion</h3></div>
+        <div>
+          <ul>
+            <li>Run tactical regression tests and independent colour-swapped matches using the existing statistical comparison method.</li>
+            <li>Require improved held-out preferences, preserved tactical behaviour and evidence of stronger play. Keep inconclusive candidates separate.</li>
+            <li>Require explicit approval, retain model history and support rollback. Revalidate if the live baseline has changed.</li>
+          </ul>
+          <p><b>Done when:</b> only a validated, approved candidate can replace Best AI, and the prior version can be restored.</p>
+        </div>
+      </article>
+      <div class="note"><strong>First release: phases 1 and 2.</strong> Collect useful examples while making review quick. A pattern of missed moves outside the search sample may justify a search change before any neural training.</div>
+    </section>
+  </main>
+  <footer class="row"><span>PÜNCT · Human feedback design proposal</span><a href="#top">Back to top ↑</a></footer>
+</body>
+</html>
