@@ -278,8 +278,8 @@ test("move history identifies the original and destination PÜNCT spaces", async
   history[2].children[2].events.click();
   let highlight = board.children.find(function (child) { return child.attributes.class === "history-highlight"; });
   assert.equal(highlight.attributes["data-highlighted-piece"], "W-line-middle-1");
-  assert.equal(highlight.children.length, 3);
-  assert.equal(highlight.children[1].attributes.cx, 224);
+  const piece = board.children.find(function (child) { return child.attributes["data-piece"] === "W-line-middle-1"; });
+  assert.equal(highlight.children[1].attributes.d, piece.children[0].attributes.d);
   app.document.events.click();
   history[4].children[2].events.click();
   highlight = board.children.find(function (child) { return child.attributes.class === "history-highlight"; });
@@ -315,6 +315,25 @@ test("played and loaded moves highlight their pieces and clear on the next click
   assert.equal(highlighted().attributes["data-highlighted-piece"], action.pieceId);
   app.elements.get("new-game-top").events.click();
   assert.equal(highlighted(), undefined);
+});
+
+test("history highlights follow the outline of each piece shape", function () {
+  ["W-line-middle-0", "W-angle-end-a-0", "W-triangle-0"].forEach(function (pieceId) {
+    const app = createApp();
+    const action = { type: "place", pieceId: pieceId, anchor: { q: 5, r: 0 }, orientation: 0 };
+    app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState([action]));
+    app.elements.get("load-game-state").events.click();
+    app.elements.get("move-history").children[0].children[2].events.click();
+    const board = app.elements.get("board");
+    const piece = board.children.find(function (child) { return child.attributes["data-piece"] === pieceId; });
+    const highlight = board.children.find(function (child) { return child.attributes.class === "history-highlight"; });
+    const outline = highlight.children[1];
+    const maskPath = highlight.children[0].children[1];
+    assert.equal(outline.attributes.d, piece.children[0].attributes.d);
+    assert.equal(maskPath.attributes.d, outline.attributes.d);
+    assert.equal(maskPath.attributes.fill, pieceId.includes("triangle") ? "black" : "none");
+    assert.equal(outline.attributes.mask, "url(#history-highlight-mask)");
+  });
 });
 
 test("live tuning board reports an unavailable older position and recovers when saved", async function () {

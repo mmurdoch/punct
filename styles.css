@@ -276,7 +276,7 @@ h1 em { color: var(--green); font-weight: 500; }
   stroke-linejoin: round;
 }
 .piece-punct, .piece-outline { pointer-events: none; }
-.history-highlight { fill: none; stroke: #ffd35a; stroke-width: 4; pointer-events: none; filter: drop-shadow(0 0 2px #3b2b08); }
+.history-highlight { color: #ffd35a; pointer-events: none; filter: drop-shadow(0 0 2px #3b2b08); }
 .stack-label {
   font: 500 9px "DM Mono", monospace;
   text-anchor: middle;

@@ -403,15 +403,33 @@
   function drawHistoryHighlight() {
     const piece = state.pieces[highlightedPieceId];
     if (!piece) return;
+    const shape = Game.getDefinition(piece.id).shape;
+    const path = piecePath(piece.cells.map(pointFor), shape);
+    const mask = svgElement("mask", {
+      id: "history-highlight-mask", maskUnits: "userSpaceOnUse",
+      x: "-500", y: "-500", width: "1000", height: "1000"
+    });
+    mask.appendChild(svgElement("rect", {
+      x: "-500", y: "-500", width: "1000", height: "1000", fill: "white"
+    }));
+    mask.appendChild(svgElement("path", {
+      d: path, fill: shape === "triangle" ? "black" : "none",
+      stroke: "black", "stroke-width": "39",
+      "stroke-linecap": "round", "stroke-linejoin": "round"
+    }));
     const group = svgElement("g", {
       class: "history-highlight",
       "data-highlighted-piece": piece.id,
       "aria-hidden": "true"
     });
-    piece.cells.forEach(function (cell) {
-      const point = pointFor(cell);
-      group.appendChild(svgElement("circle", { cx: point.x, cy: point.y, r: "22" }));
-    });
+    group.appendChild(mask);
+    group.appendChild(svgElement("path", {
+      class: "history-highlight-outline",
+      d: path, fill: shape === "triangle" ? "currentColor" : "none",
+      stroke: "currentColor", "stroke-width": "47",
+      "stroke-linecap": "round", "stroke-linejoin": "round",
+      mask: "url(#history-highlight-mask)"
+    }));
     elements.board.appendChild(group);
   }
 
