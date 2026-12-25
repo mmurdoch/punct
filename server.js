@@ -146,6 +146,16 @@ database.exec(`
     result_json TEXT NOT NULL,
     PRIMARY KEY (job_id, candidate_index)
   );
+  CREATE TABLE IF NOT EXISTS tuning_move_annotations (
+    job_id TEXT NOT NULL REFERENCES tuning_jobs(id),
+    candidate_index INTEGER NOT NULL,
+    pair_index INTEGER NOT NULL,
+    game_index INTEGER NOT NULL,
+    ply INTEGER NOT NULL,
+    actions_json TEXT NOT NULL,
+    note TEXT NOT NULL,
+    PRIMARY KEY (job_id, candidate_index, pair_index, game_index, ply)
+  );
 `);
 const tournamentMatchColumns = database.prepare("PRAGMA table_info(tournament_matches)").all();
 if (!tournamentMatchColumns.some(function (column) {
@@ -1023,6 +1033,41 @@ function getTuningJob(id) {
   return result;
 }
 
+function getTuningGame(id, candidateIndex, pairIndex, gameIndex) {
+  const job = getTuningJob(id);
+  if (!job) throw new Error("Weight-tuning job not found.");
+  let candidate = job.progress && job.progress.currentCandidate;
+  if (!candidate || candidate.index !== candidateIndex) {
+    const row = database.prepare(
+      "SELECT result_json FROM tuning_candidates WHERE job_id = ? AND candidate_index = ?"
+    ).get(id, candidateIndex);
+    candidate = row ? JSON.parse(row.result_json) : null;
+  }
+  const game = candidate && (candidate.gameMoves || []).find(function (entry) {
+    return entry.pairIndex === pairIndex && entry.gameIndex === gameIndex;
+  });
+  if (!game || (!game.gameState && game.moves !== 0) ||
+      (game.gameState && !Array.isArray(game.gameState.actions))) {
+    throw new Error("The tuning game has no saved position.");
+  }
+  return game;
+}
+
+function tuningAnnotationCoordinates(candidate, pair, game) {
+  if ([candidate, pair, game].some(function (value) {
+    return value === null || value === undefined || value === "" ||
+      (typeof value !== "number" && (typeof value !== "string" || !/^\d+$/.test(value)));
+  })) throw new Error("Invalid tuning game coordinates.");
+  candidate = Number(candidate);
+  pair = Number(pair);
+  game = Number(game);
+  if (!Number.isSafeInteger(candidate) || candidate < 0 ||
+      !Number.isSafeInteger(pair) || pair < 0 || (game !== 0 && game !== 1)) {
+    throw new Error("Invalid tuning game coordinates.");
+  }
+  return [candidate, pair, game];
+}
+
 function saveTuningJob(job, candidate, promotion) {
   database.exec("BEGIN");
   try {
@@ -1866,6 +1911,59 @@ async function handleApi(request, response, url) {
     const id = decodeURIComponent(pathname.slice("/api/tuning/".length, -"/resume".length));
     const job = resumeTuningJob(id);
     sendJson(response, 202, { id: job.id, status: job.status, options: job.options });
+    return;
+  }
+  if ((request.method === "GET" || request.method === "PUT") &&
+      pathname.startsWith("/api/tuning/") && pathname.endsWith("/annotations")) {
+    const id = decodeURIComponent(pathname.slice("/api/tuning/".length, -"/annotations".length));
+    const body = request.method === "PUT" ? await readJson(request) : null;
+    const params = body || {
+      candidate: url.searchParams.get("candidate"),
+      pair: url.searchParams.get("pair"),
+      game: url.searchParams.get("game")
+    };
+    const coordinates = tuningAnnotationCoordinates(params.candidate, params.pair, params.game);
+    const tuningGame = getTuningGame(id, ...coordinates);
+    if (request.method === "GET") {
+      const rows = database.prepare(`
+        SELECT ply, actions_json, note FROM tuning_move_annotations
+        WHERE job_id = ? AND candidate_index = ? AND pair_index = ? AND game_index = ?
+        ORDER BY ply
+      `).all(id, ...coordinates);
+      sendJson(response, 200, { annotations: rows.map(function (row) {
+        return { ply: row.ply, actions: JSON.parse(row.actions_json),
+          annotation: { questionable: true, note: row.note } };
+      }) });
+      return;
+    }
+    if (!Number.isSafeInteger(body.ply) || body.ply < 1 ||
+        !tuningGame.gameState || body.ply > tuningGame.gameState.actions.length || !Array.isArray(body.actions) ||
+        body.actions.length !== body.ply) {
+      throw new Error("Invalid tuning move.");
+    }
+    const actions = Game.createGameState(body.actions).actions;
+    const currentActions = Game.createGameState(tuningGame.gameState.actions.slice(0, body.ply)).actions;
+    if (JSON.stringify(actions) !== JSON.stringify(currentActions)) {
+      throw new Error("The tuning game has changed; select the move again.");
+    }
+    if (body.annotation === null) {
+      database.prepare(`
+        DELETE FROM tuning_move_annotations
+        WHERE job_id = ? AND candidate_index = ? AND pair_index = ? AND game_index = ? AND ply = ?
+      `).run(id, ...coordinates, body.ply);
+    } else {
+      if (!body.annotation || body.annotation.questionable !== true || typeof body.annotation.note !== "string") {
+        throw new Error("Invalid move annotation.");
+      }
+      database.prepare(`
+        INSERT INTO tuning_move_annotations
+          (job_id, candidate_index, pair_index, game_index, ply, actions_json, note)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(job_id, candidate_index, pair_index, game_index, ply)
+        DO UPDATE SET actions_json = excluded.actions_json, note = excluded.note
+      `).run(id, ...coordinates, body.ply, JSON.stringify(actions), body.annotation.note);
+    }
+    sendJson(response, 200, { saved: true });
     return;
   }
   if (request.method === "GET" && pathname.startsWith("/api/tuning/") &&

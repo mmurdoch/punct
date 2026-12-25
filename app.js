@@ -62,6 +62,7 @@
     historyNoteSave: document.getElementById("history-note-save"),
     historyNoteRemove: document.getElementById("history-note-remove"),
     historyNoteCancel: document.getElementById("history-note-cancel"),
+    historyNoteStatus: document.getElementById("history-note-status"),
     recordStorageStatus: document.getElementById("record-storage-status"),
     gameStateText: document.getElementById("game-state-text"),
     gameStateStatus: document.getElementById("game-state-status"),
@@ -83,6 +84,11 @@
   let replayPly = null;
   let replayState = null;
   let annotationIndex = null;
+  let annotationActions = null;
+  let annotationBusy = false;
+  let annotationVersion = 0;
+  let liveAnnotations = [];
+  let liveAnnotationsLoaded = false;
   let highlightedPieceId = null;
   let currentRecord = null;
   let storageWarning = "";
@@ -777,8 +783,9 @@
     }
     history.slice().reverse().forEach(function (entry, reverseIndex) {
       const index = history.length - reverseIndex - 1;
-      const actionRecord = currentRecord && currentRecord.actions[index];
-      const annotation = !liveTuning && actionRecord && actionRecord.annotation;
+      const record = liveTuning ? liveRecord : currentRecord;
+      const actionRecord = record && record.actions[index];
+      const annotation = actionRecord && actionRecord.annotation;
       const questionable = annotation && annotation.questionable === true;
       const item = document.createElement("li");
       const number = document.createElement("span");
@@ -801,25 +808,80 @@
       item.appendChild(number);
       item.appendChild(dot);
       item.appendChild(text);
-      if (!liveTuning) {
-        const mark = document.createElement("button");
-        mark.type = "button";
-        mark.className = "history-mark";
-        mark.textContent = questionable ? "Edit ?" : "Mark ?";
-        mark.setAttribute("aria-label", (questionable ? "Edit questionable mark on" : "Mark questionable") +
-          " move " + (index + 1));
-        mark.addEventListener("click", function () {
-          annotationIndex = index;
-          elements.historyNoteLabel.textContent = "Questionable move " + (index + 1) + " — note (optional)";
-          elements.historyNote.value = questionable && typeof annotation.note === "string" ? annotation.note : "";
-          elements.historyNoteRemove.hidden = !questionable;
-          elements.historyAnnotation.hidden = false;
-          elements.historyNote.focus();
-        });
-        item.appendChild(mark);
-      }
+      const mark = document.createElement("button");
+      mark.type = "button";
+      mark.className = "history-mark";
+      mark.disabled = annotationBusy || (liveTuning && !liveAnnotationsLoaded);
+      mark.textContent = questionable ? "Edit ?" : "Mark ?";
+      mark.setAttribute("aria-label", (questionable ? "Edit questionable mark on" : "Mark questionable") +
+        " move " + (index + 1));
+      mark.addEventListener("click", function () {
+        annotationIndex = index;
+        annotationActions = liveTuning
+          ? Game.createGameState(history.slice(0, index + 1).map(function (item) { return item.action; })).actions
+          : null;
+        elements.historyNoteLabel.textContent = "Questionable move " + (index + 1) + " — note (optional)";
+        elements.historyNote.value = questionable && typeof annotation.note === "string" ? annotation.note : "";
+        elements.historyNoteRemove.hidden = !questionable;
+        elements.historyAnnotation.hidden = false;
+        elements.historyNote.focus();
+      });
+      item.appendChild(mark);
       elements.history.appendChild(item);
     });
+  }
+
+  function applyLiveAnnotations() {
+    if (!liveRecord) return;
+    liveRecord.actions.forEach(function (action, index) {
+      delete action.annotation;
+      const prefix = JSON.stringify(Game.createGameState(liveRecord.actions.slice(0, index + 1)).actions);
+      const saved = liveAnnotations.find(function (entry) {
+        return entry.ply === index + 1 && JSON.stringify(entry.actions) === prefix;
+      });
+      if (saved) action.annotation = saved.annotation;
+    });
+  }
+
+  function tuningAnnotationsPath() {
+    return "/tuning/" + encodeURIComponent(liveTuning.id) + "/annotations";
+  }
+
+  async function saveLiveAnnotation(annotation) {
+    const index = annotationIndex;
+    const actions = annotationActions;
+    annotationBusy = true;
+    annotationVersion += 1;
+    elements.historyNoteSave.disabled = true;
+    elements.historyNoteRemove.disabled = true;
+    elements.historyNoteCancel.disabled = true;
+    elements.historyNoteStatus.textContent = "Saving annotation…";
+    renderHistory();
+    try {
+      await Storage.request(tuningAnnotationsPath(), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          candidate: Number(liveTuning.candidate), pair: Number(liveTuning.pair),
+          game: Number(liveTuning.game), ply: index + 1, actions: actions, annotation: annotation
+        })
+      });
+      liveAnnotations = liveAnnotations.filter(function (entry) { return entry.ply !== index + 1; });
+      if (annotation) liveAnnotations.push({ ply: index + 1, actions: actions, annotation: annotation });
+      applyLiveAnnotations();
+      annotationIndex = null;
+      elements.historyAnnotation.hidden = true;
+      elements.historyNoteStatus.textContent = "Annotation saved.";
+    } catch (error) {
+      elements.historyNoteStatus.textContent = "Annotation could not be saved: " + error.message;
+    } finally {
+      annotationBusy = false;
+      annotationVersion += 1;
+      elements.historyNoteSave.disabled = false;
+      elements.historyNoteRemove.disabled = false;
+      elements.historyNoteCancel.disabled = false;
+      renderHistory();
+    }
   }
 
   function historyState(ply) {
@@ -1364,7 +1426,11 @@
     navigateHistory((replayPly === null ? history.length : replayPly) + 1);
   });
   elements.historyNoteSave.addEventListener("click", function () {
-    if (annotationIndex === null || !currentRecord || !currentRecord.actions[annotationIndex]) return;
+    if (annotationIndex === null || annotationBusy) return;
+    if (liveTuning) {
+      return saveLiveAnnotation({ questionable: true, note: elements.historyNote.value });
+    }
+    if (!currentRecord || !currentRecord.actions[annotationIndex]) return;
     currentRecord.actions[annotationIndex].annotation = {
       questionable: true,
       note: elements.historyNote.value
@@ -1375,7 +1441,9 @@
     renderHistory();
   });
   elements.historyNoteRemove.addEventListener("click", function () {
-    if (annotationIndex === null || !currentRecord || !currentRecord.actions[annotationIndex]) return;
+    if (annotationIndex === null || annotationBusy) return;
+    if (liveTuning) return saveLiveAnnotation(null);
+    if (!currentRecord || !currentRecord.actions[annotationIndex]) return;
     delete currentRecord.actions[annotationIndex].annotation;
     annotationIndex = null;
     elements.historyAnnotation.hidden = true;
@@ -1446,6 +1514,26 @@
           return record;
         })
       };
+      applyLiveAnnotations();
+      const version = annotationVersion;
+      let annotationsChanged = false;
+      try {
+        const response = await Storage.request(tuningAnnotationsPath() +
+          "?candidate=" + liveTuning.candidate + "&pair=" + liveTuning.pair + "&game=" + liveTuning.game);
+        if (!Array.isArray(response.annotations)) throw new Error("Invalid annotation response.");
+        if (version === annotationVersion && !annotationBusy) {
+          annotationsChanged = !liveAnnotationsLoaded ||
+            JSON.stringify(liveAnnotations) !== JSON.stringify(response.annotations);
+          liveAnnotations = response.annotations;
+          liveAnnotationsLoaded = true;
+          if (elements.historyNoteStatus.textContent.startsWith("Annotations could not be loaded:")) {
+            elements.historyNoteStatus.textContent = "";
+          }
+        }
+      } catch (error) {
+        elements.historyNoteStatus.textContent = "Annotations could not be loaded: " + error.message;
+      }
+      applyLiveAnnotations();
       const changed = serialized !== liveSnapshot;
       if (changed) {
         const importedState = Game.loadGameState(snapshot);
@@ -1472,6 +1560,8 @@
         history = importedHistory;
         liveSnapshot = serialized;
         render();
+      } else if (annotationsChanged) {
+        renderHistory();
       }
       elements.copyLiveGameState.disabled = false;
       elements.copyLiveFullRecord.disabled = false;
@@ -1487,7 +1577,7 @@
         ", pair " + (Number(liveTuning.pair) + 1) + ", game " + (Number(liveTuning.game) + 1) +
         " · " + (job.status === "interrupted" && game.status === "running" ? "interrupted" : game.status) + "." +
         (replayPly === null ? "" : " Viewing ply " + replayPly + " of " + history.length + ".");
-      elements.recordStorageStatus.textContent = "Read-only live view · tuning " + job.status + ".";
+      elements.recordStorageStatus.textContent = "Read-only board · tuning " + job.status + ".";
     } catch (error) {
       stopThinking();
       elements.recordStorageStatus.textContent = "Live game could not be updated: " + error.message;

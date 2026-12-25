@@ -67,7 +67,14 @@ function createApp(startingPlayer, finishOnMove, live) {
     PunctStorage: {
       migrateLegacyStorage: function () { return Promise.resolve(); },
       saveRecord: function (record) { records.push(record); return Promise.resolve(); },
-      request: live && live.request
+      request: live && function (url, options) {
+        if (url.includes("/annotations")) {
+          return live.annotationRequest
+            ? live.annotationRequest(url, options)
+            : Promise.resolve({ annotations: [] });
+        }
+        return live.request(url, options);
+      }
     },
     location: { search: live ? live.search : "" },
     confirm: function () { return true; },
@@ -346,7 +353,7 @@ test("live tuning updates do not displace a replayed position", async function (
     }
   });
   await new Promise(function (resolve) { setImmediate(resolve); });
-  assert.equal(app.elements.get("move-history").children[0].children.length, 3);
+  assert.equal(app.elements.get("move-history").children[0].children.length, 4);
   app.elements.get("history-previous").events.click();
   game.gameState = Game.createGameState(actions);
   await app.runTimer();
@@ -355,6 +362,110 @@ test("live tuning updates do not displace a replayed position", async function (
   assert.equal(app.elements.get("board").children.some(function (child) { return child.attributes["data-piece"]; }), false);
   app.elements.get("move-history").children[0].children[2].events.click();
   assert.equal(app.elements.get("history-position").textContent, "Live");
+});
+
+test("live tuning moves support persistent annotations without changing the saved position", async function () {
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 }
+  ];
+  const game = { pairIndex: 0, gameIndex: 0, moves: 1, status: "running",
+    gameState: Game.createGameState(actions.slice(0, 1)) };
+  let annotations = [];
+  let failSave = false;
+  const live = {
+    search: "?tuning=test&candidate=0&pair=0&game=0",
+    request: async function () {
+      return { status: "running", progress: { currentCandidate: { index: 0, gameMoves: [game] } } };
+    },
+    annotationRequest: async function (url, options) {
+      if (!options) return { annotations: JSON.parse(JSON.stringify(annotations)) };
+      if (failSave) throw new Error("offline");
+      const body = JSON.parse(options.body);
+      annotations = annotations.filter(function (entry) { return entry.ply !== body.ply; });
+      if (body.annotation) annotations.push({
+        ply: body.ply, actions: body.actions, annotation: body.annotation
+      });
+      return { saved: true };
+    }
+  };
+  const app = createApp(null, false, live);
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  let history = app.elements.get("move-history");
+  assert.equal(history.children[0].children[3].textContent, "Mark ?");
+  history.children[0].children[3].events.click();
+  app.elements.get("history-note").value = "Review this";
+  failSave = true;
+  await app.elements.get("history-note-save").events.click();
+  assert.match(app.elements.get("history-note-status").textContent, /offline/);
+  assert.equal(app.elements.get("history-annotation").hidden, false);
+  failSave = false;
+  await app.elements.get("history-note-save").events.click();
+  assert.match(history.children[0].children[2].textContent, /Questionable: Review this/);
+  await app.elements.get("copy-live-full-record").events.click();
+  assert.equal(JSON.parse(app.clipboard()).actions[0].annotation.note, "Review this");
+  await app.elements.get("copy-live-game-state").events.click();
+  assert.deepEqual(JSON.parse(app.clipboard()), game.gameState);
+
+  game.moves = 2;
+  game.gameState = Game.createGameState(actions);
+  await app.runTimer();
+  assert.match(history.children[1].children[2].textContent, /Questionable/);
+  const reopened = createApp(null, false, live);
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  history = reopened.elements.get("move-history");
+  assert.match(history.children[1].children[2].textContent, /Questionable: Review this/);
+  history.children[1].children[3].events.click();
+  await reopened.elements.get("history-note-remove").events.click();
+  assert.equal(annotations.length, 0);
+  await app.runTimer();
+  assert.doesNotMatch(app.elements.get("move-history").children[1].children[2].textContent, /Questionable/);
+  annotations = [{ ply: 1, actions: actions.slice(0, 1),
+    annotation: { questionable: true, note: "Old position" } }];
+  game.gameState = Game.createGameState([
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 }
+  ]);
+  await app.runTimer();
+  assert.doesNotMatch(app.elements.get("move-history").children[0].children[2].textContent, /Questionable/);
+  assert.deepEqual(app.records, []);
+});
+
+test("a stale annotation refresh cannot overwrite a newer save", async function () {
+  const action = { type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 };
+  const game = { pairIndex: 0, gameIndex: 0, moves: 1, status: "running",
+    gameState: Game.createGameState([action]) };
+  let resolveRefresh;
+  let pending = false;
+  const app = createApp(null, false, {
+    search: "?tuning=test&candidate=0&pair=0&game=0",
+    request: async function () {
+      return { status: "running", progress: { currentCandidate: { index: 0, gameMoves: [game] } } };
+    },
+    annotationRequest: function (url, options) {
+      if (options) return Promise.resolve({ saved: true });
+      if (pending) return new Promise(function (resolve) { resolveRefresh = resolve; });
+      return Promise.resolve({ annotations: [] });
+    }
+  });
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  pending = true;
+  const refresh = app.runTimer();
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  app.elements.get("move-history").children[0].children[3].events.click();
+  app.elements.get("history-note").value = "New note";
+  await app.elements.get("history-note-save").events.click();
+  resolveRefresh({ annotations: [] });
+  await refresh;
+  assert.match(app.elements.get("move-history").children[0].children[2].textContent, /New note/);
+  await app.elements.get("copy-live-full-record").events.click();
+  assert.equal(JSON.parse(app.clipboard()).actions[0].annotation.note, "New note");
+  const nextRefresh = app.runTimer();
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  await app.elements.get("copy-live-full-record").events.click();
+  assert.equal(JSON.parse(app.clipboard()).actions[0].annotation.note, "New note");
+  resolveRefresh({ annotations: [{ ply: 1, actions: [action],
+    annotation: { questionable: true, note: "New note" } }] });
+  await nextRefresh;
 });
 
 test("live tuning board follows moves and loads completed candidates without saving records", async function () {
@@ -604,7 +715,7 @@ test("live tuning board reports an unavailable older position and recovers when 
   ]);
   await app.runTimer();
   assert.equal(app.elements.get("history-count").textContent, "1");
-  assert.match(app.elements.get("record-storage-status").textContent, /Read-only live view/);
+  assert.match(app.elements.get("record-storage-status").textContent, /Read-only board/);
   assert.equal(app.elements.get("ai-thinking").hidden, false);
 });
 

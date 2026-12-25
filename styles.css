@@ -492,6 +492,7 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .history-empty { padding: 10px 0; color: #aaa69e; font-size: 10px; }
 
 .record-storage-note { margin: 14px 0 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.record-storage-note:empty { display: none; }
 
 .comparison-panel, .records-toolbar, .records-list-section {
   padding: 22px;

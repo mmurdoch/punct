@@ -12,10 +12,7 @@ test("SQLite record API preserves decision provenance through save, read, and in
   timeout: 60000
 }, async function (context) {
   const database = path.join(__dirname, "..", "record-provenance-test-" + process.pid + ".sqlite");
-  const child = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
-    env: Object.assign({}, process.env, { PORT: "0", PUNCT_DB_PATH: database }),
-    stdio: ["ignore", "pipe", "pipe"]
-  });
+  let child;
   context.after(async function () {
     if (child.exitCode === null) {
       child.kill();
@@ -25,21 +22,28 @@ test("SQLite record API preserves decision provenance through save, read, and in
       if (fs.existsSync(database + suffix)) fs.unlinkSync(database + suffix);
     }
   });
-  const base = await new Promise(function (resolve, reject) {
-    let output = "";
-    const timer = setTimeout(function () { reject(new Error("Server did not start: " + output)); }, 10000);
-    function onData(chunk) {
-      output += chunk.toString();
-      const match = output.match(/http:\/\/127\.0\.0\.1:\d+/);
-      if (match) { clearTimeout(timer); resolve(match[0]); }
-    }
-    child.stdout.on("data", onData);
-    child.stderr.on("data", onData);
-    child.on("exit", function (code) {
-      clearTimeout(timer);
-      reject(new Error("Server exited: " + code + " " + output));
+  async function startServer() {
+    child = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
+      env: Object.assign({}, process.env, { PORT: "0", PUNCT_DB_PATH: database }),
+      stdio: ["ignore", "pipe", "pipe"]
     });
-  });
+    return new Promise(function (resolve, reject) {
+      let output = "";
+      const timer = setTimeout(function () { reject(new Error("Server did not start: " + output)); }, 10000);
+      function onData(chunk) {
+        output += chunk.toString();
+        const match = output.match(/http:\/\/127\.0\.0\.1:\d+/);
+        if (match) { clearTimeout(timer); resolve(match[0]); }
+      }
+      child.stdout.on("data", onData);
+      child.stderr.on("data", onData);
+      child.on("exit", function (code) {
+        clearTimeout(timer);
+        reject(new Error("Server exited: " + code + " " + output));
+      });
+    });
+  }
+  let base = await startServer();
   const record = {
     schemaVersion: 1, id: "provenance", ruleset: "standard", mode: "human-ai",
     status: "in-progress", startedAt: "2026-01-01T00:00:00Z",
@@ -117,6 +121,39 @@ test("SQLite record API preserves decision provenance through save, read, and in
   assert.ok(Number.isFinite(decision.thinkingTimeMs));
   assert.equal(decision.summary, null);
   assert.equal(decision.random.algorithm, "mulberry32");
+  const game = candidates.candidates[0].gameMoves[0];
+  let annotationsUrl = base + "/api/tuning/" + tuning.id + "/annotations";
+  const annotation = {
+    candidate: 0, pair: game.pairIndex, game: game.gameIndex, ply: 1,
+    actions: game.gameState.actions.slice(0, 1),
+    annotation: { questionable: true, note: "Check this move" }
+  };
+  const putAnnotation = function (body) {
+    return fetch(annotationsUrl, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+    });
+  };
+  assert.equal((await putAnnotation(annotation)).status, 200);
+  const query = "?candidate=0&pair=" + game.pairIndex + "&game=" + game.gameIndex;
+  let stored = await (await fetch(annotationsUrl + query)).json();
+  assert.deepEqual(stored.annotations, [{
+    ply: 1, actions: annotation.actions, annotation: annotation.annotation
+  }]);
+  child.kill();
+  await once(child, "exit");
+  base = await startServer();
+  annotationsUrl = base + "/api/tuning/" + tuning.id + "/annotations";
+  stored = await (await fetch(annotationsUrl + query)).json();
+  assert.deepEqual(stored.annotations[0].annotation, annotation.annotation);
+  const stale = JSON.parse(JSON.stringify(annotation));
+  stale.actions[0].orientation = (stale.actions[0].orientation + 1) % 6;
+  assert.equal((await putAnnotation(stale)).status, 400);
+  stored = await (await fetch(annotationsUrl + query)).json();
+  assert.deepEqual(stored.annotations[0].annotation, annotation.annotation);
+  assert.equal((await fetch(annotationsUrl + "?candidate=0&pair=0")).status, 400);
+  annotation.annotation = null;
+  assert.equal((await putAnnotation(annotation)).status, 200);
+  assert.deepEqual((await (await fetch(annotationsUrl + query)).json()).annotations, []);
 });
 
 test("server restart resumes tuning with its persisted historical decisions", { timeout: 90000 }, async function (context) {
