@@ -357,16 +357,7 @@
     }));
   }
 
-  function drawPiece(piece, faded, animation) {
-    const definition = Game.getDefinition(piece.id);
-    const group = svgElement("g", {
-      "data-piece": piece.id,
-      opacity: faded ? "0.22" : "1",
-      "aria-hidden": "true",
-      class: "physical-piece " + piece.owner + "-piece"
-    });
-    drawPieceShape(group, piece.cells, definition.shape, definition.punctIndex, COLORS[piece.owner], null);
-    elements.board.appendChild(group);
+  function animatePiece(group, animation) {
     if (animation && animation.from && animation.to && group.animate &&
         !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
       const from = pointFor(Game.keyOf(animation.from.anchor.q, animation.from.anchor.r));
@@ -380,6 +371,19 @@
         { transform: "translate(0px, 0px) rotate(0deg)", transformOrigin: to.x + "px " + to.y + "px" }
       ], { duration: 400, easing: "ease-in-out" });
     }
+  }
+
+  function drawPiece(piece, faded, animation) {
+    const definition = Game.getDefinition(piece.id);
+    const group = svgElement("g", {
+      "data-piece": piece.id,
+      opacity: faded ? "0.22" : "1",
+      "aria-hidden": "true",
+      class: "physical-piece " + piece.owner + "-piece"
+    });
+    drawPieceShape(group, piece.cells, definition.shape, definition.punctIndex, COLORS[piece.owner], null);
+    elements.board.appendChild(group);
+    animatePiece(group, animation);
   }
 
   function drawStacks(animation) {
@@ -424,7 +428,7 @@
     elements.board.appendChild(group);
   }
 
-  function drawHistoryHighlight() {
+  function drawHistoryHighlight(animation) {
     const piece = displayedState().pieces[highlightedPieceId];
     if (!piece) return;
     const shape = Game.getDefinition(piece.id).shape;
@@ -455,6 +459,7 @@
       mask: "url(#history-highlight-mask)"
     }));
     elements.board.appendChild(group);
+    if (animation && animation.pieceId === piece.id) animatePiece(group, animation);
   }
 
   function drawHitTargets() {
@@ -505,7 +510,7 @@
     drawCellGrid();
     drawStacks(animation);
     drawPreview();
-    drawHistoryHighlight();
+    drawHistoryHighlight(animation);
     drawCoordinates();
     if (!liveTuning) drawHitTargets();
   }
@@ -773,9 +778,7 @@
       if (history.length - reverseIndex === ply) text.setAttribute("aria-current", "true");
       text.textContent = entry.player[0].toUpperCase() + entry.player.slice(1) + " " + entry.text;
       text.addEventListener("click", function () {
-        navigateHistory(history.length - reverseIndex, false);
-        highlightedPieceId = entry.pieceId;
-        drawBoard();
+        navigateHistory(history.length - reverseIndex);
       });
       item.appendChild(number);
       item.appendChild(dot);
@@ -784,19 +787,31 @@
     });
   }
 
-  function navigateHistory(ply, animate) {
-    const previousPly = replayPly === null ? history.length : replayPly;
-    if (ply < 0 || ply > history.length || (ply === previousPly && replayPly === null)) return;
-    const previous = displayedState();
-    replayPly = ply === history.length ? null : ply;
-    replayState = replayPly === null ? null : Game.loadGameState(
+  function historyState(ply) {
+    return Game.loadGameState(
       Game.createGameState(history.slice(0, ply).map(function (entry) { return entry.action; }))
     );
+  }
+
+  function navigateHistory(ply) {
+    const previousPly = replayPly === null ? history.length : replayPly;
+    if (ply < 0 || ply > history.length) return;
+    const previous = displayedState();
+    replayPly = ply === history.length ? null : ply;
+    replayState = replayPly === null ? null : historyState(ply);
     activeAction = null;
-    highlightedPieceId = null;
-    const crossed = history[Math.max(previousPly, ply) - 1];
+    const selected = history[ply - 1];
+    highlightedPieceId = selected ? selected.pieceId : null;
     let animation = null;
-    if (animate && Math.abs(previousPly - ply) === 1 && crossed && crossed.action.type === "move") {
+    if (selected && selected.action.type === "move") {
+      const before = previousPly === ply - 1 ? previous : historyState(ply - 1);
+      animation = {
+        pieceId: selected.pieceId,
+        from: before.pieces[selected.pieceId],
+        to: displayedState().pieces[selected.pieceId]
+      };
+    } else if (previousPly === ply + 1 && history[ply].action.type === "move") {
+      const crossed = history[ply];
       animation = {
         pieceId: crossed.action.pieceId,
         from: previous.pieces[crossed.action.pieceId],
@@ -1304,10 +1319,10 @@
   elements.copyLiveGameState.addEventListener("click", copyGameState);
   elements.loadGameState.addEventListener("click", loadGameState);
   elements.historyPrevious.addEventListener("click", function () {
-    navigateHistory((replayPly === null ? history.length : replayPly) - 1, true);
+    navigateHistory((replayPly === null ? history.length : replayPly) - 1);
   });
   elements.historyNext.addEventListener("click", function () {
-    navigateHistory((replayPly === null ? history.length : replayPly) + 1, true);
+    navigateHistory((replayPly === null ? history.length : replayPly) + 1);
   });
   elements.playAgain.addEventListener("click", newGame);
   elements.whitePlayer.addEventListener("change", changePlayers);
