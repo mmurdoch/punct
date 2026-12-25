@@ -13,7 +13,7 @@
   <script defer src="computer-players/neural-search.js"></script>
   <script defer src="computer-players/ai.js"></script>
   <script defer src="computer-players/index.js"></script>
-  <script defer src="app.js?v=live-tuning-2"></script>
+  <script defer src="app.js?v=live-tuning-3"></script>
 </head>
 <body>
   <main class="app-shell">
@@ -120,7 +120,7 @@
         <div class="turn-card" id="turn-card">
           <div class="turn-card-top">
             <span class="turn-indicator" id="turn-indicator"></span>
-            <span class="turn-kicker">CURRENT TURN</span>
+            <span class="turn-kicker" id="turn-kicker">CURRENT TURN</span>
           </div>
           <strong id="turn-title">White to move</strong>
           <p id="status-message" aria-live="polite">Place a piece or move one already in play.</p>
@@ -160,16 +160,27 @@
           </div>
         </div>
 
+        <div class="panel-section pieces-section" id="white-reserve" hidden>
+          <div class="section-title-row">
+            <h2 id="white-reserve-title">White's reserve</h2>
+            <div class="reserve-heading-meta">
+              <span class="player-dot white-dot" aria-hidden="true"></span>
+              <span class="reserve-count" id="white-reserve-count"></span>
+            </div>
+          </div>
+          <div class="reserve-list" id="white-reserve-list" role="list" aria-labelledby="white-reserve-title"></div>
+        </div>
+
         <div class="panel-section pieces-section opponent-pieces-section">
           <div class="section-title-row">
-            <h2>Opponent's reserve</h2>
+            <h2 id="opponent-reserve-title">Opponent's reserve</h2>
             <div class="reserve-heading-meta">
               <span class="player-dot" id="opponent-reserve-dot" aria-hidden="true"></span>
               <span id="opponent-reserve-player">Black</span>
               <span class="reserve-count" id="opponent-reserve-count">18</span>
             </div>
           </div>
-          <div class="reserve-list opponent-reserve-list" id="opponent-reserve-list" role="list" aria-label="Opponent's pieces remaining"></div>
+          <div class="reserve-list opponent-reserve-list" id="opponent-reserve-list" role="list" aria-labelledby="opponent-reserve-title"></div>
         </div>
 
         <details class="rules-card">

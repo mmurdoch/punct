@@ -10,7 +10,6 @@ const Game = require("../game.js");
 test("player tuning displays live and finished move counts for each game", async function () {
   const elements = new Map();
   const timers = [];
-  let clipboard = "";
   function element() {
     return {
       children: [], textContent: "", value: "", className: "", events: {},
@@ -55,13 +54,10 @@ test("player tuning displays live and finished move counts for each game", async
   const window = {
     PunctTournament: { PLAYERS: {} },
     PunctStorage: {
-      request: async function (url) {
-        return url.includes("/candidates?") ? { candidates: [candidate] } : job;
-      },
+      request: async function () { return job; },
       migrateLegacyStorage: async function () { return { imported: false }; }
     },
     location: { protocol: "file:" },
-    navigator: { clipboard: { writeText: async function (text) { clipboard = text; } } },
     sessionStorage: { getItem: function () { return "test"; }, removeItem: function () {} },
     setTimeout: function (callback) { timers.push(callback); },
     requestAnimationFrame: function (callback) { callback(); }
@@ -102,8 +98,7 @@ test("player tuning displays live and finished move counts for each game", async
   assert.equal(viewer.opener, null);
   assert.equal(prevented, true);
   assert.ok(find(elements.get("tuning-results"), "Pair 1, game 1 (candidate black): 3 · finished").href);
-  await find(elements.get("tuning-results"), "Copy game state").events.click();
-  assert.deepEqual(JSON.parse(clipboard), candidate.gameMoves[1].gameState);
+  assert.doesNotMatch(rendered, /Copy game state/);
 
   candidate.gameMoves[1].status = "finished";
   job = {
@@ -124,9 +119,7 @@ test("player tuning displays live and finished move counts for each game", async
   };
   timers.shift()();
   await new Promise(function (resolve) { setImmediate(resolve); });
-  clipboard = "";
-  await find(elements.get("tuning-results"), "Copy game state").events.click();
-  assert.deepEqual(JSON.parse(clipboard), candidate.gameMoves[1].gameState);
+  assert.doesNotMatch(text(elements.get("tuning-results")), /Copy game state/);
   job = {
     status: "completed", options: {
       trials: 1, workerCount: 2, playerId: "connection-neural-normalized-search-4-6-1000"
@@ -141,6 +134,7 @@ test("player tuning displays live and finished move counts for each game", async
   await new Promise(function (resolve) { setImmediate(resolve); });
   rendered = text(elements.get("tuning-results"));
   assert.match(rendered, /Pair 2, game 2 \(candidate white\): 2 · finished/);
+  assert.doesNotMatch(rendered, /Copy game state/);
   assert.match(rendered, /Best AI was updated/);
   assert.match(elements.get("tuning-status").textContent, /Best AI was updated/);
 });

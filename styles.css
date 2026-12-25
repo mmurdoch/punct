@@ -628,8 +628,7 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .tuning-results td ul { margin: 0; padding-left: 18px; }
 .tuning-results td li { margin: 0 0 3px; white-space: nowrap; }
 .tuning-color-breakdown { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; white-space: nowrap; }
-.tuning-game-moves small, .tuning-game-link { display: block; white-space: nowrap; }
-.tuning-game-link { color: inherit; text-decoration: underline; }
+.tuning-game-link { display: block; white-space: nowrap; color: inherit; text-decoration: underline; }
 .tuning-live-view #new-game-top,
 .tuning-live-view .mode-section,
 .tuning-live-view .action-section { display: none; }

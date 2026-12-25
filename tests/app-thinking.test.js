@@ -437,14 +437,55 @@ test("live tuning updates do not displace a replayed position", async function (
   });
   await new Promise(function (resolve) { setImmediate(resolve); });
   assert.equal(app.elements.get("move-history").children[0].children.length, 4);
+  assert.equal(app.elements.get("white-reserve-count").textContent, "17");
+  assert.equal(app.elements.get("opponent-reserve-count").textContent, "18");
   app.elements.get("history-previous").events.click();
   game.gameState = Game.createGameState(actions);
   await app.runTimer();
   assert.equal(app.elements.get("history-position").textContent, "Ply 0 / 2");
+  assert.equal(app.elements.get("white-reserve-count").textContent, "18");
+  assert.equal(app.elements.get("opponent-reserve-count").textContent, "18");
   assert.match(app.elements.get("status-message").textContent, /Viewing ply 0 of 2/);
   assert.equal(app.elements.get("board").children.some(function (child) { return child.attributes["data-piece"]; }), false);
   app.elements.get("move-history").children[0].children[2].events.click();
   assert.equal(app.elements.get("history-position").textContent, "Live");
+  assert.equal(app.elements.get("white-reserve-count").textContent, "17");
+  assert.equal(app.elements.get("opponent-reserve-count").textContent, "17");
+});
+
+test("finished tuning games show the winning color and action number with both reserves", async function () {
+  const connection = [[-8, 3], [-5, 3], [-2, 3], [1, 3], [4, 1, 5], [7, -2, 5]];
+  const other = [[-5, -3], [-2, -3], [1, -3], [4, -3], [0, -5], [3, -5]];
+  for (const winner of ["White", "Black"]) {
+    const moves = winner === "White" ? 11 : 12;
+    const actions = Array.from({ length: moves }, function (_, index) {
+      const color = index % 2 === 0 ? "White" : "Black";
+      const turn = Math.floor(index / 2);
+      const [q, r, orientation = 0] = (color === winner ? connection : other)[turn];
+      const piece = turn < 4 ? "line-end-" + turn : "line-middle-" + (turn - 4);
+      return { type: "place", pieceId: color[0] + "-" + piece, anchor: { q, r }, orientation };
+    });
+    const game = { pairIndex: 0, gameIndex: 0, moves, status: "finished", gameState: Game.createGameState(actions) };
+    const app = createApp(null, false, {
+      search: "?tuning=test&candidate=0&pair=0&game=0",
+      request: async function () {
+        return { status: "running", progress: { currentCandidate: { index: 0, gameMoves: [game] } } };
+      }
+    });
+    await new Promise(function (resolve) { setImmediate(resolve); });
+    assert.equal(app.elements.get("turn-title").textContent, winner + " won on move " + moves);
+    assert.equal(app.elements.get("move-count").textContent, "Move " + moves);
+    assert.equal(app.elements.get("opponent-reserve-title").textContent, "Black's reserve");
+    for (const id of ["white-reserve-list", "opponent-reserve-list"]) {
+      const pieces = app.elements.get(id).children;
+      assert.equal(pieces.length, 6);
+      assert.ok(pieces.every(function (item) { return !item.events.click; }));
+    }
+    app.elements.get("history-previous").events.click();
+    assert.equal(app.elements.get("turn-title").textContent, winner + " to move (replay)");
+    app.elements.get("history-next").events.click();
+    assert.equal(app.elements.get("turn-title").textContent, winner + " won on move " + moves);
+  }
 });
 
 test("live tuning moves support persistent annotations without changing the saved position", async function () {

@@ -37,9 +37,14 @@
     humanThinking: document.getElementById("human-thinking"),
     humanThinkingTime: document.getElementById("human-thinking-time"),
     status: document.getElementById("status-message"),
+    turnKicker: document.getElementById("turn-kicker"),
     turnTitle: document.getElementById("turn-title"),
     turnIndicator: document.getElementById("turn-indicator"),
     reserveList: document.getElementById("reserve-list"),
+    whiteReserve: document.getElementById("white-reserve"),
+    whiteReserveList: document.getElementById("white-reserve-list"),
+    whiteReserveCount: document.getElementById("white-reserve-count"),
+    opponentReserveTitle: document.getElementById("opponent-reserve-title"),
     opponentReserveList: document.getElementById("opponent-reserve-list"),
     opponentReserveCount: document.getElementById("opponent-reserve-count"),
     opponentReservePlayer: document.getElementById("opponent-reserve-player"),
@@ -683,14 +688,10 @@
     }
   }
 
-  function renderOpponentReserve() {
-    const position = displayedState();
-    const player = position.turn === "white" ? "black" : "white";
+  function renderReadOnlyReserve(player, list, total) {
     const groups = groupInventory(player, true);
-    elements.opponentReservePlayer.textContent = player === "white" ? "White" : "Black";
-    elements.opponentReserveDot.className = "player-dot " + player + "-dot";
-    elements.opponentReserveCount.textContent = String(position.inventory[player].length);
-    elements.opponentReserveList.replaceChildren();
+    total.textContent = String(displayedState().inventory[player].length);
+    list.replaceChildren();
 
     groups.forEach(function (group) {
       const item = document.createElement("div");
@@ -708,8 +709,21 @@
       text.appendChild(title);
       text.appendChild(count);
       item.appendChild(text);
-      elements.opponentReserveList.appendChild(item);
+      list.appendChild(item);
     });
+  }
+
+  function renderReserves() {
+    if (liveTuning) {
+      renderReadOnlyReserve("white", elements.whiteReserveList, elements.whiteReserveCount);
+      renderReadOnlyReserve("black", elements.opponentReserveList, elements.opponentReserveCount);
+      return;
+    }
+    renderReserve();
+    const opponent = displayedState().turn === "white" ? "black" : "white";
+    elements.opponentReservePlayer.textContent = opponent === "white" ? "White" : "Black";
+    elements.opponentReserveDot.className = "player-dot " + opponent + "-dot";
+    renderReadOnlyReserve(opponent, elements.opponentReserveList, elements.opponentReserveCount);
   }
 
   function updateStatus(message) {
@@ -749,13 +763,25 @@
     const blackActive = position.turn === "black" && !position.result;
     elements.whiteChip.classList.toggle("active", whiteActive);
     elements.blackChip.classList.toggle("active", blackActive);
-    elements.turnIndicator.className = "turn-indicator " + position.turn;
+    const finishedTuning = liveTuning && position.result;
+    elements.turnKicker.textContent = finishedTuning ? "RESULT" : "CURRENT TURN";
+    elements.turnIndicator.hidden = !!finishedTuning && !position.winner;
+    elements.turnIndicator.className = "turn-indicator " + (finishedTuning ? position.winner : position.turn);
     const label = state.turn === "white" ? "White" : "Black";
     const playerType = isComputer(state.turn) ? "computer" : "player";
     const viewedLabel = position.turn === "white" ? "White" : "Black";
-    elements.turnTitle.textContent = position.result ? "Game complete" :
-      viewedLabel + " to move" + (replayPly === null ? "" : " (replay)");
-    elements.moveCount.textContent = "Move " + (Math.floor(position.moveCount / 2) + 1);
+    if (finishedTuning) {
+      const winner = position.winner === "white" ? "White" : "Black";
+      elements.turnTitle.textContent = (position.winner ? winner + " won" : "Draw") +
+        " on move " + position.moveCount;
+    } else {
+      elements.turnTitle.textContent = position.result ? "Game complete" :
+        viewedLabel + " to move" + (replayPly === null ? "" : " (replay)");
+    }
+    const moveNumber = liveTuning
+      ? position.moveCount + (position.result ? 0 : 1)
+      : Math.floor(position.moveCount / 2) + 1;
+    elements.moveCount.textContent = "Move " + moveNumber;
     elements.aiControl.hidden = gameMode() !== "ai-ai" || isGameOver();
     elements.aiControl.textContent = aiPaused ? "Resume computers" : "Pause computers";
     if (!isGameOver() && isComputer(state.turn)) {
@@ -1052,8 +1078,7 @@
 
   function render(animation) {
     renderTurn();
-    renderReserve();
-    renderOpponentReserve();
+    renderReserves();
     renderActionTools();
     renderHistory();
     drawBoard(animation);
@@ -1617,6 +1642,10 @@
   if (liveTuning) {
     document.body.classList.add("tuning-live-view");
     elements.liveGameTools.hidden = false;
+    elements.whiteReserve.hidden = false;
+    elements.opponentReserveTitle.textContent = "Black's reserve";
+    elements.opponentReservePlayer.hidden = true;
+    elements.opponentReserveDot.className = "player-dot black-dot";
     resultDismissed = true;
     render();
     if (!liveTuning.id || !/^\d+$/.test(liveTuning.candidate || "") ||

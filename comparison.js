@@ -235,39 +235,6 @@
               }
             });
             breakdown.appendChild(line);
-            if (game.gameState || game.hasGameState) {
-              const copy = document.createElement("button");
-              copy.type = "button";
-              copy.className = "text-button";
-              copy.textContent = "Copy game state";
-              const status = document.createElement("small");
-              status.setAttribute("role", "status");
-              copy.addEventListener("click", async function () {
-                try {
-                  if (!window.navigator || !window.navigator.clipboard || !window.navigator.clipboard.writeText) {
-                    throw new Error("Clipboard access is unavailable.");
-                  }
-                  let gameState = game.gameState;
-                  if (!gameState) {
-                    if (!displayedTuningId) throw new Error("The tuning job is unavailable.");
-                    const response = await Storage.request("/tuning/" + encodeURIComponent(displayedTuningId) +
-                      "/candidates?limit=1&offset=" + candidate.index);
-                    const saved = response.candidates[0];
-                    const savedGame = saved && saved.index === candidate.index && saved.gameMoves.find(function (entry) {
-                      return entry.pairIndex === game.pairIndex && entry.gameIndex === game.gameIndex;
-                    });
-                    if (!savedGame || !savedGame.gameState) throw new Error("The saved game state is unavailable.");
-                    gameState = savedGame.gameState;
-                  }
-                  await window.navigator.clipboard.writeText(JSON.stringify(gameState, null, 2));
-                  status.textContent = "Game state copied.";
-                } catch (error) {
-                  status.textContent = "Game state could not be copied: " + error.message;
-                }
-              });
-              breakdown.appendChild(copy);
-              breakdown.appendChild(status);
-            }
           });
           cell.appendChild(breakdown);
         }
