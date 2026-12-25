@@ -47,7 +47,9 @@ test("SQLite record API preserves decision provenance through save, read, and in
       pieceId: "W-line-middle-0", to: { anchor: { q: -5, r: 0 }, orientation: 0 }, decision: {
       schemaVersion: 1, model: { hiddenWeights: [[0.5]] },
       random: { algorithm: "mulberry32", before: 12, after: 34 },
-      summary: { forcingThreat: { status: "unknown", checked: 1, total: 3 } }
+      thinkingTimeMs: 42,
+      summary: { forcingThreat: { status: "unknown", checked: 1, total: 3 },
+        selection: { neuralRank: 2, inOriginalShortlist: true, tacticalOverride: null } }
     } }]
   };
   const saved = await fetch(base + "/api/records", {
@@ -90,6 +92,7 @@ test("SQLite record API preserves decision provenance through save, read, and in
   const fullMatch = await (await fetch(base + "/api/records/" + encodeURIComponent(tournamentRecord.id))).json();
   assert.equal(fullMatch.actions.length, 1);
   assert.ok(fullMatch.actions[0].decision);
+  assert.ok(Number.isFinite(fullMatch.actions[0].decision.thinkingTimeMs));
   assert.equal(fullMatch.actions[0].decision.random.algorithm, "mulberry32");
   assert.equal(Game.loadGameState(Game.createGameState(fullMatch.actions)).moveCount, 1);
 
@@ -104,6 +107,7 @@ test("SQLite record API preserves decision provenance through save, read, and in
   const candidates = await (await fetch(base + "/api/tuning/" + tuning.id + "/candidates")).json();
   const decision = candidates.candidates[0].gameMoves[0].decisions[0];
   assert.ok(decision.model);
+  assert.ok(Number.isFinite(decision.thinkingTimeMs));
   assert.equal(decision.summary, null);
   assert.equal(decision.random.algorithm, "mulberry32");
 });
@@ -174,6 +178,7 @@ test("server restart resumes tuning with its persisted historical decisions", { 
   assert.equal(restored.canResume, true, restored.resumeError);
   const saved = restored.progress.checkpoint.inProgressGames[0];
   assert.ok(saved.decisions.length > 0);
+  assert.ok(Number.isFinite(saved.decisions[0].thinkingTimeMs));
   assert.equal((await fetch(base + "/api/tuning/" + id + "/resume", { method: "POST" })).status, 202);
   await waitForJob(base, id, function (job) { return job.status === "completed"; });
   const candidates = await (await fetch(base + "/api/tuning/" + id + "/candidates")).json();

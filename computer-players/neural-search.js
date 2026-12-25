@@ -47,18 +47,28 @@
     let immediateSafety = "unknown";
     let forcingThreat = { status: "not-checked", checked: 0, total: 0, attack: null };
     const threatChecks = [];
+    let rootMoveRanks = null;
+    let tacticalOverride = null;
     if (options.onDecision !== undefined && typeof options.onDecision !== "function") {
       throw new Error("onDecision must be a function.");
     }
 
     function finish(action) {
       if (options.onDecision) {
+        const index = rootMoveRanks && action
+          ? rootMoveRanks.indexOf(JSON.stringify(action)) : -1;
+        const neuralRank = index < 0 ? null : index + 1;
         options.onDecision({
           reason: decisionReason,
           search: { nodes: nodes, completedDepth: completedDepth },
           immediateSafety: immediateSafety,
           forcingThreat: forcingThreat,
-          threatChecks: threatChecks
+          threatChecks: threatChecks,
+          selection: {
+            neuralRank: neuralRank,
+            inOriginalShortlist: rootMoveRanks && action ? index >= 0 && index < rootWidth : null,
+            tacticalOverride: tacticalOverride
+          }
         });
       }
       return action;
@@ -152,6 +162,7 @@
       const winningAction = Shared.findImmediateWinningAction(state, player);
       if (winningAction) {
         decisionReason = "immediate-win";
+        tacticalOverride = "immediate-win";
         return finish(winningAction);
       }
     }
@@ -160,8 +171,12 @@
       decisionReason = "no-legal-action";
       return finish(null);
     }
+    if (options.onDecision) {
+      rootMoveRanks = rootMoves.map(function (move) { return JSON.stringify(move.action); });
+    }
     if (terminal(rootMoves[0].state, 1) === WIN_SCORE - 1) {
       decisionReason = "immediate-win";
+      tacticalOverride = "immediate-win";
       return finish(rootMoves[0].action);
     }
     const selected = rootMoves.slice(0, rootWidth);
@@ -204,10 +219,12 @@
     }
 
     let knownSafe = null;
+    let addedDefense = null;
     if (options.checkImmediateDefenses) {
       const shortlistedDefense = selected.find(isSafe);
       if (shortlistedDefense) {
         knownSafe = shortlistedDefense;
+        if (bestAction !== shortlistedDefense.action) tacticalOverride = "immediate-defense";
         bestAction = shortlistedDefense.action;
       } else {
         let defense = rootMoves.slice(rootWidth).find(isSafe);
@@ -230,8 +247,10 @@
         }
         if (defense) {
           knownSafe = defense;
+          addedDefense = defense;
           selected[selected.length - 1] = defense;
           bestAction = defense.action;
+          tacticalOverride = "immediate-defense";
         }
       }
     }
@@ -252,6 +271,8 @@
       }
       if (!complete) break;
       bestAction = iterationAction;
+      tacticalOverride = addedDefense && iterationAction === addedDefense.action
+        ? "immediate-defense" : null;
       completedDepth = depth;
     }
     const candidates = selected.concat(rootMoves);
@@ -260,6 +281,7 @@
       best = knownSafe;
       bestAction = best.action;
       decisionReason = "immediate-defense";
+      tacticalOverride = "immediate-defense";
     }
     if (options.checkImmediateDefenses && best) {
       immediateSafety = isSafe(best) ? "safe" : "unsafe";
@@ -339,6 +361,7 @@
           if (!isSafe(move)) continue;
           if (move.state.result) {
             decisionReason = "avoided-confirmed-fork";
+            tacticalOverride = "avoided-confirmed-fork";
             immediateSafety = "safe";
             forcingThreat = { status: "not-checked", checked: 0, total: 0, attack: null };
             return finish(move.action);
@@ -356,6 +379,7 @@
           threatChecks.push({ action: move.action, result: alternative });
           if (alternative.status !== "confirmed") {
             decisionReason = "avoided-confirmed-fork";
+            tacticalOverride = "avoided-confirmed-fork";
             immediateSafety = "safe";
             forcingThreat = alternative;
             return finish(move.action);

@@ -486,7 +486,8 @@ test("tournament records Best AI model, actual options, random state, and diagno
   const model = best.getModel();
   model.hiddenWeights[0][0] += 1;
   const summary = { reason: "search", search: { nodes: 1, completedDepth: 0 },
-    immediateSafety: "unknown", forcingThreat: { status: "not-checked", checked: 0, total: 0, attack: null } };
+    immediateSafety: "unknown", forcingThreat: { status: "not-checked", checked: 0, total: 0, attack: null },
+    selection: { neuralRank: 2, inOriginalShortlist: true, tacticalOverride: null } };
   search.chooseAction = function (state, player, options) {
     options.random();
     options.onDecision(summary);
@@ -506,9 +507,18 @@ test("tournament records Best AI model, actual options, random state, and diagno
     assert.equal(decision.random.before, 1);
     assert.equal(decision.random.after, (1 + 0x6D2B79F5) >>> 0);
     assert.deepEqual(decision.summary, summary);
+    assert.ok(Number.isFinite(decision.thinkingTimeMs) && decision.thinkingTimeMs >= 0);
+    assert.ok(decision.thinkingTimeMs <= result.matches[0].plyDurationsMs[0]);
     const neural = result.matches[1].actions[0].decision;
     assert.ok(neural.model);
     assert.equal(neural.summary, null);
+    const tuning = await Tuner.tune({
+      playerId: best.id, trials: 1, pairs: 1, workerCount: 1, seed: 1, maxPlies: 1
+    });
+    for (const game of tuning.candidates[0].gameMoves) {
+      assert.deepEqual(game.decisions[0].summary.selection, summary.selection);
+      assert.ok(Number.isFinite(game.decisions[0].thinkingTimeMs));
+    }
   } finally {
     search.chooseAction = original;
   }

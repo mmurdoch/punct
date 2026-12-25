@@ -56,6 +56,12 @@ test("the game search worker dispatches the current Best AI model", async functi
 
 test("decision captures reproducible random state, actual options, model, and unaltered diagnostics", async function () {
   const worker = createWorker();
+  let now = 100;
+  worker.context.performance = { now: function () { return now; } };
+  worker.context.fetch = async function () {
+    now += 1000;
+    return { ok: true, json: async function () { return { model: bestModel }; } };
+  };
   worker.context.crypto = { getRandomValues: function (array) { array[0] = 123; return array; } };
   const summary = { reason: "search", search: { nodes: 42, completedDepth: 3 },
     immediateSafety: "unknown", forcingThreat: { status: "unknown", checked: 1, total: 3, attack: null } };
@@ -65,6 +71,7 @@ test("decision captures reproducible random state, actual options, model, and un
     function (state, player, options) {
       actualOptions = options;
       values.push(options.random(), options.random());
+      now += 42;
       options.onDecision(summary);
       return { type: "place" };
     };
@@ -76,6 +83,7 @@ test("decision captures reproducible random state, actual options, model, and un
     require("../computer-players/ai.js").codeVersion);
   assert.equal(decision.player, "white");
   assert.equal(decision.summary, summary);
+  assert.equal(decision.thinkingTimeMs, 42);
   assert.deepEqual(JSON.parse(JSON.stringify(decision.searchParameters)), {
     rootWidth: 4, searchWidth: 2, searchDepth: 6, nodeLimit: 1000, timeBudgetMs: 1500,
     nodeBudgetOnly: true, checkImmediateWins: true, checkImmediateDefenses: true,
@@ -147,6 +155,9 @@ test("the game search worker takes an immediate win without sampled search", asy
   await worker.context.onmessage({ data: { state: state, player: "black" } });
   assert.equal(worker.messages.length, 1);
   assert.equal(worker.messages[0].error, undefined);
+  assert.equal(worker.messages[0].decision.summary.selection.neuralRank, null);
+  assert.equal(worker.messages[0].decision.summary.selection.inOriginalShortlist, null);
+  assert.equal(worker.messages[0].decision.summary.selection.tacticalOverride, "immediate-win");
   assert.equal(game.applyAction(state, worker.messages[0].action, "black").valid, true);
   assert.equal(state.winner, "black");
 });

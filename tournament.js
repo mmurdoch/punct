@@ -530,7 +530,9 @@
         summary = value;
         if (originalOnDecision) originalOnDecision(value);
       };
+      const thinkingStartedAt = performance.now();
       const action = players[player].chooseAction(state, player, chooseOptions);
+      const thinkingTimeMs = performance.now() - thinkingStartedAt;
       if (!action) throw new Error(players[player].name + " found no legal move.");
       const actionRecord = makeActionRecord(state, action, player);
       const applied = Game.applyAction(state, action, player);
@@ -539,6 +541,7 @@
         schemaVersion: 1, playerId: players[player].id, implementationId: inputs.implementationId,
         player: player, engineVersion: ENGINE_VERSION, aiCodeVersion: players[player].codeVersion || null,
         model: inputs.model, options: inputs.options, searchParameters: inputs.searchParameters,
+        thinkingTimeMs: thinkingTimeMs,
         random: { algorithm: "mulberry32", before: before, after: random.getState() },
         summary: summary
       };

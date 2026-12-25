@@ -36,10 +36,12 @@ self.onmessage = async function (event) {
     let summary = null;
     const computer = self.PunctComputerPlayerModules[PLAYER_ID];
     const searchParameters = computer.getSearchParameters();
+    const started = performance.now();
     const action = computer
       .chooseAction(event.data.state, event.data.player, Object.assign({}, searchParameters, {
         model: model, random: random, onDecision: function (value) { summary = value; }
       }));
+    const thinkingTimeMs = performance.now() - started;
     self.postMessage({
       action: action,
       decision: action ? {
@@ -50,6 +52,7 @@ self.onmessage = async function (event) {
         aiCodeVersion: computer.codeVersion,
         model: model,
         searchParameters: searchParameters,
+        thinkingTimeMs: thinkingTimeMs,
         random: { algorithm: "mulberry32", before: seed, after: random.getState() },
         summary: summary
       } : null

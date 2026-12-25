@@ -99,13 +99,18 @@ test("search avoids a proven fork when another immediately safe move is availabl
       : { status: "unknown", attack: null, checked: 1, total: 2 };
   });
   const player = ComputerPlayers.PLAYERS["connection-neural-search-1"];
+  let diagnostics;
   function choose(checkForcingThreats) {
     return player.chooseAction(position, "white", {
       random: Tournament.createRandom(1), rootWidth: 2, searchDepth: 2, nodeLimit: 1,
-      checkImmediateDefenses: true, checkForcingThreats: checkForcingThreats
+      checkImmediateDefenses: true, checkForcingThreats: checkForcingThreats,
+      onDecision: function (summary) { diagnostics = summary; }
     });
   }
   assert.deepEqual(choose(false), unsafe);
+  assert.deepEqual(diagnostics.selection, {
+    neuralRank: 1, inOriginalShortlist: true, tacticalOverride: null
+  });
   assert.deepEqual(choose(true), safe);
   allLose = true;
   assert.deepEqual(choose(true), unsafe);
@@ -189,8 +194,20 @@ test("the final choice retains an available immediate defense", function (contex
   assert.deepEqual(action, safe);
   assert.equal(diagnostics.reason, "immediate-defense");
   assert.equal(diagnostics.immediateSafety, "safe");
+  assert.deepEqual(diagnostics.selection, {
+    neuralRank: 2, inOriginalShortlist: true, tacticalOverride: "immediate-defense"
+  });
   assert.equal(checks.get(unsafeState), 1);
   assert.equal(checks.get(safeState), 1);
+  const outsideShortlist = ComputerPlayers.PLAYERS["connection-neural-search-1"].chooseAction(position, "white", {
+    random: Tournament.createRandom(1), rootWidth: 1, searchDepth: 2, nodeLimit: 10,
+    checkImmediateDefenses: true,
+    onDecision: function (summary) { diagnostics = summary; }
+  });
+  assert.deepEqual(outsideShortlist, safe);
+  assert.deepEqual(diagnostics.selection, {
+    neuralRank: 2, inOriginalShortlist: false, tacticalOverride: "immediate-defense"
+  });
 });
 
 test("search avoids the reported fork when an alternative is available", function (context) {
@@ -218,6 +235,9 @@ test("search avoids the reported fork when an alternative is available", functio
   });
   assert.deepEqual(action, safe);
   assert.equal(diagnostics.reason, "avoided-confirmed-fork");
+  assert.deepEqual(diagnostics.selection, {
+    neuralRank: 2, inOriginalShortlist: true, tacticalOverride: "avoided-confirmed-fork"
+  });
   assert.notEqual(diagnostics.forcingThreat.status, "confirmed");
   apply(position, action);
   apply(position, reportedActions[22]);
@@ -274,6 +294,9 @@ test("search investigates an unsampled defense in the reported game", function (
   });
   assert.deepEqual(action, recentDefense);
   assert.equal(diagnostics.reason, "avoided-confirmed-fork");
+  assert.deepEqual(diagnostics.selection, {
+    neuralRank: null, inOriginalShortlist: false, tacticalOverride: "avoided-confirmed-fork"
+  });
   assert.equal(diagnostics.forcingThreat.status, "unknown");
   apply(position, action);
   assert.equal(Shared.findImmediateWinningAction(position, "white"), null);
