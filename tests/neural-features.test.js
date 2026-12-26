@@ -85,6 +85,48 @@ function placePiece(state, pieceId, anchor, orientation, level) {
   });
 }
 
+test("ranked moves match positions built by the rules engine", function () {
+  const Tournament = require("../tournament.js");
+  const random = Tournament.createRandom(41);
+  let state = Game.createInitialState();
+  let stacked = 0;
+  let finished = 0;
+
+  function checkRanking() {
+    ["white", "black"].forEach(function (perspective) {
+      Shared.rankActions(state, state.turn, perspective, null, random, true).forEach(function (move, index) {
+        if (index % 19) return;
+        const expected = Game.cloneState(state);
+        const applied = Game.applyAction(expected, move.action, state.turn);
+        assert.equal(applied.valid, true, applied.reason);
+        if (applied.piece.level > 0) stacked += 1;
+        if (expected.result) finished += 1;
+        assert.equal(move.unfinished, !expected.result);
+        assert.deepEqual(move.features,
+          expected.winner ? null : Shared.extractPositionFeatures(expected, perspective));
+        assert.deepEqual(move.state, expected);
+      });
+    });
+  }
+
+  while (state.moveCount < 32) {
+    if (state.moveCount % 10 === 1) checkRanking();
+    const moves = Shared.generateCandidates(state, state.turn, random);
+    const boardMoves = moves.filter(function (action) { return action.type === "move"; });
+    const choices = boardMoves.length && state.moveCount % 3 === 0 ? boardMoves : moves;
+    let trial;
+    do {
+      trial = Game.cloneState(state);
+      Game.applyAction(trial, choices[Math.floor(random() * choices.length)], state.turn);
+    } while (trial.result);
+    state = trial;
+  }
+  state.inventory[state.turn].length = 1;
+  checkRanking();
+  assert.ok(stacked > 0);
+  assert.ok(finished > 0);
+});
+
 test("only elevated spaces the opponent can legally cover count as coverable", function () {
   const state = Game.createInitialState();
   placePiece(state, "W-line-end-0", { q: 3, r: 0 }, 0, 0);

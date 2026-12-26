@@ -58,6 +58,20 @@
     ];
   });
 
+  const BOARD_INDEX_BY_KEY = Object.create(null);
+  BOARD.forEach(function (cell, index) { BOARD_INDEX_BY_KEY[cell.key] = index; });
+  const NEIGHBOR_INDICES = BOARD.map(function (cell) {
+    return cell.neighbors.map(function (neighborKey) { return BOARD_INDEX_BY_KEY[neighborKey]; });
+  });
+  const SIDE_INDICES = SIDES.map(function (sides) {
+    const targets = new Uint8Array(BOARD.length);
+    sides[1].forEach(function (cellKey) { targets[BOARD_INDEX_BY_KEY[cellKey]] = 1; });
+    return {
+      starts: sides[0].map(function (cellKey) { return BOARD_INDEX_BY_KEY[cellKey]; }),
+      targets: targets
+    };
+  });
+
   const CENTER = Object.create(null);
   BOARD.forEach(function (cell) {
     if (Math.max(Math.abs(cell.q), Math.abs(cell.r), Math.abs(cell.q + cell.r)) <= 2) {
@@ -440,25 +454,27 @@
     return top ? top.owner : null;
   }
 
-  function connectedEdges(state, player, sides) {
-    const owned = Object.create(null);
-    BOARD.forEach(function (cell) {
-      if (visibleOwner(state, cell.key) === player) owned[cell.key] = true;
+  function connectsOppositeSides(state, player) {
+    const owned = new Uint8Array(BOARD.length);
+    BOARD.forEach(function (cell, index) {
+      if (visibleOwner(state, cell.key) === player) owned[index] = 1;
     });
-    const queue = sides[0].filter(function (cellKey) { return owned[cellKey]; });
-    const visited = Object.create(null);
-    queue.forEach(function (cellKey) { visited[cellKey] = true; });
-    for (let index = 0; index < queue.length; index += 1) {
-      const current = BOARD_BY_KEY[queue[index]];
-      if (sides[1].includes(current.key)) return true;
-      current.neighbors.forEach(function (neighborKey) {
-        if (owned[neighborKey] && !visited[neighborKey]) {
-          visited[neighborKey] = true;
-          queue.push(neighborKey);
+    return SIDE_INDICES.some(function (sides) {
+      const queue = sides.starts.filter(function (index) { return owned[index]; });
+      const visited = new Uint8Array(BOARD.length);
+      queue.forEach(function (index) { visited[index] = 1; });
+      for (let position = 0; position < queue.length; position += 1) {
+        const current = queue[position];
+        if (sides.targets[current]) return true;
+        for (const neighbor of NEIGHBOR_INDICES[current]) {
+          if (owned[neighbor] && !visited[neighbor]) {
+            visited[neighbor] = 1;
+            queue.push(neighbor);
+          }
         }
-      });
-    }
-    return false;
+      }
+      return false;
+    });
   }
 
   function countControlledSpaces(state) {
@@ -473,7 +489,7 @@
   function getOutcome(state) {
     for (let playerIndex = 0; playerIndex < 2; playerIndex += 1) {
       const player = playerIndex === 0 ? "white" : "black";
-      if (SIDES.some(function (sides) { return connectedEdges(state, player, sides); })) {
+      if (connectsOppositeSides(state, player)) {
         return { winner: player, result: player + " wins by connecting opposite sides.", score: null };
       }
     }

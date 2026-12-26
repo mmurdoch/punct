@@ -27,11 +27,46 @@
     sides[1].forEach(function (cellKey) {
       targets[BOARD_INDEX_BY_KEY[cellKey]] = 1;
     });
+    const starts = sides[0].map(function (cellKey) { return BOARD_INDEX_BY_KEY[cellKey]; });
+    const startFlags = new Uint8Array(Game.BOARD.length);
+    starts.forEach(function (index) { startFlags[index] = 1; });
     return {
-      starts: sides[0].map(function (cellKey) { return BOARD_INDEX_BY_KEY[cellKey]; }),
+      starts: starts,
+      startFlags: startFlags,
+      ends: sides[1].map(function (cellKey) { return BOARD_INDEX_BY_KEY[cellKey]; }),
       targets: targets
     };
   });
+  // Two bits per pair of opposite sides, one for each side.
+  const SIDE_BITS = new Uint8Array(Game.BOARD.length);
+  SIDE_INDEX_SETS.forEach(function (sides, index) {
+    sides.starts.forEach(function (cell) { SIDE_BITS[cell] |= 1 << (index * 2); });
+    sides.ends.forEach(function (cell) { SIDE_BITS[cell] |= 1 << (index * 2 + 1); });
+  });
+  const CENTER_FLAGS = Uint8Array.from(Game.BOARD, function (cell) {
+    return Game.CENTER[cell.key] ? 1 : 0;
+  });
+  // Board indices covered by each piece type, anchor and orientation; null when off the board.
+  const FOOTPRINTS = Object.create(null);
+  Game.DEFINITIONS.forEach(function (definition) {
+    const type = pieceType(definition);
+    if (FOOTPRINTS[type]) return;
+    FOOTPRINTS[type] = Game.BOARD.map(function (cell) {
+      return [0, 1, 2, 3, 4, 5].map(function (orientation) {
+        const cells = Game.translateCells(cell, definition, orientation).map(function (cellKey) {
+          return BOARD_INDEX_BY_KEY[cellKey];
+        });
+        return cells.includes(undefined) ? null : cells;
+      });
+    });
+  });
+  // Route costs are small integers, so one bucket per cost replaces a priority queue.
+  const MAX_ROUTE_COST = 64;
+  const routeBuckets = Array.from({ length: MAX_ROUTE_COST }, function () {
+    return new Int16Array(Game.BOARD.length * 6);
+  });
+  const routeBucketSizes = new Int32Array(MAX_ROUTE_COST);
+  const routeDistances = new Int16Array(Game.BOARD.length);
   const DEFAULT_EVALUATION_WEIGHTS = {
     opponentWeight: 1,
     centralSpaceWeight: 0.08,
@@ -58,6 +93,63 @@
 
   function opponentOf(player) {
     return player === "white" ? "black" : "white";
+  }
+
+  function codeOf(player) {
+    return player === "white" ? 1 : 2;
+  }
+
+  function pieceType(definition) {
+    return definition.shape + ":" + definition.punctIndex;
+  }
+
+  function getFootprint(action) {
+    const anchorIndex = BOARD_INDEX_BY_KEY[Game.keyOf(action.anchor.q, action.anchor.r)];
+    return FOOTPRINTS[pieceType(Game.getDefinition(action.pieceId))][anchorIndex][action.orientation];
+  }
+
+  // The visible owner (1 white, 2 black), level and piece on each space.
+  function readSurface(state, ignoredPieceId) {
+    const owners = new Uint8Array(Game.BOARD.length);
+    const levels = new Int8Array(Game.BOARD.length).fill(-1);
+    const ids = new Array(Game.BOARD.length).fill(null);
+    Game.BOARD.forEach(function (cell, index) {
+      const top = Game.getTop(state, cell.key, ignoredPieceId);
+      if (!top) return;
+      owners[index] = codeOf(top.owner);
+      levels[index] = top.level;
+      ids[index] = top.id;
+    });
+    return { owners: owners, levels: levels, ids: ids, routes: null };
+  }
+
+  // Returns the board as each action finds it: a moving piece is lifted off first.
+  function createSurfaceReader(state) {
+    const surfaces = Object.create(null);
+    return function (action) {
+      const lifted = action.type === "move" ? action.pieceId : "";
+      if (!surfaces[lifted]) surfaces[lifted] = readSurface(state, lifted || undefined);
+      return surfaces[lifted];
+    };
+  }
+
+  // Matches Game.validateAction for an available piece and an aligned anchor.
+  function fitsSurface(surface, action, cells, player) {
+    if (!cells) return false;
+    const owners = surface.owners;
+    const levels = surface.levels;
+    if (action.type === "place") {
+      return cells.every(function (index) { return !CENTER_FLAGS[index] && !owners[index]; });
+    }
+    const definition = Game.getDefinition(action.pieceId);
+    const anchorIndex = cells[definition.punctIndex];
+    if (!owners[anchorIndex]) return cells.every(function (index) { return !owners[index]; });
+    if (owners[anchorIndex] !== codeOf(player)) return false;
+    const supportLevel = levels[anchorIndex];
+    return cells.every(function (index, dot) {
+      return levels[index] === supportLevel ||
+        (dot === definition.bridgeIndex && levels[index] < supportLevel);
+    });
   }
 
   function generateCandidates(state, player, random, includeAll) {
@@ -87,9 +179,9 @@
 
     const actions = [];
     const seen = Object.create(null);
+    const surfaceFor = createSurfaceReader(state);
     function addIfValid(action) {
-      const validation = Game.validateAction(state, action, player);
-      if (!validation.valid) return;
+      if (!fitsSurface(surfaceFor(action), action, getFootprint(action), player)) return;
       const actionKey = [
         action.type, action.pieceId, action.anchor.q, action.anchor.r, action.orientation
       ].join(":");
@@ -102,8 +194,7 @@
     const representatives = [];
     const types = Object.create(null);
     state.inventory[player].forEach(function (pieceId) {
-      const definition = Game.getDefinition(pieceId);
-      const type = definition.shape + ":" + definition.punctIndex;
+      const type = pieceType(Game.getDefinition(pieceId));
       if (!types[type]) {
         types[type] = true;
         representatives.push(pieceId);
@@ -181,14 +272,7 @@
   }
 
   function findImmediateWinningAction(state, player) {
-    const sideBits = new Uint8Array(Game.BOARD.length);
-    Game.SIDES.forEach(function (sides, index) {
-      sides.forEach(function (side, end) {
-        side.forEach(function (cellKey) {
-          sideBits[BOARD_INDEX_BY_KEY[cellKey]] |= 1 << (index * 2 + end);
-        });
-      });
-    });
+    const playerCode = codeOf(player);
 
     function connectsSides(bits) {
       return (bits & 3) === 3 || (bits & 12) === 12 || (bits & 48) === 48;
@@ -196,64 +280,58 @@
 
     function connectionMasks(ignoredPieceId) {
       // Remove the moving piece before measuring components, since its old cells may lose ownership.
+      const surface = readSurface(state, ignoredPieceId);
+      const owners = surface.owners;
       const components = new Int16Array(Game.BOARD.length);
       components.fill(-1);
       const componentBits = [];
       Game.BOARD.forEach(function (cell, start) {
-        const top = Game.getTop(state, cell.key, ignoredPieceId);
-        if (components[start] !== -1 || !top || top.owner !== player) return;
+        if (components[start] !== -1 || owners[start] !== playerCode) return;
         const component = componentBits.length;
         const queue = [start];
         let bits = 0;
         components[start] = component;
         for (let index = 0; index < queue.length; index += 1) {
           const current = queue[index];
-          bits |= sideBits[current];
+          bits |= SIDE_BITS[current];
           NEIGHBOR_INDICES[current].forEach(function (neighbor) {
-            if (components[neighbor] !== -1) return;
-            const neighborTop = Game.getTop(state, Game.BOARD[neighbor].key, ignoredPieceId);
-            if (neighborTop && neighborTop.owner === player) {
-              components[neighbor] = component;
-              queue.push(neighbor);
-            }
+            if (components[neighbor] !== -1 || owners[neighbor] !== playerCode) return;
+            components[neighbor] = component;
+            queue.push(neighbor);
           });
         }
         componentBits.push(bits);
       });
       const masks = Game.BOARD.map(function (_, index) {
         // A placed piece joins every component touching any of its three connected cells.
-        let bits = sideBits[index];
+        let bits = SIDE_BITS[index];
         if (components[index] !== -1) bits |= componentBits[components[index]];
         NEIGHBOR_INDICES[index].forEach(function (neighbor) {
           if (components[neighbor] !== -1) bits |= componentBits[components[neighbor]];
         });
         return bits;
       });
-      return { masks: masks, alreadyConnected: componentBits.some(connectsSides) };
+      return {
+        masks: masks, surface: surface, alreadyConnected: componentBits.some(connectsSides)
+      };
     }
 
     function checkActions(pieceId, type, masks) {
-      const definition = Game.getDefinition(pieceId);
+      const footprints = FOOTPRINTS[pieceType(Game.getDefinition(pieceId))];
       const piece = state.pieces[pieceId];
       const finalPlacement = type === "place" && state.inventory[player].length === 1;
-      for (const cell of Game.BOARD) {
-        const anchor = { q: cell.q, r: cell.r };
-        if (piece && !Game.alignedMove(piece.anchor, anchor)) continue;
+      for (let anchorIndex = 0; anchorIndex < Game.BOARD.length; anchorIndex += 1) {
+        const cell = Game.BOARD[anchorIndex];
         for (let orientation = 0; orientation < 6; orientation += 1) {
-          const cells = Game.translateCells(anchor, definition, orientation);
-          let bits = 0;
-          let onBoard = true;
-          for (const cellKey of cells) {
-            const index = BOARD_INDEX_BY_KEY[cellKey];
-            if (index === undefined) {
-              onBoard = false;
-              break;
-            }
-            bits |= masks.masks[index];
-          }
-          if (!onBoard || (!finalPlacement && !masks.alreadyConnected && !connectsSides(bits))) continue;
-          const action = { type: type, pieceId: pieceId, anchor: anchor, orientation: orientation };
-          if (!Game.validateAction(state, action, player).valid) continue;
+          const cells = footprints[anchorIndex][orientation];
+          if (!cells) continue;
+          const bits = masks.masks[cells[0]] | masks.masks[cells[1]] | masks.masks[cells[2]];
+          if (!finalPlacement && !masks.alreadyConnected && !connectsSides(bits)) continue;
+          const action = {
+            type: type, pieceId: pieceId, anchor: { q: cell.q, r: cell.r }, orientation: orientation
+          };
+          if (!fitsSurface(masks.surface, action, cells, player) ||
+              (piece && !Game.alignedMove(piece.anchor, action.anchor))) continue;
           const trial = Game.cloneState(state);
           const result = Game.applyAction(trial, action, player);
           if (result.valid && trial.winner === player) return action;
@@ -265,8 +343,7 @@
     const placementMasks = connectionMasks();
     const types = Object.create(null);
     for (const pieceId of state.inventory[player]) {
-      const definition = Game.getDefinition(pieceId);
-      const type = definition.shape + ":" + definition.punctIndex;
+      const type = pieceType(Game.getDefinition(pieceId));
       if (types[type]) continue;
       types[type] = true;
       const action = checkActions(pieceId, "place", placementMasks);
@@ -382,149 +459,172 @@
     };
   }
 
-  function shortestConnectionCost(owners, player, sides) {
-    const distances = new Float64Array(Game.BOARD.length);
-    distances.fill(Infinity);
-    const visited = new Uint8Array(Game.BOARD.length);
-    const heapNodes = [];
-    const heapCosts = [];
-
-    function push(nodeIndex, cost) {
-      let index = heapNodes.length;
-      heapNodes.push(nodeIndex);
-      heapCosts.push(cost);
-      while (index > 0) {
-        const parent = Math.floor((index - 1) / 2);
-        if (heapCosts[parent] <= cost) break;
-        heapNodes[index] = heapNodes[parent];
-        heapCosts[index] = heapCosts[parent];
-        index = parent;
-      }
-      heapNodes[index] = nodeIndex;
-      heapCosts[index] = cost;
-    }
-
-    function pop() {
-      const firstNode = heapNodes[0];
-      const firstCost = heapCosts[0];
-      const lastNode = heapNodes.pop();
-      const lastCost = heapCosts.pop();
-      if (heapNodes.length) {
-        let index = 0;
-        while (true) {
-          const left = index * 2 + 1;
-          const right = left + 1;
-          if (left >= heapNodes.length) break;
-          const child = right < heapNodes.length && heapCosts[right] < heapCosts[left] ? right : left;
-          if (heapCosts[child] >= lastCost) break;
-          heapNodes[index] = heapNodes[child];
-          heapCosts[index] = heapCosts[child];
-          index = child;
-        }
-        heapNodes[index] = lastNode;
-        heapCosts[index] = lastCost;
-      }
-      return firstCost * Game.BOARD.length + firstNode;
-    }
-
-    sides.starts.forEach(function (nodeIndex) {
-      distances[nodeIndex] = 0;
-      push(nodeIndex, 0);
-    });
-    while (heapNodes.length) {
-      const packedNode = pop();
-      const nodeIndex = packedNode % Game.BOARD.length;
-      const nodeCost = (packedNode - nodeIndex) / Game.BOARD.length;
-      if (visited[nodeIndex] || nodeCost !== distances[nodeIndex]) continue;
-      if (sides.targets[nodeIndex]) return nodeCost;
-      visited[nodeIndex] = 1;
-      const neighbors = NEIGHBOR_INDICES[nodeIndex];
-      for (let index = 0; index < neighbors.length; index += 1) {
-        const neighborIndex = neighbors[index];
-        if (visited[neighborIndex]) continue;
-        const owner = owners[neighborIndex];
-        const cost = owner === player ? 0 : owner ? 3 : 1;
-        const next = nodeCost + cost;
-        if (next < distances[neighborIndex]) {
-          distances[neighborIndex] = next;
-          push(neighborIndex, next);
-        }
-      }
-    }
-    return 40;
+  function stepCost(owner, playerCode) {
+    return owner === playerCode ? 0 : owner ? 3 : 1;
   }
 
-  function extractPositionFeatures(state, player) {
-    const opponent = opponentOf(player);
-    const playerCode = player === "white" ? 1 : 2;
-    const opponentCode = opponent === "white" ? 1 : 2;
-    const owners = new Uint8Array(Game.BOARD.length);
-    let whiteSpaces = 0;
-    let blackSpaces = 0;
-    let stackingDifference = 0;
-    let elevatedSpaceDifference = 0;
-    Game.BOARD.forEach(function (cell, index) {
-      const top = Game.getTop(state, cell.key);
-      const owner = top ? top.owner : null;
-      if (owner === "white") {
-        owners[index] = 1;
-      } else if (owner === "black") {
-        owners[index] = 2;
-      }
-      if (top) {
-        stackingDifference += (owner === player ? 1 : -1) * top.level;
-        if (top.level > 0) {
-          elevatedSpaceDifference += owner === player ? 1 : -1;
+  function pushRoute(index, cost) {
+    routeDistances[index] = cost;
+    routeBuckets[cost][routeBucketSizes[cost]] = index;
+    routeBucketSizes[cost] += 1;
+  }
+
+  function shortestConnectionCost(owners, playerCode, sides) {
+    routeDistances.fill(MAX_ROUTE_COST);
+    routeBucketSizes.fill(0);
+    sides.starts.forEach(function (index) { pushRoute(index, 0); });
+    for (let cost = 0; cost < MAX_ROUTE_COST; cost += 1) {
+      for (let position = 0; position < routeBucketSizes[cost]; position += 1) {
+        const current = routeBuckets[cost][position];
+        if (routeDistances[current] !== cost) continue;
+        if (sides.targets[current]) return cost;
+        const neighbors = NEIGHBOR_INDICES[current];
+        for (let index = 0; index < neighbors.length; index += 1) {
+          const neighbor = neighbors[index];
+          const next = cost + stepCost(owners[neighbor], playerCode);
+          if (next < routeDistances[neighbor]) pushRoute(neighbor, next);
         }
       }
-      if (!Game.CENTER[cell.key]) return;
-      if (owner === "white") whiteSpaces += 1;
-      else if (owner === "black") blackSpaces += 1;
+    }
+    throw new Error("The board sides are not connected.");
+  }
+
+  // The cost of reaching each space from one side, excluding that space's own cost.
+  // Routes start free on their first side but pay to enter their last.
+  function approachCosts(owners, playerCode, side, isStart) {
+    const approaches = new Int16Array(Game.BOARD.length).fill(MAX_ROUTE_COST);
+    routeDistances.fill(MAX_ROUTE_COST);
+    routeBucketSizes.fill(0);
+    side.forEach(function (index) {
+      approaches[index] = 0;
+      pushRoute(index, isStart ? 0 : stepCost(owners[index], playerCode));
     });
-    const ownCosts = SIDE_INDEX_SETS.map(function (sides) {
-      return shortestConnectionCost(owners, playerCode, sides);
-    }).sort(function (left, right) { return left - right; });
-    const opponentCosts = SIDE_INDEX_SETS.map(function (sides) {
-      return shortestConnectionCost(owners, opponentCode, sides);
-    }).sort(function (left, right) { return left - right; });
-    const spaceDifference = player === "white"
-      ? whiteSpaces - blackSpaces
-      : blackSpaces - whiteSpaces;
+    for (let cost = 0; cost < MAX_ROUTE_COST; cost += 1) {
+      for (let position = 0; position < routeBucketSizes[cost]; position += 1) {
+        const current = routeBuckets[cost][position];
+        if (routeDistances[current] !== cost) continue;
+        const neighbors = NEIGHBOR_INDICES[current];
+        for (let index = 0; index < neighbors.length; index += 1) {
+          const neighbor = neighbors[index];
+          if (cost < approaches[neighbor]) approaches[neighbor] = cost;
+          const next = cost + stepCost(owners[neighbor], playerCode);
+          if (next < routeDistances[neighbor]) pushRoute(neighbor, next);
+        }
+      }
+    }
+    return approaches;
+  }
+
+  function getSurfaceRoutes(surface, playerCode) {
+    if (!surface.routes) surface.routes = [null, null, null];
+    if (!surface.routes[playerCode]) {
+      surface.routes[playerCode] = SIDE_INDEX_SETS.map(function (sides) {
+        return {
+          best: shortestConnectionCost(surface.owners, playerCode, sides),
+          fromStart: approachCosts(surface.owners, playerCode, sides.starts, true),
+          fromEnd: approachCosts(surface.owners, playerCode, sides.ends, false)
+        };
+      });
+    }
+    return surface.routes[playerCode];
+  }
+
+  // Finds route costs after a player covers three connected cells, reusing the surface's routes.
+  function connectionCostsAfter(surface, nextOwners, cells, actorCode, playerCode) {
+    const routes = getSurfaceRoutes(surface, playerCode);
+    return SIDE_INDEX_SETS.map(function (sides, side) {
+      const route = routes[side];
+      if (playerCode === actorCode) {
+        // The piece is free to cross, so a better route enters and leaves it at its cheapest cells.
+        return Math.min(route.best,
+          Math.min(route.fromStart[cells[0]], route.fromStart[cells[1]], route.fromStart[cells[2]]) +
+          Math.min(route.fromEnd[cells[0]], route.fromEnd[cells[1]], route.fromEnd[cells[2]]));
+      }
+      // Covering cells never helps the other player; it matters only on one of their best routes.
+      const blocksBestRoute = cells.some(function (index) {
+        const cost = sides.startFlags[index] ? 0 : stepCost(surface.owners[index], playerCode);
+        return route.fromStart[index] + cost + route.fromEnd[index] <= route.best;
+      });
+      return blocksBestRoute ? shortestConnectionCost(nextOwners, playerCode, sides) : route.best;
+    });
+  }
+
+  function listPieces(state) {
+    return Object.keys(state.pieces).map(function (pieceId) {
+      const piece = state.pieces[pieceId];
+      return {
+        id: pieceId,
+        owner: piece.owner,
+        level: piece.level,
+        cells: piece.cells.map(function (cellKey) { return BOARD_INDEX_BY_KEY[cellKey]; })
+      };
+    });
+  }
+
+  function createFeatures(surface, pieces, player, ownRemaining, opponentRemaining, ownCosts, opponentCosts) {
+    const playerCode = codeOf(player);
+    let spaceDifference = 0;
+    let stackingDifference = 0;
+    let elevatedSpaceDifference = 0;
+    for (let index = 0; index < surface.owners.length; index += 1) {
+      const owner = surface.owners[index];
+      if (!owner) continue;
+      const sign = owner === playerCode ? 1 : -1;
+      stackingDifference += sign * surface.levels[index];
+      if (surface.levels[index] > 0) elevatedSpaceDifference += sign;
+      if (CENTER_FLAGS[index]) spaceDifference += sign;
+    }
     let mobilityDifference = 0;
     let movableElevatedDifference = 0;
-    Object.keys(state.pieces).forEach(function (pieceId) {
-      const piece = state.pieces[pieceId];
-      if (!Game.pieceIsMovable(state, piece)) return;
-      mobilityDifference += piece.owner === player ? 1 : -1;
-      if (piece.level > 0) {
-        movableElevatedDifference += piece.owner === player ? 1 : -1;
-      }
+    pieces.forEach(function (piece) {
+      if (surface.ids[piece.cells[0]] !== piece.id || surface.ids[piece.cells[1]] !== piece.id ||
+          surface.ids[piece.cells[2]] !== piece.id) return;
+      const sign = piece.owner === player ? 1 : -1;
+      mobilityDifference += sign;
+      if (piece.level > 0) movableElevatedDifference += sign;
     });
+    function ascending(left, right) { return left - right; }
+    ownCosts.sort(ascending);
+    opponentCosts.sort(ascending);
     const centralSpace = spaceDifference / 19;
-    const ownRemaining = state.inventory[player].length;
-    const opponentRemaining = state.inventory[opponent].length;
-    const features = {
-      opponentConnection: opponentCosts.reduce(function (sum, cost) { return sum + cost; }, 0) / 40,
-      ownConnection: ownCosts.reduce(function (sum, cost) { return sum + cost; }, 0) / 40,
+    return {
+      opponentConnection: (opponentCosts[0] + opponentCosts[1] + opponentCosts[2]) / 40,
+      ownConnection: (ownCosts[0] + ownCosts[1] + ownCosts[2]) / 40,
       centralSpace: centralSpace,
       mobility: mobilityDifference / 18,
       stacking: stackingDifference / 324,
       opponentBestRoute: opponentCosts[0] / 40,
       opponentSecondBestRoute: opponentCosts[1] / 40,
       ownBestRoute: ownCosts[0] / 40,
-      ownSecondBestRoute: ownCosts[1] / 40
+      ownSecondBestRoute: ownCosts[1] / 40,
+      elevatedSpaces: elevatedSpaceDifference / Game.BOARD.length,
+      movableElevatedPieces: movableElevatedDifference / 18,
+      remainingPieces: (ownRemaining - opponentRemaining) / 18,
+      centralSpaceOwnReserve: centralSpace * ownRemaining / 18,
+      centralSpaceOpponentReserve: centralSpace * opponentRemaining / 18
     };
-    features.elevatedSpaces = elevatedSpaceDifference / Game.BOARD.length;
-    features.movableElevatedPieces = movableElevatedDifference / 18;
-    features.remainingPieces = (ownRemaining - opponentRemaining) / 18;
-    features.centralSpaceOwnReserve = centralSpace * ownRemaining / 18;
-    features.centralSpaceOpponentReserve = centralSpace * opponentRemaining / 18;
-    return features;
+  }
+
+  function extractPositionFeatures(state, player) {
+    const opponent = opponentOf(player);
+    const surface = readSurface(state);
+    function connectionCosts(playerCode) {
+      return SIDE_INDEX_SETS.map(function (sides) {
+        return shortestConnectionCost(surface.owners, playerCode, sides);
+      });
+    }
+    return createFeatures(
+      surface, listPieces(state), player,
+      state.inventory[player].length, state.inventory[opponent].length,
+      connectionCosts(codeOf(player)), connectionCosts(codeOf(opponent))
+    );
   }
 
   // Finds elevated opposing spaces that one of the player's legal stacking moves could cover.
-  function findCoverableElevatedSpaces(state, player, owners, levels) {
-    const playerCode = player === "white" ? 1 : 2;
+  function findCoverableElevatedSpaces(state, player, surface) {
+    const owners = surface.owners;
+    const levels = surface.levels;
+    const playerCode = codeOf(player);
     const covered = new Set();
     if (!owners.some(function (owner, index) {
       return owner && owner !== playerCode && levels[index] > 0;
@@ -532,27 +632,13 @@
     Object.keys(state.pieces).forEach(function (pieceId) {
       const piece = state.pieces[pieceId];
       if (piece.owner !== player || !Game.pieceIsMovable(state, piece)) return;
-      const definition = Game.getDefinition(pieceId);
-      const remainingOwners = owners.slice();
-      const remainingLevels = levels.slice();
-      piece.cells.forEach(function (cellKey) {
-        const below = Game.getTop(state, cellKey, pieceId);
-        const index = BOARD_INDEX_BY_KEY[cellKey];
-        remainingOwners[index] = below ? below.owner === "white" ? 1 : 2 : 0;
-        remainingLevels[index] = below ? below.level : -1;
-      });
+      const footprints = FOOTPRINTS[pieceType(Game.getDefinition(pieceId))];
+      const lifted = readSurface(state, pieceId);
       Game.BOARD.forEach(function (cell, anchorIndex) {
-        if (remainingOwners[anchorIndex] !== playerCode || !Game.alignedMove(piece.anchor, cell)) return;
-        const supportLevel = remainingLevels[anchorIndex];
+        if (lifted.owners[anchorIndex] !== playerCode || !Game.alignedMove(piece.anchor, cell)) return;
         for (let orientation = 0; orientation < 6; orientation += 1) {
-          const cells = Game.translateCells(cell, definition, orientation).map(function (cellKey) {
-            return BOARD_INDEX_BY_KEY[cellKey];
-          });
-          const supported = cells.every(function (index, dot) {
-            return index !== undefined && (remainingLevels[index] === supportLevel ||
-              (dot === definition.bridgeIndex && remainingLevels[index] < supportLevel));
-          });
-          if (!supported) continue;
+          const cells = footprints[anchorIndex][orientation];
+          if (!fitsSurface(lifted, { type: "move", pieceId: pieceId }, cells, player)) continue;
           cells.forEach(function (index) {
             if (owners[index] && owners[index] !== playerCode && levels[index] > 0) covered.add(index);
           });
@@ -564,19 +650,16 @@
 
   // Each feature is the player's total minus the opponent's, scaled by game phase where noted.
   function extractHeuristicFeatures(state, player) {
-    const owners = new Uint8Array(Game.BOARD.length);
-    const levels = new Int8Array(Game.BOARD.length).fill(-1);
+    const surface = readSurface(state);
+    const playerCode = codeOf(player);
     const sign = player === "white" ? 1 : -1;
     let elevated = 0;
     let central = 0;
-    Game.BOARD.forEach(function (cell, index) {
-      const top = Game.getTop(state, cell.key);
-      if (!top) return;
-      const difference = top.owner === player ? 1 : -1;
-      owners[index] = top.owner === "white" ? 1 : 2;
-      levels[index] = top.level;
-      if (top.level > 0) elevated += difference;
-      if (Game.CENTER[cell.key]) central += difference;
+    surface.owners.forEach(function (owner, index) {
+      if (!owner) return;
+      const difference = owner === playerCode ? 1 : -1;
+      if (surface.levels[index] > 0) elevated += difference;
+      if (CENTER_FLAGS[index]) central += difference;
     });
     const whiteReserve = state.inventory.white.length;
     const blackReserve = state.inventory.black.length;
@@ -584,8 +667,8 @@
       // Fades to zero once 40% of all pieces have been placed.
       earlyElevation: elevated * Math.max(0, (whiteReserve + blackReserve) / 36 - 0.6),
       coverableElevation: sign * (
-        findCoverableElevatedSpaces(state, "black", owners, levels).size -
-        findCoverableElevatedSpaces(state, "white", owners, levels).size
+        findCoverableElevatedSpaces(state, "black", surface).size -
+        findCoverableElevatedSpaces(state, "white", surface).size
       ),
       // Grows from zero as the smaller reserve falls below eight pieces.
       lateCenter: central * Math.max(0, 1 - Math.min(whiteReserve, blackReserve) / 8)
@@ -623,24 +706,73 @@
 
   function rankActions(state, actor, perspective, weights, random, includeFeatures) {
     random = random || Math.random;
-    return generateCandidates(state, actor, random).map(function (action) {
+    const candidates = generateCandidates(state, actor, random);
+    if (state.turn !== actor) return [];
+    const opponent = opponentOf(perspective);
+    const actorCode = codeOf(actor);
+    const surfaceFor = createSurfaceReader(state);
+    const pieces = listPieces(state);
+
+    // Scores an action without building its position; returns null if it might end the game.
+    function predictFeatures(action) {
+      const remaining = {
+        white: state.inventory.white.length,
+        black: state.inventory.black.length
+      };
+      if (action.type === "place") remaining[actor] -= 1;
+      if (!remaining.white || !remaining.black) return null;
+      const surface = surfaceFor(action);
+      const cells = getFootprint(action);
+      const anchorIndex = cells[Game.getDefinition(action.pieceId).punctIndex];
+      const level = surface.owners[anchorIndex] ? surface.levels[anchorIndex] + 1 : 0;
+      const next = {
+        owners: surface.owners.slice(), levels: surface.levels.slice(), ids: surface.ids.slice()
+      };
+      cells.forEach(function (index) {
+        next.owners[index] = actorCode;
+        next.levels[index] = level;
+        next.ids[index] = action.pieceId;
+      });
+      const ownCosts = connectionCostsAfter(surface, next.owners, cells, actorCode, codeOf(perspective));
+      const opponentCosts = connectionCostsAfter(surface, next.owners, cells, actorCode, codeOf(opponent));
+      if (ownCosts.includes(0) || opponentCosts.includes(0)) return null;
+      const nextPieces = pieces.filter(function (piece) { return piece.id !== action.pieceId; });
+      nextPieces.push({ id: action.pieceId, owner: actor, level: level, cells: cells });
+      return createFeatures(
+        next, nextPieces, perspective, remaining[perspective], remaining[opponent], ownCosts, opponentCosts
+      );
+    }
+
+    function applyTo(action) {
       const trial = Game.cloneState(state);
       const applied = Game.applyAction(trial, action, actor);
-      if (!applied.valid) return null;
-      let score;
-      let features = null;
-      if (trial.winner === perspective) {
-        score = 100000;
-      } else if (trial.winner === opponentOf(perspective)) {
-        score = -100000;
-      } else {
-        features = extractPositionFeatures(trial, perspective);
-        score = evaluateFeatures(features, weights) + random() * 0.4;
+      if (!applied.valid) throw new Error("Generated invalid action: " + applied.reason);
+      return trial;
+    }
+
+    return candidates.map(function (action) {
+      let trial = null;
+      let features = predictFeatures(action);
+      const rankedAction = { action: action, score: 0, unfinished: !!features };
+      if (!features) {
+        trial = applyTo(action);
+        rankedAction.unfinished = !trial.result;
+        if (!trial.winner) features = extractPositionFeatures(trial, perspective);
       }
-      const rankedAction = { action: action, score: score, state: trial };
+      rankedAction.score = features
+        ? evaluateFeatures(features, weights) + random() * 0.4
+        : trial.winner === perspective ? 100000 : -100000;
       if (includeFeatures) rankedAction.features = features;
+      // Most ranked moves are never explored, so their positions are built only when read.
+      Object.defineProperty(rankedAction, "state", {
+        enumerable: true,
+        get: function () {
+          if (!trial) trial = applyTo(action);
+          return trial;
+        }
+      });
       return rankedAction;
-    }).filter(Boolean).sort(function (left, right) {
+    }).sort(function (left, right) {
       return right.score - left.score;
     });
   }

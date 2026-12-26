@@ -106,7 +106,8 @@
       const maximizing = actor === player;
       const moves = Shared.rankActions(position, actor, player, null, random, true);
       moves.forEach(function (move) {
-        const score = terminal(move.state, ply);
+        // Reading move.state builds the full position, so skip it for unfinished games.
+        const score = move.unfinished ? null : terminal(move.state, ply);
         move.neuralScore = score === null ? scoreFeatures(move.features) : score;
       });
       function byScore(a, b) {
@@ -117,7 +118,7 @@
       // The heuristics are costlier than the network, so only leading moves are adjusted.
       const leading = moves.slice(0, heuristicWidth);
       leading.forEach(function (move) {
-        if (terminal(move.state, ply) === null) {
+        if (move.unfinished || terminal(move.state, ply) === null) {
           move.neuralScore = adjustScore(move.neuralScore, move.state);
         }
       });
