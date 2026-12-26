@@ -15,6 +15,7 @@ const NeuralPlayer = require("./computer-players/neural.js");
 const NeuralModelSource = require("./neural-model-source.js");
 const Feedback = require("./feedback.js");
 const { createFeedbackStore } = require("./feedback-store.js");
+const { createFeedbackAnalysis } = require("./feedback-analysis.js");
 const { DatabaseSync } = require("node:sqlite");
 
 const ROOT = __dirname;
@@ -37,6 +38,9 @@ const STATIC_FILES = {
   "/app.js": "app.js",
   "/board.js": "board.js",
   "/comparison.js": "comparison.js",
+  "/decision-analysis.js": "decision-analysis.js",
+  "/decision-replay.js": "decision-replay.js",
+  "/decision-replay-worker.js": "decision-replay-worker.js",
   "/feedback.js": "feedback.js",
   "/human-feedback.js": "human-feedback.js",
   "/move-review.js": "move-review.js",
@@ -1838,39 +1842,65 @@ const feedbackStore = createFeedbackStore({
   database: database, getRecord: getGameRecord, saveRecord: saveGameRecord,
   findTuningDecision: findTuningDecision, getCurrentModel: getBestAiModel
 });
+const feedbackAnalysis = createFeedbackAnalysis({
+  database: database, store: feedbackStore, getCurrentModel: getBestAiModel,
+  codeVersion: Tournament.PLAYERS["connection-neural-normalized-search-4-6-1000"].codeVersion
+});
+
+async function handleFeedback(request, response, pathname) {
+  const parts = pathname.slice("/api/feedback".length).split("/").slice(1).map(decodeURIComponent);
+  const route = request.method + " " + (parts.length ? parts.length > 1 ? parts[1] : "move" : "list");
+  const id = parts[0];
+  if (parts.length > 2) {
+    sendJson(response, 404, { error: "API endpoint not found." });
+  } else if (route === "GET list") {
+    const feedback = feedbackStore.list();
+    feedbackAnalysis.addSummaries(feedback.items);
+    sendJson(response, 200, feedback);
+  } else if (route === "GET move") {
+    sendJson(response, 200, feedbackAnalysis.addDetail(feedbackStore.get(id)));
+  } else if (route === "PUT move") {
+    const saved = feedbackStore.save(id, await readJson(request));
+    feedbackAnalysis.start();
+    sendJson(response, 200, saved);
+  } else if (route === "DELETE move") {
+    feedbackStore.remove(id);
+    feedbackAnalysis.forget([id]);
+    sendJson(response, 200, { removed: true });
+  } else if (route === "POST reopen") {
+    sendJson(response, 200, feedbackStore.reopen(id));
+  } else if (route === "POST analyze") {
+    feedbackStore.get(id);
+    feedbackAnalysis.forget([id]);
+    sendJson(response, 202, { queued: 1 });
+  } else if (route === "POST move" && id === "analyze") {
+    // Repeats analyses that failed or used an earlier Best AI.
+    const ids = feedbackAnalysis.addSummaries(feedbackStore.list().items).filter(function (item) {
+      return item.analysis && (item.analysis.outdated || item.analysis.status === "failed");
+    }).map(function (item) { return item.id; });
+    feedbackAnalysis.forget(ids);
+    sendJson(response, 202, { queued: ids.length });
+  } else if (route === "GET replay") {
+    sendJson(response, 200, feedbackStore.getAnalysisInput(id));
+  } else if (route === "PUT replay") {
+    const body = await readJson(request);
+    feedbackAnalysis.saveBrowserReplay(id, body.key, body.decision);
+    sendJson(response, 200, { saved: true });
+  } else {
+    sendJson(response, 404, { error: "API endpoint not found." });
+  }
+}
 
 async function handleApi(request, response, url) {
   const pathname = url.pathname;
-  if (request.method === "GET" && pathname === "/api/feedback") {
-    sendJson(response, 200, feedbackStore.list());
-    return;
-  }
-  if (pathname.startsWith("/api/feedback/")) {
-    const reopening = request.method === "POST" && pathname.endsWith("/reopen");
-    const id = decodeURIComponent(pathname.slice("/api/feedback/".length, reopening ? -"/reopen".length : undefined));
+  if (pathname === "/api/feedback" || pathname.startsWith("/api/feedback/")) {
     try {
-      if (reopening) {
-        sendJson(response, 200, feedbackStore.reopen(id));
-        return;
-      }
-      if (request.method === "GET") {
-        sendJson(response, 200, feedbackStore.get(id));
-        return;
-      }
-      if (request.method === "PUT") {
-        sendJson(response, 200, feedbackStore.save(id, await readJson(request)));
-        return;
-      }
-      if (request.method === "DELETE") {
-        feedbackStore.remove(id);
-        sendJson(response, 200, { removed: true });
-        return;
-      }
+      await handleFeedback(request, response, pathname);
     } catch (error) {
       if (error.status !== 404) throw error;
       sendJson(response, 404, { error: error.message });
-      return;
     }
+    return;
   }
   if (request.method === "GET" && pathname === "/api/best-ai-model") {
     sendJson(response, 200, { model: getBestAiModel() });
@@ -2212,6 +2242,7 @@ function start() {
     const address = server.address();
     console.log("PÜNCT server listening at http://127.0.0.1:" + address.port);
     if (address.port === 4173) console.log("SQLite database: " + DB_PATH);
+    feedbackAnalysis.start();
   });
 }
 

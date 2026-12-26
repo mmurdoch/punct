@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f3efe8">
   <title>PÜNCT — Move review</title>
-  <link rel="stylesheet" href="styles.css?v=feedback-1">
+  <link rel="stylesheet" href="styles.css?v=analysis-1">
   <script defer src="storage.js"></script>
   <script defer src="game.js"></script>
   <script defer src="feedback.js"></script>
   <script defer src="board.js"></script>
+  <script defer src="decision-replay.js"></script>
   <script defer src="move-review.js"></script>
 </head>
 <body>
@@ -69,6 +70,35 @@
         <div class="reserve-list" id="other-reserve" role="list" aria-labelledby="other-reserve-title"></div>
       </div>
 
+      <div class="review-side">
+      <section class="control-panel review-panel review-analysis" id="review-analysis" aria-labelledby="analysis-title" hidden>
+        <h2 id="analysis-title">Analysis</h2>
+        <p id="analysis-status" role="status"></p>
+        <div id="analysis-result" hidden>
+          <p class="analysis-verdict" id="analysis-verdict"></p>
+          <p id="analysis-basis"></p>
+          <h3>Why the AI didn't play your move</h3>
+          <p id="analysis-cause"></p>
+          <h3>Both moves, searched further</h3>
+          <div class="analysis-moves">
+            <div class="review-move review-move-ai">
+              <h4>AI's move</h4>
+              <p id="analysis-played"></p>
+              <button class="button button-quiet" id="reply-played" type="button">Show reply</button>
+            </div>
+            <div class="review-move review-move-preferred">
+              <h4>Your move</h4>
+              <p id="analysis-preferred"></p>
+              <button class="button button-quiet" id="reply-preferred" type="button">Show reply</button>
+            </div>
+          </div>
+          <p class="feedback-note" id="analysis-scores"></p>
+          <h3>What Best AI plays now</h3>
+          <p id="analysis-now"></p>
+        </div>
+        <p class="feedback-note" id="analysis-outdated" hidden>This used an earlier Best AI.</p>
+        <button class="text-button" id="analysis-again" type="button">Analyze again</button>
+      </section>
       <form class="control-panel review-panel" id="review-form">
         <fieldset class="review-assessments">
           <legend>Your assessment</legend>
@@ -128,6 +158,7 @@
           <button class="text-button" id="review-remove" type="button">Remove feedback</button>
         </div>
       </form>
+      </div>
     </section>
   </main>
 </body>

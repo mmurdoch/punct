@@ -15,7 +15,19 @@
     { id: "midgame", label: "Midgame", minimumPieces: 12 },
     { id: "endgame", label: "Endgame", minimumPieces: 24 }
   ];
-  const FILTERS = ["status", "game", "model", "candidate", "phase", "player", "reason"];
+  const FILTERS = ["status", "game", "model", "candidate", "phase", "player", "reason", "finding"];
+  const CAUSES = [
+    { id: "not-sampled", label: "Never sampled" },
+    { id: "ranked-low", label: "Ranked too low" },
+    { id: "search-rejected", label: "Rejected by the search" },
+    { id: "tactical-override", label: "Overruled by a tactical check" },
+    { id: "unknown", label: "Unknown" }
+  ];
+  const VERDICTS = [
+    { id: "preferred", label: "Supports your move" },
+    { id: "played", label: "Favors the AI's move" },
+    { id: "neither", label: "Inconclusive" }
+  ];
   const TRAINING_TARGET = 50;
 
   function getAssessment(annotation) {
@@ -94,7 +106,9 @@
         (!filters.phase || item.phase === filters.phase) &&
         (!filters.player || item.player === filters.player) &&
         (!filters.reason ||
-          item.assessment === "questionable" && reasonCategory(item.reason) === filters.reason);
+          item.assessment === "questionable" && reasonCategory(item.reason) === filters.reason) &&
+        (!filters.finding || !!item.analysis && item.analysis.status === "done" &&
+          (item.analysis.cause === filters.finding || item.analysis.favors === filters.finding));
     });
   }
 
@@ -110,6 +124,16 @@
   function summarize(items) {
     function count(predicate) { return items.filter(predicate).length; }
     const questionable = items.filter(function (item) { return item.assessment === "questionable"; });
+    const analyses = items.map(function (item) { return item.analysis; }).filter(Boolean);
+    const analyzed = analyses.filter(function (analysis) { return analysis.status === "done"; });
+    function countBy(entries, property) {
+      return entries.map(function (entry) {
+        return { id: entry.id, label: entry.label, count: analyzed.filter(function (analysis) {
+          return analysis[property] === entry.id;
+        }).length };
+      });
+    }
+    const unsampled = analyzed.filter(function (analysis) { return analysis.cause === "not-sampled"; });
     return {
       total: items.length,
       games: new Set(items.map(function (item) { return item.game.key; })).size,
@@ -123,6 +147,25 @@
           return reasonCategory(item.reason) === reason;
         }).length };
       }),
+      analysis: {
+        eligible: analyses.length,
+        done: analyzed.length,
+        failed: analyses.filter(function (analysis) { return analysis.status === "failed"; }).length,
+        outdated: analyzed.filter(function (analysis) { return analysis.outdated; }).length,
+        causes: countBy(CAUSES, "cause"),
+        verdicts: countBy(VERDICTS, "favors"),
+        unsampled: unsampled.length,
+        unsampledShortlist: unsampled.filter(function (analysis) {
+          return analysis.rankIfSampled <= analysis.rootWidth;
+        }).length,
+        decided: analyzed.filter(function (analysis) { return analysis.favors !== "neither"; }).length,
+        scoringOnly: analyzed.filter(function (analysis) {
+          return analysis.favors !== "neither" && analysis.basis === "evaluation";
+        }).length,
+        missedWins: analyzed.filter(function (analysis) { return analysis.missedWin; }).length,
+        nowPreferred: analyzed.filter(function (analysis) { return analysis.now === "preferred"; }).length,
+        nowPlayed: analyzed.filter(function (analysis) { return analysis.now === "played"; }).length
+      },
       phases: PHASES.map(function (phase) {
         return { id: phase.id, label: phase.label, count: questionable.filter(function (item) {
           return item.phase === phase.id;
@@ -146,12 +189,15 @@
 
   const api = {
     ASSESSMENTS: ASSESSMENTS,
+    CAUSES: CAUSES,
+    VERDICTS: VERDICTS,
     PHASES: PHASES,
     REASONS: REASONS,
     TRAINING_TARGET: TRAINING_TARGET,
     assessmentLabel: assessmentLabel,
     createAnnotation: createAnnotation,
     describeAnnotation: describeAnnotation,
+    describePosition: describePosition,
     filterItems: filterItems,
     gameDetail: gameDetail,
     gameLabel: gameLabel,

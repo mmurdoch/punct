@@ -26,7 +26,7 @@
     return value;
   }
 
-  function chooseAction(state, player, options) {
+  function createSearch(state, player, options) {
     options = options || {};
     const model = Neural.validateModel(options.model || Neural.getDefaultModel());
     const random = options.random || Math.random;
@@ -54,6 +54,8 @@
     if (options.onDecision !== undefined && typeof options.onDecision !== "function") {
       throw new Error("onDecision must be a function.");
     }
+    // The trace only observes the decision, so recorded decisions still replay exactly.
+    const trace = options.onTrace ? { rootMoves: [], shortlist: [], iterations: [] } : null;
 
     function finish(action) {
       if (options.onDecision) {
@@ -73,6 +75,7 @@
           }
         });
       }
+      if (trace) options.onTrace(trace);
       return action;
     }
 
@@ -131,12 +134,13 @@
 
     function search(position, depth, alpha, beta, ply) {
       const outcome = terminal(position, ply);
-      if (outcome !== null) return { complete: true, score: outcome };
+      if (outcome !== null) return { complete: true, score: outcome, line: [] };
       if (expired()) return { complete: false };
       if (depth === 0) {
         return {
           complete: true,
-          score: scorePosition(position)
+          score: scorePosition(position),
+          line: []
         };
       }
       const key = depth + ":" + ply + ":" + JSON.stringify(position);
@@ -144,10 +148,10 @@
       const originalBeta = beta;
       const cached = table.get(key);
       if (cached) {
-        if (cached.flag === "exact") return { complete: true, score: cached.score };
+        if (cached.flag === "exact") return { complete: true, score: cached.score, line: cached.line };
         if (cached.flag === "lower") alpha = Math.max(alpha, cached.score);
         else beta = Math.min(beta, cached.score);
-        if (alpha >= beta) return { complete: true, score: cached.score };
+        if (alpha >= beta) return { complete: true, score: cached.score, line: cached.line };
       }
       nodes += 1;
       if (options.checkImmediateWins) {
@@ -155,7 +159,8 @@
         if (winningAction) {
           return {
             complete: true,
-            score: position.turn === player ? WIN_SCORE - ply - 1 : -WIN_SCORE + ply + 1
+            score: position.turn === player ? WIN_SCORE - ply - 1 : -WIN_SCORE + ply + 1,
+            line: [winningAction]
           };
         }
       }
@@ -163,264 +168,308 @@
       if (!moves.length) {
         return {
           complete: true,
-          score: scorePosition(position)
+          score: scorePosition(position),
+          line: []
         };
       }
       const maximizing = position.turn === player;
       let best = maximizing ? -Infinity : Infinity;
+      let line = [];
       for (const move of moves.slice(0, width)) {
         const result = search(move.state, depth - 1, alpha, beta, ply + 1);
         if (!result.complete) return result;
-        best = maximizing ? Math.max(best, result.score) : Math.min(best, result.score);
+        if (maximizing ? result.score > best : result.score < best) {
+          best = result.score;
+          line = [move.action].concat(result.line);
+        }
         if (maximizing) alpha = Math.max(alpha, best);
         else beta = Math.min(beta, best);
         if (alpha >= beta) break;
       }
       table.set(key, {
         score: best,
+        line: line,
         flag: best <= originalAlpha ? "upper" : best >= originalBeta ? "lower" : "exact"
       });
-      return { complete: true, score: best };
+      return { complete: true, score: best, line: line };
     }
 
-    if (options.checkImmediateWins) {
-      const winningAction = Shared.findImmediateWinningAction(state, player);
-      if (winningAction) {
+    // Scores each action separately, giving every one the same node limit and a full search window.
+    function compareActions(actions) {
+      return actions.map(function (action) {
+        const next = Game.cloneState(state);
+        const applied = Game.applyAction(next, action, player);
+        if (!applied.valid) throw new Error("Cannot compare an illegal move: " + applied.reason);
+        table.clear();
+        nodes = 0;
+        const depths = [];
+        for (let depth = 2; depth <= maxDepth; depth += 1) {
+          const result = search(next, depth - 1, -Infinity, Infinity, 1);
+          if (!result.complete) break;
+          depths.push({ depth: depth, score: result.score, line: result.line });
+          if (Math.abs(result.score) > WIN_SCORE - 100) break;
+        }
+        return { action: action, depths: depths, nodes: nodes };
+      });
+    }
+
+    function choose() {
+      if (options.checkImmediateWins) {
+        const winningAction = Shared.findImmediateWinningAction(state, player);
+        if (winningAction) {
+          decisionReason = "immediate-win";
+          tacticalOverride = "immediate-win";
+          return finish(winningAction);
+        }
+      }
+      const rootMoves = ranked(state, player, 1);
+      if (!rootMoves.length) {
+        decisionReason = "no-legal-action";
+        return finish(null);
+      }
+      if (options.onDecision) {
+        rootMoveRanks = rootMoves.map(function (move) { return JSON.stringify(move.action); });
+      }
+      if (trace) {
+        trace.rootMoves = rootMoves.map(function (move) {
+          return { action: move.action, score: move.neuralScore };
+        });
+      }
+      if (terminal(rootMoves[0].state, 1) === WIN_SCORE - 1) {
         decisionReason = "immediate-win";
         tacticalOverride = "immediate-win";
-        return finish(winningAction);
+        return finish(rootMoves[0].action);
       }
-    }
-    const rootMoves = ranked(state, player, 1);
-    if (!rootMoves.length) {
-      decisionReason = "no-legal-action";
-      return finish(null);
-    }
-    if (options.onDecision) {
-      rootMoveRanks = rootMoves.map(function (move) { return JSON.stringify(move.action); });
-    }
-    if (terminal(rootMoves[0].state, 1) === WIN_SCORE - 1) {
-      decisionReason = "immediate-win";
-      tacticalOverride = "immediate-win";
-      return finish(rootMoves[0].action);
-    }
-    const selected = rootMoves.slice(0, rootWidth);
-    let bestAction = selected[0].action;
-    const safety = new Map();
-    const forcingAnalyses = new Map();
-    const verifiedAttacks = new Map();
-    function isSafe(move) {
-      const key = JSON.stringify(move.action);
-      if (safety.has(key)) return safety.get(key);
-      const outcome = terminal(move.state, 1);
-      const safe = outcome === null
-        ? !Shared.findImmediateWinningAction(move.state, move.state.turn)
-        : outcome >= 0;
-      safety.set(key, safe);
-      return safe;
-    }
+      const selected = rootMoves.slice(0, rootWidth);
+      let bestAction = selected[0].action;
+      const safety = new Map();
+      const forcingAnalyses = new Map();
+      const verifiedAttacks = new Map();
+      function isSafe(move) {
+        const key = JSON.stringify(move.action);
+        if (safety.has(key)) return safety.get(key);
+        const outcome = terminal(move.state, 1);
+        const safe = outcome === null
+          ? !Shared.findImmediateWinningAction(move.state, move.state.turn)
+          : outcome >= 0;
+        safety.set(key, safe);
+        return safe;
+      }
 
-    function analyzeThreat(position) {
-      const key = JSON.stringify(position);
-      if (!forcingAnalyses.has(key)) {
-        forcingAnalyses.set(key, Shared.analyzeForcingWinningAction(position, position.turn, 16));
+      function analyzeThreat(position) {
+        const key = JSON.stringify(position);
+        if (!forcingAnalyses.has(key)) {
+          forcingAnalyses.set(key, Shared.analyzeForcingWinningAction(position, position.turn, 16));
+        }
+        return forcingAnalyses.get(key);
       }
-      return forcingAnalyses.get(key);
-    }
 
-    function isForcingAttack(position, attack) {
-      const key = JSON.stringify([position, attack]);
-      if (verifiedAttacks.has(key)) return verifiedAttacks.get(key);
-      let forcing = false;
-      if (Game.validateAction(position, attack, position.turn).valid) {
-        const trial = Game.cloneState(position);
-        const applied = Game.applyAction(trial, attack, position.turn);
-        if (!applied.valid) throw new Error("Validated attack became invalid: " + applied.reason);
-        forcing = trial.winner === position.turn ||
-          (!trial.result && Shared.hasUnavoidableImmediateWin(trial, position.turn));
+      function isForcingAttack(position, attack) {
+        const key = JSON.stringify([position, attack]);
+        if (verifiedAttacks.has(key)) return verifiedAttacks.get(key);
+        let forcing = false;
+        if (Game.validateAction(position, attack, position.turn).valid) {
+          const trial = Game.cloneState(position);
+          const applied = Game.applyAction(trial, attack, position.turn);
+          if (!applied.valid) throw new Error("Validated attack became invalid: " + applied.reason);
+          forcing = trial.winner === position.turn ||
+            (!trial.result && Shared.hasUnavoidableImmediateWin(trial, position.turn));
+        }
+        verifiedAttacks.set(key, forcing);
+        return forcing;
       }
-      verifiedAttacks.set(key, forcing);
-      return forcing;
-    }
 
-    let knownSafe = null;
-    let addedDefense = null;
-    if (options.checkImmediateDefenses) {
-      const shortlistedDefense = selected.find(isSafe);
-      if (shortlistedDefense) {
-        knownSafe = shortlistedDefense;
-        if (bestAction !== shortlistedDefense.action) tacticalOverride = "immediate-defense";
-        bestAction = shortlistedDefense.action;
-      } else {
-        let defense = rootMoves.slice(rootWidth).find(isSafe);
-        if (!defense) {
-          const seen = new Set(rootMoves.map(function (move) {
-            return JSON.stringify(move.action);
-          }));
-          const actions = Shared.generateCandidates(state, player, random, true);
-          for (const action of actions) {
-            if (seen.has(JSON.stringify(action))) continue;
-            const trial = Game.cloneState(state);
-            const result = Game.applyAction(trial, action, player);
-            if (!result.valid) throw new Error("Generated invalid defense: " + result.reason);
-            const move = { action: action, state: trial };
-            if (isSafe(move)) {
-              defense = move;
-              break;
-            }
-          }
-        }
-        if (defense) {
-          knownSafe = defense;
-          addedDefense = defense;
-          selected[selected.length - 1] = defense;
-          bestAction = defense.action;
-          tacticalOverride = "immediate-defense";
-        }
-      }
-    }
-    for (let depth = 2; depth <= maxDepth; depth += 1) {
-      let alpha = -Infinity;
-      let iterationAction = null;
-      let complete = true;
-      for (const move of selected) {
-        const result = search(move.state, depth - 1, alpha, Infinity, 1);
-        if (!result.complete) {
-          complete = false;
-          break;
-        }
-        if (result.score > alpha) {
-          alpha = result.score;
-          iterationAction = move.action;
-        }
-      }
-      if (!complete) break;
-      bestAction = iterationAction;
-      tacticalOverride = addedDefense && iterationAction === addedDefense.action
-        ? "immediate-defense" : null;
-      completedDepth = depth;
-    }
-    const candidates = selected.concat(rootMoves);
-    let best = candidates.find(function (move) { return move.action === bestAction; });
-    if (options.checkImmediateDefenses && best && !isSafe(best) && knownSafe) {
-      best = knownSafe;
-      bestAction = best.action;
-      decisionReason = "immediate-defense";
-      tacticalOverride = "immediate-defense";
-    }
-    if (options.checkImmediateDefenses && best) {
-      immediateSafety = isSafe(best) ? "safe" : "unsafe";
-    }
-    if (options.checkForcingThreats) {
-      const safe = best && !best.state.result ? isSafe(best) : false;
-      if (best && !best.state.result && immediateSafety === "unknown") {
-        immediateSafety = safe ? "safe" : "unsafe";
-      }
-      if (safe && (forcingThreat = analyzeThreat(best.state)).status === "confirmed") {
-        threatChecks.push({ action: best.action, result: forcingThreat });
-        const attack = forcingThreat.attack;
-        const legal = Shared.generateCandidates(state, player, random, true);
-        const ordered = legal.filter(function (action) { return action.type === "move"; })
-          .concat(legal.filter(function (action) { return action.type === "place"; }));
-        const hypothetical = Game.cloneState(state);
-        hypothetical.turn = best.state.turn;
-        const immediateThreat = Shared.findImmediateWinningAction(hypothetical, hypothetical.turn);
-        const threatCells = immediateThreat && immediateThreat.pieceId && immediateThreat.anchor
-          ? new Set(Game.translateCells(
-            immediateThreat.anchor, Game.getDefinition(immediateThreat.pieceId), immediateThreat.orientation
-          ))
-          : new Set();
-        const targeted = ordered.filter(function (action) {
-          return Game.translateCells(action.anchor, Game.getDefinition(action.pieceId), action.orientation)
-            .some(function (cell) { return threatCells.has(cell); });
-        });
-
-        function diversify(moves) {
-          const first = [];
-          const rest = [];
-          const groups = new Set();
-          moves.forEach(function (move) {
-            const action = move.action;
-            const key = [action.pieceId, action.anchor.q, action.anchor.r].join(":");
-            if (groups.has(key)) rest.push(move);
-            else {
-              groups.add(key);
-              first.push(move);
-            }
-          });
-          return first.concat(rest);
-        }
-
-        const sources = [
-          diversify(targeted.map(function (action) { return { action: action }; })),
-          diversify(candidates),
-          diversify(ordered.map(function (action) { return { action: action }; }))
-        ];
-        const offsets = [0, 0, 0];
-        const seen = new Set([JSON.stringify(best.action)]);
-        let considered = 0;
-        let analyzed = 0;
-        while (considered < 64) {
-          let move = null;
-          for (let source = 0; source < sources.length; source += 1) {
-            const index = (considered + source) % sources.length;
-            while (offsets[index] < sources[index].length) {
-              const candidate = sources[index][offsets[index]++];
-              if (!seen.has(JSON.stringify(candidate.action))) {
-                move = candidate;
+      let knownSafe = null;
+      let addedDefense = null;
+      if (options.checkImmediateDefenses) {
+        const shortlistedDefense = selected.find(isSafe);
+        if (shortlistedDefense) {
+          knownSafe = shortlistedDefense;
+          if (bestAction !== shortlistedDefense.action) tacticalOverride = "immediate-defense";
+          bestAction = shortlistedDefense.action;
+        } else {
+          let defense = rootMoves.slice(rootWidth).find(isSafe);
+          if (!defense) {
+            const seen = new Set(rootMoves.map(function (move) {
+              return JSON.stringify(move.action);
+            }));
+            const actions = Shared.generateCandidates(state, player, random, true);
+            for (const action of actions) {
+              if (seen.has(JSON.stringify(action))) continue;
+              const trial = Game.cloneState(state);
+              const result = Game.applyAction(trial, action, player);
+              if (!result.valid) throw new Error("Generated invalid defense: " + result.reason);
+              const move = { action: action, state: trial };
+              if (isSafe(move)) {
+                defense = move;
                 break;
               }
             }
-            if (move) break;
           }
-          if (!move) break;
-          const key = JSON.stringify(move.action);
-          seen.add(key);
-          considered += 1;
-          if (!move.state) {
-            const trial = Game.cloneState(state);
-            const applied = Game.applyAction(trial, move.action, player);
-            if (!applied.valid) throw new Error("Generated invalid alternative: " + applied.reason);
-            move.state = trial;
-          }
-          if (!isSafe(move)) continue;
-          if (move.state.result) {
-            decisionReason = "avoided-confirmed-fork";
-            tacticalOverride = "avoided-confirmed-fork";
-            immediateSafety = "safe";
-            forcingThreat = { status: "not-checked", checked: 0, total: 0, attack: null };
-            return finish(move.action);
-          }
-          if (isForcingAttack(move.state, attack)) {
-            threatChecks.push({
-              action: move.action,
-              result: { status: "confirmed", attack: attack, checked: 1, total: null }
-            });
-            continue;
-          }
-          if (analyzed >= 8) break;
-          analyzed += 1;
-          const alternative = analyzeThreat(move.state);
-          threatChecks.push({ action: move.action, result: alternative });
-          if (alternative.status !== "confirmed") {
-            decisionReason = "avoided-confirmed-fork";
-            tacticalOverride = "avoided-confirmed-fork";
-            immediateSafety = "safe";
-            forcingThreat = alternative;
-            return finish(move.action);
+          if (defense) {
+            knownSafe = defense;
+            addedDefense = defense;
+            selected[selected.length - 1] = defense;
+            bestAction = defense.action;
+            tacticalOverride = "immediate-defense";
           }
         }
-        decisionReason = "confirmed-fork-no-alternative";
-      } else if (best && !best.state.result && forcingThreat.status !== "not-checked") {
-        threatChecks.push({ action: best.action, result: forcingThreat });
       }
+      if (trace) trace.shortlist = selected.map(function (move) { return move.action; });
+      for (let depth = 2; depth <= maxDepth; depth += 1) {
+        const scores = [];
+        let alpha = -Infinity;
+        let iterationAction = null;
+        let complete = true;
+        for (const move of selected) {
+          const result = search(move.state, depth - 1, alpha, Infinity, 1);
+          if (!result.complete) {
+            complete = false;
+            break;
+          }
+          // A move that doesn't beat an earlier one is only known to score no higher than this.
+          scores.push({ action: move.action, score: result.score, exact: result.score > alpha });
+          if (result.score > alpha) {
+            alpha = result.score;
+            iterationAction = move.action;
+          }
+        }
+        if (!complete) break;
+        if (trace) trace.iterations.push({ depth: depth, scores: scores });
+        bestAction = iterationAction;
+        tacticalOverride = addedDefense && iterationAction === addedDefense.action
+          ? "immediate-defense" : null;
+        completedDepth = depth;
+      }
+      const candidates = selected.concat(rootMoves);
+      let best = candidates.find(function (move) { return move.action === bestAction; });
+      if (options.checkImmediateDefenses && best && !isSafe(best) && knownSafe) {
+        best = knownSafe;
+        bestAction = best.action;
+        decisionReason = "immediate-defense";
+        tacticalOverride = "immediate-defense";
+      }
+      if (options.checkImmediateDefenses && best) {
+        immediateSafety = isSafe(best) ? "safe" : "unsafe";
+      }
+      if (options.checkForcingThreats) {
+        const safe = best && !best.state.result ? isSafe(best) : false;
+        if (best && !best.state.result && immediateSafety === "unknown") {
+          immediateSafety = safe ? "safe" : "unsafe";
+        }
+        if (safe && (forcingThreat = analyzeThreat(best.state)).status === "confirmed") {
+          threatChecks.push({ action: best.action, result: forcingThreat });
+          const attack = forcingThreat.attack;
+          const legal = Shared.generateCandidates(state, player, random, true);
+          const ordered = legal.filter(function (action) { return action.type === "move"; })
+            .concat(legal.filter(function (action) { return action.type === "place"; }));
+          const hypothetical = Game.cloneState(state);
+          hypothetical.turn = best.state.turn;
+          const immediateThreat = Shared.findImmediateWinningAction(hypothetical, hypothetical.turn);
+          const threatCells = immediateThreat && immediateThreat.pieceId && immediateThreat.anchor
+            ? new Set(Game.translateCells(
+              immediateThreat.anchor, Game.getDefinition(immediateThreat.pieceId), immediateThreat.orientation
+            ))
+            : new Set();
+          const targeted = ordered.filter(function (action) {
+            return Game.translateCells(action.anchor, Game.getDefinition(action.pieceId), action.orientation)
+              .some(function (cell) { return threatCells.has(cell); });
+          });
+
+          function diversify(moves) {
+            const first = [];
+            const rest = [];
+            const groups = new Set();
+            moves.forEach(function (move) {
+              const action = move.action;
+              const key = [action.pieceId, action.anchor.q, action.anchor.r].join(":");
+              if (groups.has(key)) rest.push(move);
+              else {
+                groups.add(key);
+                first.push(move);
+              }
+            });
+            return first.concat(rest);
+          }
+
+          const sources = [
+            diversify(targeted.map(function (action) { return { action: action }; })),
+            diversify(candidates),
+            diversify(ordered.map(function (action) { return { action: action }; }))
+          ];
+          const offsets = [0, 0, 0];
+          const seen = new Set([JSON.stringify(best.action)]);
+          let considered = 0;
+          let analyzed = 0;
+          while (considered < 64) {
+            let move = null;
+            for (let source = 0; source < sources.length; source += 1) {
+              const index = (considered + source) % sources.length;
+              while (offsets[index] < sources[index].length) {
+                const candidate = sources[index][offsets[index]++];
+                if (!seen.has(JSON.stringify(candidate.action))) {
+                  move = candidate;
+                  break;
+                }
+              }
+              if (move) break;
+            }
+            if (!move) break;
+            const key = JSON.stringify(move.action);
+            seen.add(key);
+            considered += 1;
+            if (!move.state) {
+              const trial = Game.cloneState(state);
+              const applied = Game.applyAction(trial, move.action, player);
+              if (!applied.valid) throw new Error("Generated invalid alternative: " + applied.reason);
+              move.state = trial;
+            }
+            if (!isSafe(move)) continue;
+            if (move.state.result) {
+              decisionReason = "avoided-confirmed-fork";
+              tacticalOverride = "avoided-confirmed-fork";
+              immediateSafety = "safe";
+              forcingThreat = { status: "not-checked", checked: 0, total: 0, attack: null };
+              return finish(move.action);
+            }
+            if (isForcingAttack(move.state, attack)) {
+              threatChecks.push({
+                action: move.action,
+                result: { status: "confirmed", attack: attack, checked: 1, total: null }
+              });
+              continue;
+            }
+            if (analyzed >= 8) break;
+            analyzed += 1;
+            const alternative = analyzeThreat(move.state);
+            threatChecks.push({ action: move.action, result: alternative });
+            if (alternative.status !== "confirmed") {
+              decisionReason = "avoided-confirmed-fork";
+              tacticalOverride = "avoided-confirmed-fork";
+              immediateSafety = "safe";
+              forcingThreat = alternative;
+              return finish(move.action);
+            }
+          }
+          decisionReason = "confirmed-fork-no-alternative";
+        } else if (best && !best.state.result && forcingThreat.status !== "not-checked") {
+          threatChecks.push({ action: best.action, result: forcingThreat });
+        }
+      }
+      return finish(bestAction);
     }
-    return finish(bestAction);
+
+    return { choose: choose, compareActions: compareActions };
   }
 
   return {
     id: "connection-neural-search-1",
     name: "Neural-guided alpha-beta search",
-    chooseAction: chooseAction
+    chooseAction: function (state, player, options) {
+      return createSearch(state, player, options).choose();
+    },
+    compareActions: function (state, player, actions, options) {
+      return createSearch(state, player, options).compareActions(actions);
+    }
   };
 });

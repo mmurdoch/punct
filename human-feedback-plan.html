@@ -171,6 +171,7 @@
     </div>
     <nav aria-label="Plan contents">
       <a href="#status">Status</a>
+      <a href="#findings">Findings</a>
       <a href="#dashboard">Dashboard</a>
       <a href="#review">Review</a>
       <a href="#analysis">Analysis</a>
@@ -193,15 +194,19 @@
 
     <section id="status" aria-labelledby="status-title">
       <div class="kicker">Implementation status</div>
-      <h2 id="status-title">Phases 1 and 2 are built</h2>
-      <p class="copy">Open AI comparison, then Human feedback, to use them. Phases 3 to 5 have not been started. The mockups below show the original design, so they differ from the app where listed here.</p>
+      <h2 id="status-title">Phases 1 to 3 are built</h2>
+      <p class="copy">Open AI comparison, then Human feedback, to use them. Phases 4 and 5 have not been started. <a href="#findings">See what the first analyses found.</a> The mockups below show the original design, so they differ from the app where listed here.</p>
       <h3 class="rule">Not possible as planned</h3>
       <ul class="copy notes">
         <li><b>Numbered games and tuning runs.</b> The mockups use names like "Tuning #18" and "Game #142". Saved games and runs have no such numbers, so the app shows when each one started, plus the candidate, pair and game.</li>
         <li><b>Named AI models.</b> Models have no version names. The app shows a short code calculated from the model's weights and labels the one that matches the current Best AI. Moves without a recorded model show "Not recorded".</li>
         <li><b>AI moves in shared game states.</b> The compact game-state format doesn't say who played each move, so loading one treats every move as human and leaves it out of the queue. Full records keep this information.</li>
         <li><b>Counting older copies once.</b> Copies made by loading a full record are now linked to their original. Copies loaded before this change have no link, so a mark on both the copy and the original counts twice. Exported tuning games are not affected.</li>
-        <li><b>Decision details for every move.</b> Older games may have no record of how the AI chose a move. These moves can still be reviewed, but the details stay blank until Phase 3 can analyse them.</li>
+        <li><b>Decision details for every move.</b> Older games may have no record of how the AI chose a move. These moves can still be reviewed and both moves compared, but the reason the AI missed yours stays unknown.</li>
+        <li><b>Replaying every decision on the server.</b> The AI's random sampling depends on the JavaScript engine, so moves played in a browser only repeat exactly in that kind of browser. The page replays them for you. A different browser may not reproduce them.</li>
+        <li><b>Replaying after the AI changes.</b> A replay counts only if it matches the record exactly. The current code still reproduces the previous AI version from its recorded settings, but a later change could end that. Those moves would then show no cause.</li>
+        <li><b>A 10,000-position search for each move.</b> The mockup's budget took far too long. Each move now gets three smaller searches with limits of 1,000, 1,500 and 3,000 positions, which takes about a minute in all.</li>
+        <li><b>Scores from −1 to +1.</b> The AI's scores have no fixed range, so the app shows them unscaled, one per search.</li>
       </ul>
       <h3 class="rule">Decided during implementation</h3>
       <ul class="copy notes">
@@ -211,8 +216,41 @@
         <li><b>Preferred moves need a Questionable assessment.</b> Choosing a preferred move sets the assessment to Questionable. Saving as Good or Unsure drops it.</li>
         <li><b>Changing a mark after review.</b> If you change the assessment on a board after reviewing the move, it returns to the queue with its preferred move kept.</li>
         <li><b>Review layout.</b> The reserve and rotation controls sit above the board, so you can choose and place a piece without scrolling back and forth.</li>
-        <li><b>Deeper analysis.</b> The review page leaves this control out until Phase 3 can run it.</li>
+        <li><b>When analysis runs.</b> Reviewed moves with a preferred move are analysed automatically, one at a time, even while tuning runs. A new Best AI doesn't start everything again, because tuning can promote models often. Older results are labelled and can be repeated.</li>
+        <li><b>Proof comes before scores.</b> The deeper search uses the same scoring that ranked your move low, so scores alone are called weak evidence. Wins and losses checked against every legal reply decide the verdict first.</li>
+        <li><b>The current AI is checked too.</b> Best AI gained new strategy rules after most of these games, so each analysis also shows what it plays in the same position now.</li>
       </ul>
+    </section>
+
+    <section id="findings" aria-labelledby="findings-title">
+      <div class="kicker">Findings / 26 December 2026</div>
+      <h2 id="findings-title">Ranking is the main problem, not the search</h2>
+      <p class="copy">These come from the first 24 assessed moves: 17 with a preferred move, 6 marked Good and 1 Unsure. All 17 decisions were replayed exactly, 16 on the server and 1 in the browser.</p>
+      <div class="scroll" role="region" aria-label="Where preferred moves dropped out" tabindex="0">
+        <table>
+          <thead><tr><th>Where your move dropped out</th><th>Moves</th><th>What it means</th></tr></thead>
+          <tbody>
+            <tr><td>Never sampled</td><td>11</td><td>The AI looks at 700 of roughly 1,200 to 5,200 legal moves.</td></tr>
+            <tr><td>Ranked too low</td><td>6</td><td>Only the top four are searched.</td></tr>
+            <tr><td>Rejected by the search or a tactical check</td><td>0</td><td>None of your moves got far enough to be searched.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul class="copy notes">
+        <li><b>Sampling more moves wouldn't be enough.</b> Of the 11 that were never sampled, only 1 would have ranked in the top four. Across all 17 the middle rank was 36th, and 5 were in the top ten.</li>
+        <li><b>The AI can miss a forced win.</b> One of your moves, Black 32 (candidate 11, game 2), wins against every legal reply. Two more beat the eight strongest replies, which is likely but not proven. The AI has a check for forced wins by its opponent, but none for its own.</li>
+        <li><b>Connecting to the edge is the common theme.</b> 10 of the 17 explanations mention joining a line to the edge of the board.</li>
+        <li><b>Two preferred moves are worth another look.</b> Black 32 (candidate 8, game 1) lets White win at once, which the AI's move avoided. Black 20 (candidate 1, game 1) was meant to stop White's win, but White wins after either move.</li>
+        <li><b>The newer AI hasn't fixed this.</b> It doesn't usually play any of the 17 preferred moves, and usually repeats the original move in 2 positions.</li>
+      </ul>
+      <p class="copy" style="margin-top:14px"><b>How far to trust this.</b> The deeper search supported your move 6 times, the AI's 6 times and was inconclusive 5 times, but 7 of those 12 verdicts rest only on the AI's own scoring. The moves come from 6 games, 5 of them from one tuning run, and were chosen because they looked wrong. They show where to look, not how often the AI goes wrong.</p>
+      <div class="note">
+        <strong>Suggested order before Phase 4.</strong>
+        First, let the AI look for its own forced wins. It is a small, testable change that doesn't depend on more feedback.
+        Next, test sampling every legal move together with a longer shortlist, since neither helps much alone.
+        Then train the ranking once there are about 50 preferred moves. Leave out moves the analysis shows are losing.
+        Test each change in colour-swapped matches before it replaces Best AI.
+      </div>
     </section>
 
     <section id="dashboard" aria-labelledby="dashboard-title">
@@ -580,12 +618,12 @@
         </div>
       </article>
       <article class="phase">
-        <div><div class="kicker">Phase 3</div><h3>Decision analysis</h3></div>
+        <div><div class="kicker">Phase 3</div><h3>Decision analysis</h3><span class="pill">✓ Built</span></div>
         <div>
           <ul>
             <li>Replay compatible recorded decisions and trace sampling, ranking, search and tactical overrides. Explain gaps in older records.</li>
             <li>Offer a deeper comparison of both moves, including likely replies and tactical threats. Summarise recurring causes across reviews.</li>
-            <li>Use the first 20–30 examples to decide which problems call for better search, tactical checks or evaluation.</li>
+            <li>Use the first 20–30 examples to decide which problems call for better search, tactical checks or evaluation. <a href="#findings">Findings and suggested order.</a></li>
           </ul>
           <p><b>Done when:</b> reviewers can distinguish evidence from a replay, a new analysis and an unknown cause.</p>
         </div>

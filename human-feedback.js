@@ -3,18 +3,22 @@
 
   const Storage = window.PunctStorage;
   const Feedback = window.PunctFeedback;
+  const Replay = window.PunctReplay;
   const PAGE_SIZE = 20;
+  const ANALYSIS_POLL_MS = 5000;
+  const replayed = new Set();
   const byId = function (id) { return document.getElementById(id); };
   const tabs = ["player-tuning", "human-feedback"].map(function (id) {
     return { id: id, tab: byId("tab-" + id), panel: byId("panel-" + id) };
   });
   const filterInputs = {};
-  ["status", "game", "model", "candidate", "phase", "player", "reason"].forEach(function (name) {
+  ["status", "game", "model", "candidate", "phase", "player", "reason", "finding"].forEach(function (name) {
     filterInputs[name] = byId("feedback-filter-" + name);
   });
   let items = [];
   let page = 0;
   let loadSequence = 0;
+  let refreshTimer = null;
 
   function selectTab(id, focus) {
     tabs.forEach(function (entry) {
@@ -127,6 +131,55 @@
     renderBars(byId("feedback-phases"), summary.phases, summary.questionable);
   }
 
+  function renderAnalysis() {
+    const analysis = Feedback.summarize(items).analysis;
+    byId("feedback-analysis").hidden = !analysis.eligible;
+    if (!analysis.eligible) return;
+    const waiting = analysis.eligible - analysis.done - analysis.failed;
+    byId("feedback-analysis-status").textContent = (waiting
+      ? "Analyzed " + analysis.done + " of " + analysis.eligible + " moves. The rest run in the background, about a minute each."
+      : "Analyzed " + plural(analysis.done, "reviewed move") + " with a preferred move.") +
+      (analysis.failed ? " " + plural(analysis.failed, "analysis").replace("analysiss", "analyses") + " failed." : "") +
+      (analysis.outdated ? " " + analysis.outdated + " used an earlier Best AI." : "");
+    const repeat = analysis.failed + analysis.outdated;
+    byId("feedback-analyze").hidden = !repeat;
+    byId("feedback-analyze").textContent = "Analyze " + plural(repeat, "move") + " again";
+    byId("feedback-analysis-results").hidden = !analysis.done;
+    renderBars(byId("feedback-causes"), analysis.causes, analysis.done);
+    renderBars(byId("feedback-verdicts"), analysis.verdicts, analysis.done);
+    const findings = [];
+    if (analysis.unsampled) {
+      findings.push("If the AI had sampled " + (analysis.unsampled === 1 ? "the move it missed" : "all " +
+        analysis.unsampled + " moves it missed") + ", " + analysis.unsampledShortlist +
+        " would have ranked high enough to be searched.");
+    }
+    if (analysis.missedWins) {
+      findings.push(plural(analysis.missedWins, "preferred move") + (analysis.missedWins === 1 ? " forces" : " force") +
+        " a win that the AI missed.");
+    }
+    if (analysis.scoringOnly) {
+      findings.push(analysis.scoringOnly + " of the " + analysis.decided + " results that favor a move rest only on the AI's own scoring, which is weak evidence.");
+    }
+    findings.push("The current Best AI usually plays your move in " + analysis.nowPreferred + " of these positions and repeats the original move in " +
+      analysis.nowPlayed + ".");
+    byId("feedback-findings").replaceChildren();
+    findings.forEach(function (text) { byId("feedback-findings").appendChild(element("li", "", text)); });
+  }
+
+  function watchAnalysis() {
+    window.clearTimeout(refreshTimer);
+    if (items.some(function (item) {
+      return item.analysis && ["waiting", "running"].includes(item.analysis.status);
+    })) refreshTimer = window.setTimeout(load, ANALYSIS_POLL_MS);
+    items.forEach(function (item) {
+      if (!item.analysis || !item.analysis.needsBrowser || replayed.has(item.id)) return;
+      replayed.add(item.id);
+      Replay.run(item.id).then(load).catch(function (error) {
+        byId("feedback-status").textContent = "A decision could not be repeated: " + error.message;
+      });
+    });
+  }
+
   function reviewUrl(filters, id) {
     const params = new URLSearchParams(filters);
     if (id) params.set("id", id);
@@ -156,7 +209,11 @@
     const status = element("td");
     status.appendChild(element("span", "feedback-pill" + (item.status === "reviewed" ? "" : " feedback-pill-open"),
       item.status === "reviewed" ? "Reviewed" : "Needs review"));
-    if (item.hasAlternative) status.appendChild(element("small", "", "Preferred move saved"));
+    if (item.analysis && item.analysis.status === "done") {
+      status.appendChild(element("small", "", Feedback.VERDICTS.find(function (verdict) {
+        return verdict.id === item.analysis.favors;
+      }).label));
+    } else if (item.hasAlternative) status.appendChild(element("small", "", "Preferred move saved"));
     row.appendChild(status);
     const action = element("td");
     const link = element("a", "", item.status === "reviewed" ? "Open" : "Review");
@@ -213,7 +270,9 @@
       byId("feedback-status").textContent = "";
       updateFilterOptions();
       renderSummary();
+      renderAnalysis();
       renderQueue();
+      watchAnalysis();
     } catch (error) {
       if (sequence !== loadSequence) return;
       byId("feedback-status").textContent = "Your feedback could not be loaded: " + error.message;
@@ -247,6 +306,18 @@
   setOptions("reason", [{ value: "", label: "All reasons" }].concat(Feedback.REASONS.map(function (reason) {
     return { value: reason, label: reason };
   }), [{ value: "none", label: "No reason given" }, { value: "other", label: "Other" }]));
+  setOptions("finding", [{ value: "", label: "Any result" }].concat(
+    Feedback.CAUSES.concat(Feedback.VERDICTS).map(function (entry) { return { value: entry.id, label: entry.label }; })
+  ));
+  byId("feedback-analyze").addEventListener("click", async function () {
+    try {
+      await Storage.request("/feedback/analyze", { method: "POST" });
+      replayed.clear();
+      await load();
+    } catch (error) {
+      byId("feedback-analysis-status").textContent = "The analysis could not start: " + error.message;
+    }
+  });
   Object.keys(filterInputs).forEach(function (name) {
     filterInputs[name].addEventListener("change", function () {
       page = 0;

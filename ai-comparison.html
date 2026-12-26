@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f3efe8">
   <title>PÜNCT — AI comparison</title>
-  <link rel="stylesheet" href="styles.css?v=feedback-1">
+  <link rel="stylesheet" href="styles.css?v=analysis-1">
   <script defer src="storage.js"></script>
   <script defer src="game.js"></script>
   <script defer src="feedback.js"></script>
   <script defer src="comparison.js?v=best-ai-tuning-3"></script>
+  <script defer src="decision-replay.js"></script>
   <script defer src="human-feedback.js"></script>
 </head>
 <body>
@@ -111,6 +112,7 @@
           <label><span class="field-label">Stage</span><select class="select-input" id="feedback-filter-phase"></select></label>
           <label><span class="field-label">Color</span><select class="select-input" id="feedback-filter-player"></select></label>
           <label><span class="field-label">Reason</span><select class="select-input" id="feedback-filter-reason"></select></label>
+          <label><span class="field-label">Analysis</span><select class="select-input" id="feedback-filter-finding"></select></label>
           <button class="button button-quiet" id="feedback-clear" type="button">Clear filters</button>
         </div>
         <div class="feedback-table-wrap" id="feedback-table-wrap" tabindex="0" role="region" aria-label="Marked moves">
@@ -126,6 +128,21 @@
           <button class="button button-quiet" id="feedback-next-page" type="button">Next</button>
         </div>
         <p class="feedback-note" id="feedback-ignored" hidden></p>
+      </section>
+
+      <section class="comparison-panel" id="feedback-analysis" aria-labelledby="feedback-analysis-title" hidden>
+        <div class="feedback-queue-heading">
+          <h2 id="feedback-analysis-title">Why the AI missed your moves</h2>
+          <button class="button button-quiet" id="feedback-analyze" type="button" hidden></button>
+        </div>
+        <p class="feedback-copy" id="feedback-analysis-status" role="status"></p>
+        <div id="feedback-analysis-results" hidden>
+          <div class="feedback-concerns">
+            <div><h3>Where your move dropped out</h3><div id="feedback-causes"></div></div>
+            <div><h3>What a deeper search found</h3><div id="feedback-verdicts"></div></div>
+          </div>
+          <ul class="feedback-findings" id="feedback-findings"></ul>
+        </div>
       </section>
 
       <section class="comparison-panel" id="feedback-concerns" aria-labelledby="feedback-concerns-title" hidden>

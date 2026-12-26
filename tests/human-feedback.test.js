@@ -10,6 +10,8 @@ const { DatabaseSync } = require("node:sqlite");
 const test = require("node:test");
 const Game = require("../game.js");
 const Feedback = require("../feedback.js");
+const Shared = require("../computer-players/shared.js");
+const LosingGame = require("./fixtures/losing-game.js");
 
 const PLACEMENTS = [
   { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
@@ -19,11 +21,11 @@ const PLACEMENTS = [
 ];
 const LEGAL_ALTERNATIVE = { type: "place", pieceId: "B-triangle-0", anchor: { q: 4, r: -6 }, orientation: 0 };
 
-function gameRecord(id, extra) {
+function gameRecord(id, extra, placements) {
   return Object.assign({
     schemaVersion: 1, id: id, ruleset: "standard", mode: "human-ai", status: "in-progress",
     startedAt: "2026-01-02T00:00:00.000Z",
-    actions: PLACEMENTS.map(function (action, index) {
+    actions: (placements || PLACEMENTS).map(function (action, index) {
       return {
         ply: index + 1, player: index % 2 ? "black" : "white", controller: index % 2 ? "computer" : "human",
         type: action.type, pieceId: action.pieceId,
@@ -160,6 +162,55 @@ test("reviews update every copy of a mark, survive restarts, and resist stale ga
   await server.start();
   assert.deepEqual((await server.items()).items, []);
   assert.equal((await server.request("GET", route)).status, 404);
+});
+
+test("reviewed moves are analyzed in the background, and results follow the preferred move", {
+  timeout: 240000
+}, async function (context) {
+  const server = await createServer(context);
+  const record = gameRecord("game", null, LosingGame.ACTIONS);
+  record.actions[19].annotation = { questionable: true, note: "" };
+  await server.request("POST", "/records", { record: record });
+  const id = (await server.items()).items[0].id;
+  const route = "/feedback/" + id;
+  assert.equal((await server.items()).items[0].analysis, null, "unreviewed moves must not reveal an analysis");
+
+  async function waitForAnalysis() {
+    const deadline = Date.now() + 100000;
+    while (Date.now() < deadline) {
+      const detail = (await server.request("GET", route)).body;
+      assert.notEqual(detail.item.analysis.status, "failed", detail.analysisError);
+      if (detail.item.analysis.status === "done") return detail;
+      await new Promise(function (resolve) { setTimeout(resolve, 200); });
+    }
+    throw new Error("The analysis did not finish");
+  }
+
+  await server.request("PUT", route, { assessment: "questionable", alternative: LosingGame.PREFERRED });
+  await server.start();
+  const first = await waitForAnalysis();
+  assert.equal(first.analysis.decision.status, "unavailable", "this game has no recorded decision");
+  assert.equal(first.analysis.current.runs.length, 3);
+  assert.deepEqual(first.analysis.comparison.verdict, { favors: "neither", basis: "proven" });
+
+  const input = (await server.request("GET", route + "/replay")).body;
+  const replay = { status: "reproduced", cause: "ranked-low", rank: 9, rankIfSampled: 9, rootWidth: 4 };
+  assert.equal((await server.request("PUT", route + "/replay", { key: "stale", decision: replay })).status, 400);
+  assert.equal((await server.request("PUT", route + "/replay", { key: input.key, decision: replay })).status, 200);
+  assert.equal((await server.items()).items[0].analysis.cause, "ranked-low");
+
+  const position = Game.loadGameState(Game.createGameState(LosingGame.ACTIONS.slice(0, 19)));
+  const other = Shared.generateCandidates(position, "black", null, true).find(function (action) {
+    return action.pieceId !== LosingGame.PREFERRED.pieceId && action.pieceId !== LosingGame.ACTIONS[19].pieceId;
+  });
+  assert.equal((await server.request("PUT", route, { assessment: "questionable", alternative: other })).status, 200);
+  const changed = (await server.request("GET", route)).body;
+  assert.ok(["waiting", "running"].includes(changed.item.analysis.status), "the old result no longer applies");
+  assert.equal(changed.analysis, null);
+
+  await server.request("POST", route + "/reopen");
+  assert.equal((await server.items()).items[0].analysis, null);
+  assert.equal((await server.request("DELETE", route)).status, 200);
 });
 
 test("tuning marks saved before reviews existed keep their decision and can be reviewed", {

@@ -5,6 +5,8 @@
   const Board = window.PunctBoard;
   const Feedback = window.PunctFeedback;
   const Storage = window.PunctStorage;
+  const Replay = window.PunctReplay;
+  const ANALYSIS_POLL_MS = 3000;
   const byId = function (id) { return document.getElementById(id); };
   const params = new URLSearchParams(window.location.search);
   const filters = params.size ? Feedback.readFilters(params) : { status: "needs-review" };
@@ -21,6 +23,9 @@
   let savedForm = "";
   let busy = false;
   let loadSequence = 0;
+  let analysisTimer = null;
+  let shownReply = null;
+  const replayed = new Set();
 
   function playerName(player) { return player === "white" ? "White" : "Black"; }
 
@@ -86,6 +91,12 @@
         animation: animate ? animationFor(review.played, result) : null
       });
       status = own + " " + Board.describeAction(review.played, position) + ".";
+    } else if (view === "reply") {
+      const result = Feedback.resultOf(position, shownReply.action);
+      Board.draw(board, Feedback.resultOf(result, shownReply.reply), { highlightedPieceId: shownReply.reply.pieceId });
+      status = "After " + (shownReply.preferred ? "your move" : "the AI's move") + ", " +
+        playerName(result.turn) + (shownReply.wins ? "'s winning reply: " : "'s likely reply: ") +
+        Board.describeAction(shownReply.reply, result) + ".";
     } else if (view === "compare") {
       const alternatives = [{ action: review.played, kind: "ai", label: "AI move" }];
       if (alternative) alternatives.push({ action: alternative, kind: "preferred", label: "Your move" });
@@ -248,6 +259,160 @@
       : "This game doesn't have a record of how the AI chose this move.";
   }
 
+  function ordinal(number) {
+    const tens = number % 100;
+    const suffix = tens > 10 && tens < 14 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[number % 10] || "th";
+    return number + suffix;
+  }
+
+  function isWin(tactics) { return tactics.result === "wins" || tactics.result === "forced-win"; }
+
+  function verdictText(comparison) {
+    const verdict = comparison.verdict;
+    const preferred = comparison.alternative.tactics;
+    if (verdict.basis === "proven") {
+      if (verdict.favors === "preferred") {
+        return isWin(preferred) ? ["Your move forces a win", "The AI's move doesn't. This was checked against every legal reply."]
+          : ["Your move avoids a loss", "The AI's move lets the opponent win. This was checked against every legal reply."];
+      }
+      if (verdict.favors === "played") {
+        return isWin(comparison.played.tactics) ? ["The AI's move forces a win", "Your move doesn't. This was checked against every legal reply."]
+          : ["Your move lets the opponent win", "The AI's move avoids that. You may want to choose a different move."];
+      }
+      return isWin(preferred) ? ["Both moves win", "Either move is good enough here."]
+        : ["Both moves lose", "The opponent can win after either move."];
+    }
+    if (verdict.favors === "neither") {
+      return ["Inconclusive", "The searches didn't agree on a clearly better move."];
+    }
+    const winner = verdict.favors === "preferred" ? "your move" : "the AI's move";
+    return verdict.basis === "search"
+      ? ["A wider search favors " + winner, "It found a win or a loss within the replies it tried. Other replies weren't checked."]
+      : ["The AI's scoring favors " + (verdict.favors === "preferred" ? winner : "its own move"),
+        "This is weak evidence, because it uses the same scoring that chose the AI's move."];
+  }
+
+  function causeText(decision) {
+    if (decision.status !== "reproduced") return decision.reason;
+    const limit = " Only the top " + decision.rootWidth + " are searched.";
+    if (decision.cause === "not-sampled") {
+      return "The AI never considered it. It sampled " + decision.sampleSize.toLocaleString() + " of " +
+        decision.legal.toLocaleString() + " legal moves, and yours wasn't included. If it had been, it would have ranked " +
+        ordinal(decision.rankIfSampled) + (decision.rankIfSampled <= decision.rootWidth
+        ? " and been searched." : "." + limit);
+    }
+    if (decision.cause === "ranked-low") {
+      return "The AI considered it but ranked it " + ordinal(decision.rank) + " of " +
+        decision.sampleSize.toLocaleString() + "." + limit;
+    }
+    return decision.cause === "tactical-override"
+      ? "A tactical check for wins, losses or threats decided the AI's move."
+      : "The AI searched it, but another move scored better.";
+  }
+
+  function moveText(move, opponent) {
+    const tactics = {
+      wins: "Wins immediately.", ends: "Ends the game.", "forced-win": "Forces a win: every legal reply loses.",
+      loses: opponent + " can win immediately.", "forced-loss": opponent + " can force a win.",
+      safe: opponent + " can't force a win in reply.",
+      unknown: "No forced loss found in the " + move.tactics.checked + " most promising of " +
+        (move.tactics.total || 0).toLocaleString() + " replies."
+    }[move.tactics.result];
+    if (move.tactics.result !== "unknown" && move.tactics.result !== "safe") return tactics;
+    return tactics + " Scores: " + move.scores.map(function (score) {
+      return score === null ? "none" : score > 99900 ? "win" : score < -99900 ? "loss" : String(Math.round(score));
+    }).join(", ") + ".";
+  }
+
+  function nowText(current) {
+    const total = current.runs.length;
+    const count = function (matches) {
+      return current.runs.filter(function (run) { return run.matches === matches; }).length;
+    };
+    const parts = [];
+    if (count("preferred")) parts.push("your move " + count("preferred") + " of " + total + " times");
+    if (count("played")) parts.push("the same move as before " + count("played") + " of " + total + " times");
+    if (count("other")) parts.push("a different move " + count("other") + " of " + total + " times");
+    return "In this position it played " + parts.join(", and ") + ".";
+  }
+
+  function replyFor(move, action, preferred) {
+    const reply = move.tactics.reply || move.line[0];
+    return reply ? { action: action, reply: reply, preferred: preferred, wins: move.tactics.result === "loses" } : null;
+  }
+
+  function renderAnalysis() {
+    const summary = review && review.item.analysis;
+    const result = review && review.analysis;
+    byId("review-analysis").hidden = !summary;
+    if (!summary) return;
+    byId("analysis-result").hidden = !result;
+    byId("analysis-again").hidden = summary.status !== "done" && summary.status !== "failed";
+    byId("analysis-outdated").hidden = !summary.outdated;
+    byId("analysis-status").textContent = {
+      waiting: "Waiting for other moves to be analyzed.", running: "Analyzing both moves. This takes about a minute.",
+      failed: "The analysis failed: " + review.analysisError
+    }[summary.status] || "";
+    if (!result) return;
+    const opponent = playerName(position.turn === "white" ? "black" : "white");
+    const verdict = verdictText(result.comparison);
+    byId("analysis-verdict").textContent = verdict[0];
+    byId("analysis-basis").textContent = verdict[1];
+    byId("analysis-cause").textContent = summary.needsBrowser
+      ? "Repeating the AI's decision in this browser…" : causeText(result.decision);
+    byId("analysis-played").textContent = moveText(result.comparison.played, opponent);
+    byId("analysis-preferred").textContent = moveText(result.comparison.alternative, opponent);
+    byId("analysis-scores").hidden = ![result.comparison.played, result.comparison.alternative].some(function (move) {
+      return move.tactics.result === "unknown" || move.tactics.result === "safe";
+    });
+    byId("analysis-scores").textContent = "Each score comes from a different search. Higher is better for " +
+      playerName(position.turn) + ".";
+    byId("analysis-now").textContent = nowText(result.current);
+    byId("reply-played").hidden = !replyFor(result.comparison.played, review.played, false);
+    byId("reply-preferred").hidden = !replyFor(result.comparison.alternative, review.alternative, true);
+  }
+
+  // Refreshes only the analysis, so it never disturbs edits in progress.
+  async function refreshAnalysis() {
+    const id = currentId;
+    try {
+      const loaded = await Storage.request("/feedback/" + encodeURIComponent(id));
+      if (id !== currentId || !review) return;
+      review.item.analysis = loaded.item.analysis;
+      review.analysis = loaded.analysis;
+      review.analysisError = loaded.analysisError;
+      renderAnalysis();
+    } catch (error) {
+      if (id === currentId) byId("analysis-status").textContent = "The analysis could not be loaded: " + error.message;
+    }
+    watchAnalysis();
+  }
+
+  function watchAnalysis() {
+    window.clearTimeout(analysisTimer);
+    const summary = review && review.item.analysis;
+    if (!summary) return;
+    if (summary.status === "waiting" || summary.status === "running") {
+      analysisTimer = window.setTimeout(refreshAnalysis, ANALYSIS_POLL_MS);
+    } else if (summary.needsBrowser && !replayed.has(currentId)) {
+      const id = currentId;
+      replayed.add(id);
+      Replay.run(id).then(function () {
+        if (id === currentId) return refreshAnalysis();
+      }).catch(function (error) {
+        if (id === currentId) byId("analysis-cause").textContent = "The decision could not be repeated: " + error.message;
+      });
+    }
+  }
+
+  function showReply(move, action, preferred) {
+    shownReply = replyFor(move, action, preferred);
+    draft = null;
+    view = "reply";
+    renderBoard();
+    byId("board").scrollIntoView({ block: "nearest" });
+  }
+
   function renderQueuePosition() {
     const index = queue.indexOf(currentId);
     byId("review-position").textContent = index < 0 ? "" : (index + 1) + " of " + queue.length;
@@ -283,6 +448,8 @@
     setAssessment(item.assessment);
     savedForm = JSON.stringify(formValue());
     renderDecision();
+    renderAnalysis();
+    watchAnalysis();
     byId("review-layout").hidden = false;
     renderBoard();
   }
@@ -290,6 +457,7 @@
   function showEmpty(message) {
     currentId = null;
     review = null;
+    window.clearTimeout(analysisTimer);
     byId("review-layout").hidden = true;
     byId("review-state").hidden = true;
     byId("review-title").textContent = "Move review";
@@ -410,6 +578,23 @@
     draft = null;
     renderForm();
     renderBoard();
+  });
+  byId("reply-played").addEventListener("click", function () {
+    showReply(review.analysis.comparison.played, review.played, false);
+  });
+  byId("reply-preferred").addEventListener("click", function () {
+    // The analysis covers the saved move, which can differ from an unsaved one on the board.
+    showReply(review.analysis.comparison.alternative, review.alternative, true);
+  });
+  byId("analysis-again").addEventListener("click", async function () {
+    const id = currentId;
+    replayed.delete(id);
+    try {
+      await Storage.request("/feedback/" + encodeURIComponent(id) + "/analyze", { method: "POST" });
+      await refreshAnalysis();
+    } catch (error) {
+      byId("analysis-status").textContent = "The analysis could not start: " + error.message;
+    }
   });
   byId("review-form").addEventListener("submit", function (event) {
     event.preventDefault();

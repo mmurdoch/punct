@@ -166,6 +166,8 @@ function createFeedbackStore(dependencies) {
           reason: assessment === "questionable" ? Feedback.getReason(latest.annotation) : "",
           status: reviewed ? "reviewed" : "needs-review",
           hasAlternative: !!alternative,
+          // Changes whenever the analysed moves do. Unreviewed moves have none, so results stay hidden.
+          analysisKey: reviewed && alternative ? hash([source.actions, alternative]).slice(0, 16) : null,
           model: describeModel(decision && decision.model, currentModelKey)
         }
       };
@@ -205,6 +207,15 @@ function createFeedbackStore(dependencies) {
       item: entry.item, before: actions.slice(0, -1), played: actions[actions.length - 1],
       decision: decision, alternative: entry.alternative,
       explanation: entry.review ? entry.review.explanation : ""
+    };
+  }
+
+  function getAnalysisInput(id) {
+    const entry = find(id);
+    const actions = entry.source.actions;
+    return {
+      key: entry.item.analysisKey, before: actions.slice(0, -1), played: actions[actions.length - 1],
+      alternative: entry.alternative, decision: entry.decision
     };
   }
 
@@ -324,7 +335,7 @@ function createFeedbackStore(dependencies) {
     });
   }
 
-  return { get: get, keepNewerMarks: keepNewerMarks, list: list, remove: remove, reopen: reopen, save: save };
+  return { get: get, getAnalysisInput: getAnalysisInput, keepNewerMarks: keepNewerMarks, list: list, remove: remove, reopen: reopen, save: save };
 }
 
-module.exports = { createFeedbackStore: createFeedbackStore };
+module.exports = { createFeedbackStore: createFeedbackStore, hash: hash };
