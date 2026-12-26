@@ -21,7 +21,7 @@ function createApp(startingPlayer, finishOnMove, live, reducedMotion) {
   let now = 0;
   function element() {
     return {
-      hidden: false, value: "", textContent: "", children: [], events: {}, attributes: {},
+      hidden: false, value: "", textContent: "", children: [], events: {}, attributes: {}, scrollTop: 0,
       classList: { add: function () {}, toggle: function () {} },
       setAttribute: function (name, value) { this.attributes[name] = value; },
       get nextSibling() {
@@ -48,6 +48,11 @@ function createApp(startingPlayer, finishOnMove, live, reducedMotion) {
       replaceChildren: function () {
         this.children.forEach(function (child) { child.parentNode = null; });
         this.children = [];
+        this.scrollTop = 0;
+      },
+      getBoundingClientRect: function () {
+        const top = this.parentNode ? this.parentNode.children.indexOf(this) * 20 - this.parentNode.scrollTop : 0;
+        return { top: top, bottom: top + (this.parentNode ? 20 : 40) };
       },
       contains: function (child) { return this.children.includes(child); },
       focus: function () { this.focused = true; },
@@ -299,6 +304,49 @@ test("replay highlights previous positions and animates moves in both directions
   app.elements.get("new-game-top").events.click();
   assert.equal(app.elements.get("history-position").textContent, "Live");
   assert.equal(previous.disabled, true);
+});
+
+test("replay navigation reveals the current move and jumps to either end", function () {
+  const app = createApp();
+  const first = app.elements.get("history-first");
+  const previous = app.elements.get("history-previous");
+  const next = app.elements.get("history-next");
+  const last = app.elements.get("history-last");
+  const history = app.elements.get("move-history");
+  assert.equal(first.disabled, true);
+  assert.equal(last.disabled, true);
+
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "place", pieceId: "W-line-middle-1", anchor: { q: 0, r: 5 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-1", anchor: { q: -5, r: 2 }, orientation: 0 },
+    { type: "move", pieceId: "W-line-middle-1", anchor: { q: 3, r: 2 }, orientation: 0 }
+  ];
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState(actions));
+  app.elements.get("load-game-state").events.click();
+  previous.events.click();
+  previous.events.click();
+  assert.equal(history.scrollTop, 20);
+  previous.events.click();
+  assert.equal(history.scrollTop, 40);
+  next.events.click();
+  next.events.click();
+  assert.equal(history.scrollTop, 20);
+
+  first.events.click();
+  assert.equal(app.elements.get("history-position").textContent, "Ply 1 / 5");
+  assert.equal(history.scrollTop, 60);
+  assert.equal(first.disabled, true);
+  previous.events.click();
+  assert.equal(app.elements.get("history-position").textContent, "Ply 0 / 5");
+  assert.equal(first.disabled, false);
+  first.events.click();
+  assert.equal(app.elements.get("history-position").textContent, "Ply 1 / 5");
+  last.events.click();
+  assert.equal(app.elements.get("history-position").textContent, "Live");
+  assert.equal(history.scrollTop, 0);
+  assert.equal(last.disabled, true);
 });
 
 test("moving pieces render above stacked pieces and return to their normal order", function () {

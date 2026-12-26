@@ -54,8 +54,10 @@
     rotateRight: document.getElementById("rotate-right"),
     history: document.getElementById("move-history"),
     historyCount: document.getElementById("history-count"),
+    historyFirst: document.getElementById("history-first"),
     historyPrevious: document.getElementById("history-previous"),
     historyNext: document.getElementById("history-next"),
+    historyLast: document.getElementById("history-last"),
     historyPosition: document.getElementById("history-position"),
     historyAnnotation: document.getElementById("history-annotation"),
     historyNoteLabel: document.getElementById("history-note-label"),
@@ -277,11 +279,14 @@
   }
 
   function renderHistory() {
+    const scrollTop = elements.history.scrollTop;
     elements.history.replaceChildren();
     elements.historyCount.textContent = String(history.length);
     const ply = replayPly === null ? history.length : replayPly;
+    elements.historyFirst.disabled = !history.length || ply === 1;
     elements.historyPrevious.disabled = ply === 0;
     elements.historyNext.disabled = ply === history.length;
+    elements.historyLast.disabled = ply === history.length;
     elements.historyPosition.textContent = replayPly === null ? "Live" : "Ply " + ply + " / " + history.length;
     if (!history.length) {
       const empty = document.createElement("li");
@@ -350,6 +355,7 @@
       item.appendChild(mark);
       elements.history.appendChild(item);
     });
+    elements.history.scrollTop = scrollTop;
   }
 
   function applyLiveAnnotations() {
@@ -475,6 +481,13 @@
       };
     }
     render(animation);
+    if (history.length) {
+      const item = elements.history.children[history.length - Math.max(ply, 1)];
+      const listBounds = elements.history.getBoundingClientRect();
+      const itemBounds = item.getBoundingClientRect();
+      if (itemBounds.top < listBounds.top) elements.history.scrollTop += itemBounds.top - listBounds.top;
+      else if (itemBounds.bottom > listBounds.bottom) elements.history.scrollTop += itemBounds.bottom - listBounds.bottom;
+    }
   }
 
   function persistRecords() {
@@ -958,11 +971,17 @@
   elements.copyLiveFullRecord.addEventListener("click", copyFullRecord);
   elements.copyLiveGameState.addEventListener("click", copyGameState);
   elements.loadGameState.addEventListener("click", loadGameState);
+  elements.historyFirst.addEventListener("click", function () {
+    if (history.length) navigateHistory(1);
+  });
   elements.historyPrevious.addEventListener("click", function () {
     navigateHistory((replayPly === null ? history.length : replayPly) - 1);
   });
   elements.historyNext.addEventListener("click", function () {
     navigateHistory((replayPly === null ? history.length : replayPly) + 1);
+  });
+  elements.historyLast.addEventListener("click", function () {
+    navigateHistory(history.length);
   });
   elements.historyNoteSave.addEventListener("click", function () {
     if (annotationIndex === null || annotationBusy) return;
