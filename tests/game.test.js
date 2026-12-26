@@ -278,6 +278,7 @@ test("Best AI and its tuning players use supplied models", function (context) {
     assert.equal(options.checkImmediateWins, true);
     assert.equal(options.checkImmediateDefenses, true);
     assert.equal(options.checkForcingThreats, true);
+    assert.deepEqual(options.heuristicWeights, best.getSearchParameters().heuristicWeights);
   }
   best.chooseAction({}, "white", { model: model });
   assert.equal(call.mock.calls.at(-1).arguments[2].model, model);

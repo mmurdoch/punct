@@ -75,38 +75,51 @@
           <span>
             <span class="best-ai-label">THE EVALUATOR</span>
             <strong>Neural network</strong>
-            <span class="best-ai-network-copy">The neural model turns position features into a score. It ranks candidates and evaluates search leaves.</span>
+            <span class="best-ai-network-copy">The neural model turns position features into a score. With the strategy adjustments below, it ranks candidates and evaluates search leaves.</span>
             <span class="best-ai-network-link">Explore the neural network →</span>
           </span>
           <span class="best-ai-network-icon" aria-hidden="true">↗</span>
         </a>
         <div class="best-ai-arrow" aria-hidden="true">↓</div>
-        <div class="best-ai-step best-ai-search">
+        <div class="best-ai-step">
           <span class="best-ai-number">05</span>
+          <div>
+            <span class="best-ai-label">THE STRATEGY</span>
+            <h3>Adjust for stacking and the center</h3>
+            <p>Three rules adjust the neural score of the 24 leading moves at each position and of every search leaf:</p>
+            <p><strong>Do not stack too early.</strong> Controlling raised spaces counts against a player at the start. The penalty fades to zero once 40% of all pieces have been placed.</p>
+            <p><strong>Keep stacks out of reach.</strong> Raised spaces that an opposing piece could legally cover on its next move count against their owner.</p>
+            <p><strong>Take the center late.</strong> Central-hexagon control gains extra value once either player has fewer than eight pieces in reserve.</p>
+          </div>
+          <span class="best-ai-tag">3 STRATEGY RULES</span>
+        </div>
+        <div class="best-ai-arrow" aria-hidden="true">↓</div>
+        <div class="best-ai-step best-ai-search">
+          <span class="best-ai-number">06</span>
           <div>
             <span class="best-ai-label">THE LOOKAHEAD</span>
             <h3>Search possible replies</h3>
             <p>Search up to four top-ranked first moves, then up to two moves per position, alternating between the player and opponent. Immediate wins are also checked at non-leaf positions.</p>
             <p>If every shortlisted first move allows an immediate opponent win, check the remaining sampled moves and then all legal moves for a defense. Add a defense to the shortlist if one exists.</p>
-            <p>Alpha-beta pruning skips branches that cannot improve the choice; a transposition table reuses previously searched positions. The same neural network scores positions throughout the search.</p>
+            <p>Alpha-beta pruning skips branches that cannot improve the choice; a transposition table reuses previously searched positions. The same neural network and strategy rules score positions throughout the search.</p>
             <p>After the search, retain an immediate defense if one was found. Rank legal opponent moves by connection potential and check up to 16 for a forcing threat. A threat is confirmed only if every legal defense still allows an immediate opponent win. If one is found, consider up to 64 diverse alternatives, including legal moves outside the normal sample and moves targeting an immediate winning reply. Recheck the known attack, then analyze up to eight alternatives for other threats, preferring one without an immediate loss or a confirmed forcing threat.</p>
           </div>
           <span class="best-ai-tag">UP TO 6 PLIES · 1,000 NODES</span>
         </div>
         <div class="best-ai-arrow" aria-hidden="true">↓</div>
         <div class="best-ai-step best-ai-result">
-          <span class="best-ai-number">06</span>
+          <span class="best-ai-number">07</span>
           <div>
             <span class="best-ai-label">THE OUTPUT</span>
             <h3>Play the selected move</h3>
             <p>Start with the best move from the deepest fully completed search, or an immediate-defense fallback if no iteration finishes. The forcing-threat check can then select an alternative.</p>
-            <p>Move records include thinking time, the chosen move's rank among sampled neural candidates, whether it was in the original shortlist, and any tactical override. An immediate win found before ranking has no shortlist or rank.</p>
+            <p>Move records include thinking time, the chosen move's rank among sampled candidates after the strategy adjustments, whether it was in the original shortlist, and any tactical override. An immediate win found before ranking has no shortlist or rank.</p>
           </div>
         </div>
       </div>
       <div class="best-ai-notes">
         <p><strong>Why the limits?</strong> The search deepens one ply at a time and stops at its node budget. Immediate-defense and forcing-threat checks run outside that budget and can take longer. Repeated safety and threat checks are cached within a decision. The alternative search is bounded, and a threat check that reaches its limit without finding a fork is unknown, not proof of safety; an alternative may still lose.</p>
-        <p><strong>Player tuning.</strong> AI comparison tests temporary mutations of this player's model using the same search settings. A candidate scoring above 50% against the current tuning baseline automatically becomes Best AI's model and the baseline for later candidates. Tuning can be paused and resumed, including after a server restart. Candidates are not separate playable players. This is not independent validation.</p>
+        <p><strong>Player tuning.</strong> AI comparison tests temporary mutations of this player's model using the same search settings and strategy rules. Tuning does not change the rules' weights. A candidate scoring above 50% against the current tuning baseline automatically becomes Best AI's model and the baseline for later candidates. Tuning can be paused and resumed, including after a server restart. Candidates are not separate playable players. This is not independent validation.</p>
         <p><strong>About the model.</strong> Gameplay and the Neural network page use the same Best AI model. Updates apply to subsequent computer moves; a search already in progress uses the model it started with. “Best” is a name, not a guarantee of playing strength.</p>
       </div>
     </section>

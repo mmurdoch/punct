@@ -522,6 +522,83 @@
     return features;
   }
 
+  // Finds elevated opposing spaces that one of the player's legal stacking moves could cover.
+  function findCoverableElevatedSpaces(state, player, owners, levels) {
+    const playerCode = player === "white" ? 1 : 2;
+    const covered = new Set();
+    if (!owners.some(function (owner, index) {
+      return owner && owner !== playerCode && levels[index] > 0;
+    })) return covered;
+    Object.keys(state.pieces).forEach(function (pieceId) {
+      const piece = state.pieces[pieceId];
+      if (piece.owner !== player || !Game.pieceIsMovable(state, piece)) return;
+      const definition = Game.getDefinition(pieceId);
+      const remainingOwners = owners.slice();
+      const remainingLevels = levels.slice();
+      piece.cells.forEach(function (cellKey) {
+        const below = Game.getTop(state, cellKey, pieceId);
+        const index = BOARD_INDEX_BY_KEY[cellKey];
+        remainingOwners[index] = below ? below.owner === "white" ? 1 : 2 : 0;
+        remainingLevels[index] = below ? below.level : -1;
+      });
+      Game.BOARD.forEach(function (cell, anchorIndex) {
+        if (remainingOwners[anchorIndex] !== playerCode || !Game.alignedMove(piece.anchor, cell)) return;
+        const supportLevel = remainingLevels[anchorIndex];
+        for (let orientation = 0; orientation < 6; orientation += 1) {
+          const cells = Game.translateCells(cell, definition, orientation).map(function (cellKey) {
+            return BOARD_INDEX_BY_KEY[cellKey];
+          });
+          const supported = cells.every(function (index, dot) {
+            return index !== undefined && (remainingLevels[index] === supportLevel ||
+              (dot === definition.bridgeIndex && remainingLevels[index] < supportLevel));
+          });
+          if (!supported) continue;
+          cells.forEach(function (index) {
+            if (owners[index] && owners[index] !== playerCode && levels[index] > 0) covered.add(index);
+          });
+        }
+      });
+    });
+    return covered;
+  }
+
+  // Each feature is the player's total minus the opponent's, scaled by game phase where noted.
+  function extractHeuristicFeatures(state, player) {
+    const owners = new Uint8Array(Game.BOARD.length);
+    const levels = new Int8Array(Game.BOARD.length).fill(-1);
+    const sign = player === "white" ? 1 : -1;
+    let elevated = 0;
+    let central = 0;
+    Game.BOARD.forEach(function (cell, index) {
+      const top = Game.getTop(state, cell.key);
+      if (!top) return;
+      const difference = top.owner === player ? 1 : -1;
+      owners[index] = top.owner === "white" ? 1 : 2;
+      levels[index] = top.level;
+      if (top.level > 0) elevated += difference;
+      if (Game.CENTER[cell.key]) central += difference;
+    });
+    const whiteReserve = state.inventory.white.length;
+    const blackReserve = state.inventory.black.length;
+    return {
+      // Fades to zero once 40% of all pieces have been placed.
+      earlyElevation: elevated * Math.max(0, (whiteReserve + blackReserve) / 36 - 0.6),
+      coverableElevation: sign * (
+        findCoverableElevatedSpaces(state, "black", owners, levels).size -
+        findCoverableElevatedSpaces(state, "white", owners, levels).size
+      ),
+      // Grows from zero as the smaller reserve falls below eight pieces.
+      lateCenter: central * Math.max(0, 1 - Math.min(whiteReserve, blackReserve) / 8)
+    };
+  }
+
+  function evaluateHeuristics(state, player, weights) {
+    const features = extractHeuristicFeatures(state, player);
+    return Object.keys(weights).reduce(function (score, name) {
+      return score + features[name] * weights[name];
+    }, 0);
+  }
+
   function evaluateFeatures(features, weights) {
     weights = weights || DEFAULT_EVALUATION_WEIGHTS;
     const ownConnectionWeight = weights.ownConnectionWeight === undefined
@@ -596,6 +673,8 @@
     evaluatePosition: evaluatePosition,
     extractPositionFeatures: extractPositionFeatures,
     evaluateFeatures: evaluateFeatures,
+    extractHeuristicFeatures: extractHeuristicFeatures,
+    evaluateHeuristics: evaluateHeuristics,
     generateCandidates: generateCandidates,
     findImmediateWinningAction: findImmediateWinningAction,
     hasUnavoidableImmediateWin: hasUnavoidableImmediateWin,

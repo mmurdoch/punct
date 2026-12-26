@@ -70,6 +70,73 @@ test("elevated movable pieces contribute to stack control and mobility", functio
   assert.equal(features.mobility, 1 / 18);
 });
 
+function placePiece(state, pieceId, anchor, orientation, level) {
+  const owner = pieceId[0] === "W" ? "white" : "black";
+  const definition = Game.getDefinition(pieceId);
+  const cells = Game.translateCells(anchor, definition, orientation);
+  state.inventory[owner].splice(state.inventory[owner].indexOf(pieceId), 1);
+  state.pieces[pieceId] = {
+    id: pieceId, owner: owner, shape: definition.shape, punctIndex: definition.punctIndex,
+    bridgeIndex: definition.bridgeIndex, anchor: anchor, orientation: orientation,
+    cells: cells, level: level
+  };
+  cells.forEach(function (cellKey) {
+    state.stacks[cellKey].push({ id: pieceId, owner: owner, level: level });
+  });
+}
+
+test("only elevated spaces the opponent can legally cover count as coverable", function () {
+  const state = Game.createInitialState();
+  placePiece(state, "W-line-end-0", { q: 3, r: 0 }, 0, 0);
+  placePiece(state, "W-line-end-1", { q: 3, r: 0 }, 0, 1);
+  placePiece(state, "B-line-end-0", { q: 6, r: 0 }, 1, 0);
+  placePiece(state, "B-line-end-1", { q: 6, r: 0 }, 1, 1);
+  assert.equal(Shared.extractHeuristicFeatures(state, "white").coverableElevation, 0);
+
+  placePiece(state, "B-line-middle-0", { q: 6, r: -4 }, 0, 0);
+  const covering = {
+    type: "move", pieceId: "B-line-middle-0", anchor: { q: 6, r: 0 }, orientation: 0
+  };
+  assert.equal(Game.validateAction(state, covering, "black").valid, false);
+  placePiece(state, "B-triangle-0", { q: 6, r: -3 }, 5, 0);
+  placePiece(state, "B-line-end-2", { q: 6, r: -6 }, 0, 0);
+
+  function legallyCoverable(color) {
+    const position = Game.cloneState(state);
+    position.turn = color;
+    const spaces = new Set();
+    Shared.generateCandidates(position, color, null, true).forEach(function (action) {
+      const placement = Game.validateAction(position, action, color);
+      placement.cells.forEach(function (cellKey) {
+        const top = Game.getTop(position, cellKey);
+        if (top && top.owner !== color && top.level > 0) spaces.add(cellKey);
+      });
+    });
+    return spaces.size;
+  }
+  const expected = legallyCoverable("black") - legallyCoverable("white");
+  assert.notEqual(expected, 0);
+  assert.equal(Shared.extractHeuristicFeatures(state, "white").coverableElevation, expected);
+  assert.equal(Shared.extractHeuristicFeatures(state, "black").coverableElevation, -expected);
+});
+
+test("early elevation fades out and late center control fades in as reserves shrink", function () {
+  const state = Game.createInitialState();
+  const centerCell = Object.keys(Game.CENTER)[0];
+  state.stacks[centerCell].push({ id: "test-elevated-piece", owner: "white", level: 1 });
+  let features = Shared.extractHeuristicFeatures(state, "white");
+  assert.ok(Math.abs(features.earlyElevation - 0.4) < 1e-12);
+  assert.equal(features.lateCenter, 0);
+  assert.ok(Shared.extractHeuristicFeatures(state, "black").earlyElevation < 0);
+
+  state.inventory.white.length = 2;
+  state.inventory.black.length = 10;
+  features = Shared.extractHeuristicFeatures(state, "white");
+  assert.equal(features.earlyElevation, 0);
+  assert.equal(features.lateCenter, 0.75);
+  assert.equal(Shared.extractHeuristicFeatures(state, "black").lateCenter, -0.75);
+});
+
 test("legacy five-input neural models expand without changing old weights", function () {
   const current = NeuralPlayer.createInitialModel();
   const legacy = {
