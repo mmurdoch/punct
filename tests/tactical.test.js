@@ -119,6 +119,29 @@ test("search avoids a proven fork when another immediately safe move is availabl
   assert.deepEqual(choose(true), unsafe);
 });
 
+test("heuristic weights re-rank leading moves without changing the unweighted choice", function (context) {
+  const position = Game.createInitialState();
+  const moves = [5, 4, 3].map(function (q) {
+    const action = {
+      type: "place", pieceId: "W-line-middle-0", anchor: { q: q, r: -4 }, orientation: 1
+    };
+    const state = Game.cloneState(position);
+    apply(state, action);
+    return { action: action, state: state, features: Shared.extractPositionFeatures(position, "white") };
+  });
+  context.mock.method(Shared, "rankActions", function (state) { return state === position ? moves : []; });
+  context.mock.method(Shared, "evaluateHeuristics", function (state) {
+    return state.lastAction.anchor.q === 5 ? 0 : 500 - state.lastAction.anchor.q * 100;
+  });
+  function choose(options) {
+    return ComputerPlayers.PLAYERS["connection-neural-search-1"].chooseAction(position, "white",
+      Object.assign({ random: Tournament.createRandom(1), rootWidth: 1, searchDepth: 2 }, options));
+  }
+  assert.deepEqual(choose({}), moves[0].action);
+  assert.deepEqual(choose({ heuristicWeights: { lateCenter: 1 } }), moves[2].action);
+  assert.deepEqual(choose({ heuristicWeights: { lateCenter: 1 }, heuristicWidth: 2 }), moves[1].action);
+});
+
 const reportedActions = [
   ["W-line-end-0", 3, -3, 5], ["B-angle-middle-0", 6, -6, 0],
   ["W-angle-end-a-0", 4, -5, 4], ["B-line-end-0", 5, -4, 2],

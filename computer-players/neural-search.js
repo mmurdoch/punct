@@ -38,6 +38,8 @@
     if (!Number.isFinite(timeBudget) || timeBudget <= 0) {
       throw new Error("timeBudgetMs must be a positive finite number.");
     }
+    const heuristicWeights = options.heuristicWeights || null;
+    const heuristicWidth = optionInteger(options, "heuristicWidth", 24, 700);
     const seeded = typeof options.random === "function";
     const started = performance.now();
     const table = new Map();
@@ -81,23 +83,46 @@
       return null;
     }
 
-    function scoreFeatures(features) {
-      const score = Neural.predict(features, model);
-      if (!Number.isFinite(score)) throw new Error("Neural evaluation produced a non-finite score.");
+    function clampScore(score) {
+      if (!Number.isFinite(score)) throw new Error("Position evaluation produced a non-finite score.");
       return Math.max(-WIN_SCORE + 100, Math.min(WIN_SCORE - 100, score));
+    }
+
+    function scoreFeatures(features) {
+      return clampScore(Neural.predict(features, model));
+    }
+
+    function adjustScore(score, position) {
+      return heuristicWeights
+        ? clampScore(score + Shared.evaluateHeuristics(position, player, heuristicWeights))
+        : score;
+    }
+
+    function scorePosition(position) {
+      return adjustScore(scoreFeatures(Shared.extractPositionFeatures(position, player)), position);
     }
 
     function ranked(position, actor, ply) {
       const maximizing = actor === player;
       const moves = Shared.rankActions(position, actor, player, null, random, true);
       moves.forEach(function (move) {
-        const score = terminal(move.state, ply);
+        // Reading move.state builds the full position, so skip it for unfinished games.
+        const score = move.unfinished ? null : terminal(move.state, ply);
         move.neuralScore = score === null ? scoreFeatures(move.features) : score;
       });
-      moves.sort(function (a, b) {
+      function byScore(a, b) {
         return maximizing ? b.neuralScore - a.neuralScore : a.neuralScore - b.neuralScore;
+      }
+      moves.sort(byScore);
+      if (!heuristicWeights) return moves;
+      // The heuristics are costlier than the network, so only leading moves are adjusted.
+      const leading = moves.slice(0, heuristicWidth);
+      leading.forEach(function (move) {
+        if (move.unfinished || terminal(move.state, ply) === null) {
+          move.neuralScore = adjustScore(move.neuralScore, move.state);
+        }
       });
-      return moves;
+      return leading.sort(byScore).concat(moves.slice(heuristicWidth));
     }
 
     function expired() {
@@ -111,7 +136,7 @@
       if (depth === 0) {
         return {
           complete: true,
-          score: scoreFeatures(Shared.extractPositionFeatures(position, player))
+          score: scorePosition(position)
         };
       }
       const key = depth + ":" + ply + ":" + JSON.stringify(position);
@@ -138,7 +163,7 @@
       if (!moves.length) {
         return {
           complete: true,
-          score: scoreFeatures(Shared.extractPositionFeatures(position, player))
+          score: scorePosition(position)
         };
       }
       const maximizing = position.turn === player;

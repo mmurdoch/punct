@@ -87,7 +87,8 @@ test("decision captures reproducible random state, actual options, model, and un
   assert.deepEqual(JSON.parse(JSON.stringify(decision.searchParameters)), {
     rootWidth: 4, searchWidth: 2, searchDepth: 6, nodeLimit: 1000, timeBudgetMs: 1500,
     nodeBudgetOnly: true, checkImmediateWins: true, checkImmediateDefenses: true,
-    checkForcingThreats: true
+    checkForcingThreats: true, heuristicWidth: 24,
+    heuristicWeights: { earlyElevation: -106, coverableElevation: -5.8, lateCenter: 27 }
   });
   for (const [key, value] of Object.entries(decision.searchParameters)) {
     assert.equal(actualOptions[key], value);
