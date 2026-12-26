@@ -172,6 +172,7 @@
     <nav aria-label="Plan contents">
       <a href="#status">Status</a>
       <a href="#findings">Findings</a>
+      <a href="#next">Next steps</a>
       <a href="#dashboard">Dashboard</a>
       <a href="#review">Review</a>
       <a href="#analysis">Analysis</a>
@@ -195,7 +196,7 @@
     <section id="status" aria-labelledby="status-title">
       <div class="kicker">Implementation status</div>
       <h2 id="status-title">Phases 1 to 3 are built</h2>
-      <p class="copy">Open AI comparison, then Human feedback, to use them. Phases 4 and 5 have not been started. <a href="#findings">See what the first analyses found.</a> The mockups below show the original design, so they differ from the app where listed here.</p>
+      <p class="copy">Open AI comparison, then Human feedback, to use them. Phases 4 and 5 have not been started. See <a href="#findings">what the first analyses found</a> and <a href="#next">what to do next</a>. The mockups below show the original design, so they differ from the app where listed here.</p>
       <h3 class="rule">Not possible as planned</h3>
       <ul class="copy notes">
         <li><b>Numbered games and tuning runs.</b> The mockups use names like "Tuning #18" and "Game #142". Saved games and runs have no such numbers, so the app shows when each one started, plus the candidate, pair and game.</li>
@@ -240,17 +241,50 @@
         <li><b>Sampling more moves wouldn't be enough.</b> Of the 11 that were never sampled, only 1 would have ranked in the top four. Across all 17 the middle rank was 36th, and 5 were in the top ten.</li>
         <li><b>The AI can miss a forced win.</b> One of your moves, Black 32 (candidate 11, game 2), wins against every legal reply. Two more beat the eight strongest replies, which is likely but not proven. The AI has a check for forced wins by its opponent, but none for its own.</li>
         <li><b>Connecting to the edge is the common theme.</b> 10 of the 17 explanations mention joining a line to the edge of the board.</li>
-        <li><b>Two preferred moves are worth another look.</b> Black 32 (candidate 8, game 1) lets White win at once, which the AI's move avoided. Black 20 (candidate 1, game 1) was meant to stop White's win, but White wins after either move.</li>
+        <li><b>Two preferred moves turned out to lose, and have been corrected.</b> Black 32 (candidate 8, game 1) let White win at once. The AI's move was one of only 3 that didn't, so it is now marked Good. In Black 20 (candidate 1, game 1) every legal move lost, so its preferred move was removed. That leaves 15 preferred moves: 10 never sampled and 5 ranked too low.</li>
         <li><b>The newer AI hasn't fixed this.</b> It doesn't usually play any of the 17 preferred moves, and usually repeats the original move in 2 positions.</li>
       </ul>
       <p class="copy" style="margin-top:14px"><b>How far to trust this.</b> The deeper search supported your move 6 times, the AI's 6 times and was inconclusive 5 times, but 7 of those 12 verdicts rest only on the AI's own scoring. The moves come from 6 games, 5 of them from one tuning run, and were chosen because they looked wrong. They show where to look, not how often the AI goes wrong.</p>
-      <div class="note">
-        <strong>Suggested order before Phase 4.</strong>
-        First, let the AI look for its own forced wins. It is a small, testable change that doesn't depend on more feedback.
-        Next, test sampling every legal move together with a longer shortlist, since neither helps much alone.
-        Then train the ranking once there are about 50 preferred moves. Leave out moves the analysis shows are losing.
-        Test each change in colour-swapped matches before it replaces Best AI.
-      </div>
+    </section>
+
+    <section id="next" aria-labelledby="next-title">
+      <div class="kicker">Next steps</div>
+      <h2 id="next-title">Two smaller changes before training</h2>
+      <p class="copy">Hold off on Phase 4. The findings point to two changes that don't need more feedback, and training is easier to judge once they are in place. Make them one at a time, so each result can be traced to one change.</p>
+      <article class="phase">
+        <div><div class="kicker">Step 1</div><h3>Look for forced wins</h3></div>
+        <div>
+          <ul>
+            <li>Before its normal search, have the AI look for a move that wins whatever the opponent replies. It already runs this check for its opponent.</li>
+            <li>Use Black 32 (candidate 11, game 2) as a test position. The AI missed a proven win there.</li>
+            <li>Limit how many moves are checked, and measure the extra thinking time.</li>
+          </ul>
+          <p><b>Done when:</b> the AI plays the win in the test position, and doesn't lose strength in matches.</p>
+        </div>
+      </article>
+      <article class="phase">
+        <div><div class="kicker">Step 2</div><h3>Consider more moves</h3></div>
+        <div>
+          <ul>
+            <li>Rank every legal move instead of a sample of 700, and search more than the top four. Test these together, because neither helps much alone.</li>
+            <li>Compare several shortlist lengths. A top ten would have included 5 of the original 17 preferred moves, against 1 for a top four.</li>
+            <li>Watch the thinking time. A longer shortlist leaves less of the search budget for each move.</li>
+          </ul>
+          <p><b>Done when:</b> matches show whether considering more moves makes the AI stronger, and at what cost in time.</p>
+        </div>
+      </article>
+      <article class="phase">
+        <div><div class="kicker">Step 3</div><h3>Then train the ranking</h3></div>
+        <div>
+          <ul>
+            <li>Start Phase 4 at about 50 preferred moves, from more games and more than one tuning run. There are 15 now.</li>
+            <li>Leave out preferred moves that the analysis proves are losing.</li>
+            <li>Analyse the reviews again first, because steps 1 and 2 may fix some of them.</li>
+          </ul>
+          <p><b>Done when:</b> there are enough varied examples to train on some games and test on others.</p>
+        </div>
+      </article>
+      <div class="note"><strong>Test every change in matches.</strong> Play colour-swapped pairs against the current Best AI, and replace it only when the results show the new version is stronger. Matching your preferred moves more often isn't enough by itself.</div>
     </section>
 
     <section id="dashboard" aria-labelledby="dashboard-title">
@@ -623,15 +657,16 @@
           <ul>
             <li>Replay compatible recorded decisions and trace sampling, ranking, search and tactical overrides. Explain gaps in older records.</li>
             <li>Offer a deeper comparison of both moves, including likely replies and tactical threats. Summarise recurring causes across reviews.</li>
-            <li>Use the first 20–30 examples to decide which problems call for better search, tactical checks or evaluation. <a href="#findings">Findings and suggested order.</a></li>
+            <li>Use the first 20–30 examples to decide which problems call for better search, tactical checks or evaluation. <a href="#findings">Findings</a> and <a href="#next">next steps</a>.</li>
           </ul>
           <p><b>Done when:</b> reviewers can distinguish evidence from a replay, a new analysis and an unknown cause.</p>
         </div>
       </article>
       <article class="phase">
-        <div><div class="kicker">Phase 4</div><h3>Preference training</h3></div>
+        <div><div class="kicker">Phase 4</div><h3>Preference training</h3><span class="pill amber">On hold</span></div>
         <div>
           <ul>
+            <li><a href="#next">Two smaller changes come first.</a></li>
             <li>If ranking is a recurring problem, snapshot confirmed preference pairs and split by source game.</li>
             <li>Train a copy of the neural network using pairwise preferences. Record model versions, settings and seeds so the run can be reproduced.</li>
             <li>Compare baseline and candidate rankings on training and held-out examples. Allow inspection of individual decisions and model changes.</li>
