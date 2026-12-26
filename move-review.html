@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3efe8">
+  <title>PÜNCT — Move review</title>
+  <link rel="stylesheet" href="styles.css?v=feedback-1">
+  <script defer src="storage.js"></script>
+  <script defer src="game.js"></script>
+  <script defer src="feedback.js"></script>
+  <script defer src="board.js"></script>
+  <script defer src="move-review.js"></script>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="index.html" aria-label="PÜNCT game">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>PÜNCT</span>
+      </a>
+      <nav class="primary-nav" aria-label="PÜNCT pages">
+        <a href="index.html">Play</a>
+        <a href="ai-comparison.html">AI comparison</a>
+        <a href="records.html">Game history</a>
+        <a href="ai-player.html">AI Player</a>
+      </nav>
+    </header>
+
+    <div class="review-heading">
+      <a href="ai-comparison.html#human-feedback">← Human feedback</a>
+      <div class="review-queue">
+        <button class="button button-quiet" id="review-previous" type="button">Previous</button>
+        <span id="review-position"></span>
+        <button class="button button-quiet" id="review-next" type="button">Next</button>
+      </div>
+    </div>
+    <div class="review-title-row">
+      <h1 class="review-title" id="review-title">Move review</h1>
+      <span class="feedback-pill" id="review-state" hidden></span>
+    </div>
+    <p class="review-source" id="review-source"></p>
+    <p class="feedback-status" id="review-message" role="status">Loading the move…</p>
+
+    <section class="review-layout" id="review-layout" aria-label="Move review" hidden>
+      <div class="board-panel">
+        <div class="review-views" role="group" aria-label="Board view">
+          <button class="review-view" type="button" data-view="before">Before</button>
+          <button class="review-view" type="button" data-view="ai">AI move</button>
+          <button class="review-view" type="button" data-view="yours">Your move</button>
+          <button class="review-view" type="button" data-view="compare">Compare</button>
+        </div>
+        <h2 class="review-reserve-title" id="own-reserve-title">White's reserve</h2>
+        <div class="reserve-list" id="own-reserve" role="group" aria-labelledby="own-reserve-title"></div>
+        <div class="review-bar">
+          <p id="review-board-status" role="status"></p>
+          <div class="review-tools" id="piece-tools" hidden>
+            <button class="button button-icon" id="rotate-left" type="button" aria-label="Rotate piece counterclockwise">↶</button>
+            <span id="orientation-label">Orientation 1 / 6</span>
+            <button class="button button-icon" id="rotate-right" type="button" aria-label="Rotate piece clockwise">↷</button>
+            <button class="button button-primary" id="use-move" type="button" disabled>Use this move</button>
+            <button class="button button-quiet" id="cancel-move" type="button">Cancel</button>
+          </div>
+        </div>
+        <div class="board-wrap">
+          <svg id="board" viewBox="-480 -480 960 960" role="grid" aria-label="PÜNCT board"></svg>
+        </div>
+        <h2 class="review-reserve-title"><span id="other-reserve-title">Black's reserve</span> <span class="reserve-count" id="other-reserve-count"></span></h2>
+        <div class="reserve-list" id="other-reserve" role="list" aria-labelledby="other-reserve-title"></div>
+      </div>
+
+      <form class="control-panel review-panel" id="review-form">
+        <fieldset class="review-assessments">
+          <legend>Your assessment</legend>
+          <label><input type="radio" name="assessment" value="good"> <span>Good move</span></label>
+          <label><input type="radio" name="assessment" value="questionable"> <span>Questionable</span></label>
+          <label><input type="radio" name="assessment" value="unsure"> <span>Unsure</span></label>
+        </fieldset>
+        <label class="review-field" id="review-reason-field">
+          <span>Reason (optional)</span>
+          <select class="select-input" id="review-reason"></select>
+        </label>
+
+        <div class="review-moves">
+          <div class="review-move review-move-ai">
+            <h2>AI played</h2>
+            <p id="review-played"></p>
+          </div>
+          <div class="review-move review-move-preferred">
+            <h2>Your preferred move</h2>
+            <p id="review-alternative"></p>
+            <div class="review-move-actions">
+              <button class="button button-quiet" id="change-move" type="button">Choose a move</button>
+              <button class="button button-quiet" id="remove-move" type="button" hidden>Remove</button>
+            </div>
+          </div>
+        </div>
+
+        <label class="review-field">
+          <span id="review-explanation-label">Explanation (optional)</span>
+          <textarea class="select-input" id="review-explanation" rows="4" maxlength="5000"></textarea>
+        </label>
+
+        <div class="review-actions">
+          <button class="button button-primary" id="review-save" type="submit">Save and review next</button>
+          <button class="button button-quiet" id="review-skip" type="button">Skip</button>
+        </div>
+        <p class="review-save-status" id="review-save-status" role="status"></p>
+
+        <details class="review-details">
+          <summary>AI decision details</summary>
+          <dl id="review-decision"></dl>
+          <p id="review-decision-note"></p>
+        </details>
+        <details class="review-details">
+          <summary>Keyboard shortcuts</summary>
+          <dl>
+            <div><dt>Good, Questionable, Unsure</dt><dd><kbd>G</kbd> <kbd>Q</kbd> <kbd>U</kbd></dd></div>
+            <div><dt>Before, AI move, Your move, Compare</dt><dd><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dd></div>
+            <div><dt>Rotate</dt><dd><kbd>[</kbd> <kbd>]</kbd></dd></div>
+            <div><dt>Use or cancel the move</dt><dd><kbd>M</kbd> <kbd>Esc</kbd></dd></div>
+            <div><dt>Save and review next, Skip</dt><dd><kbd>S</kbd> <kbd>K</kbd></dd></div>
+            <div><dt>Previous, Next</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div>
+          </dl>
+        </details>
+        <div class="review-manage">
+          <button class="text-button" id="review-reopen" type="button" hidden>Return to queue</button>
+          <button class="text-button" id="review-remove" type="button">Remove feedback</button>
+        </div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

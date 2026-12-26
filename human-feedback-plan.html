@@ -126,6 +126,9 @@
     .warning { color: var(--brown); background: var(--amber); margin: 16px 0; }
     .phase { display: grid; grid-template-columns: minmax(190px, 1fr) 2fr; gap: 20px; padding: 25px 0; border-bottom: 1px solid var(--line); }
     .phase h3 { margin-top: 6px; }
+    .phase .pill { margin-top: 8px; }
+    .notes { padding-left: 20px; margin: 12px 0 0; }
+    .notes li + li { margin-top: 8px; }
     .phase ul { margin: 0 0 12px; padding-left: 20px; }
     .phase li + li { margin-top: 6px; }
     .phase p { color: var(--green); }
@@ -167,6 +170,7 @@
       PÜNCT
     </div>
     <nav aria-label="Plan contents">
+      <a href="#status">Status</a>
       <a href="#dashboard">Dashboard</a>
       <a href="#review">Review</a>
       <a href="#analysis">Analysis</a>
@@ -185,6 +189,30 @@
         Diagnose the first 20–30 examples before deciding whether to change the search, train the network, or both.
       </div>
       <p class="muted" style="margin-top:16px">This is a design document, not a live training tool. All games, positions, counts and results are illustrative. The mock controls are static; section links and expandable notes work offline.</p>
+    </section>
+
+    <section id="status" aria-labelledby="status-title">
+      <div class="kicker">Implementation status</div>
+      <h2 id="status-title">Phases 1 and 2 are built</h2>
+      <p class="copy">Open AI comparison, then Human feedback, to use them. Phases 3 to 5 have not been started. The mockups below show the original design, so they differ from the app where listed here.</p>
+      <h3 class="rule">Not possible as planned</h3>
+      <ul class="copy notes">
+        <li><b>Numbered games and tuning runs.</b> The mockups use names like "Tuning #18" and "Game #142". Saved games and runs have no such numbers, so the app shows when each one started, plus the candidate, pair and game.</li>
+        <li><b>Named AI models.</b> Models have no version names. The app shows a short code calculated from the model's weights and labels the one that matches the current Best AI. Moves without a recorded model show "Not recorded".</li>
+        <li><b>AI moves in shared game states.</b> The compact game-state format doesn't say who played each move, so loading one treats every move as human and leaves it out of the queue. Full records keep this information.</li>
+        <li><b>Counting older copies once.</b> Copies made by loading a full record are now linked to their original. Copies loaded before this change have no link, so a mark on both the copy and the original counts twice. Exported tuning games are not affected.</li>
+        <li><b>Decision details for every move.</b> Older games may have no record of how the AI chose a move. These moves can still be reviewed, but the details stay blank until Phase 3 can analyse them.</li>
+      </ul>
+      <h3 class="rule">Decided during implementation</h3>
+      <ul class="copy notes">
+        <li><b>Reviews update the original mark.</b> The plan kept reviews separate from the game. Instead, saving a review also changes the mark in the game, so both always agree. Moves, tuning results and Best AI are still never changed.</li>
+        <li><b>Good and Unsure on the boards.</b> Both can be marked on the Play and tuning boards as well as in review. Good moves count as reviewed. Unsure moves wait in the queue.</li>
+        <li><b>Stage of game.</b> Stages use the pieces both players had placed before the move: opening 0–11, midgame 12–23, endgame 24 or more.</li>
+        <li><b>Preferred moves need a Questionable assessment.</b> Choosing a preferred move sets the assessment to Questionable. Saving as Good or Unsure drops it.</li>
+        <li><b>Changing a mark after review.</b> If you change the assessment on a board after reviewing the move, it returns to the queue with its preferred move kept.</li>
+        <li><b>Review layout.</b> The reserve and rotation controls sit above the board, so you can choose and place a piece without scrolling back and forth.</li>
+        <li><b>Deeper analysis.</b> The review page leaves this control out until Phase 3 can run it.</li>
+      </ul>
     </section>
 
     <section id="dashboard" aria-labelledby="dashboard-title">
@@ -530,18 +558,18 @@
       <h2 id="plan-title">Five phases, with a decision after diagnosis</h2>
       <p class="copy">Each phase should be useful on its own. The first two deliver the review workflow without changing AI behaviour. Use the third to decide whether preference training is the right next step.</p>
       <article class="phase">
-        <div><div class="kicker">Phase 1</div><h3>Feedback collection</h3></div>
+        <div><div class="kicker">Phase 1</div><h3>Feedback collection</h3><span class="pill">✓ Built</span></div>
         <div>
           <ul>
             <li>Add the Human feedback tab, queue, filters and progress dashboard alongside Player tuning.</li>
             <li>Bring together existing full-record annotations and separately saved tuning marks. Preserve source references, notes and available decision details.</li>
-            <li>Support Good, Questionable and Unsure. Store reviews in SQLite without modifying game actions or tuning results.</li>
+            <li>Support Good, Questionable and Unsure. Store reviews in SQLite without modifying game actions or tuning results. <a href="#status">Reviews do update the original mark.</a></li>
           </ul>
           <p><b>Done when:</b> existing marks from both sources appear once, and reviews, edits and removals survive a restart.</p>
         </div>
       </article>
       <article class="phase">
-        <div><div class="kicker">Phase 2</div><h3>Preferred alternatives</h3></div>
+        <div><div class="kicker">Phase 2</div><h3>Preferred alternatives</h3><span class="pill">✓ Built</span></div>
         <div>
           <ul>
             <li>Reconstruct the position before the selected move. Reuse the board, both reserves, rotation controls and legal move validation for placements, movement and stacking.</li>

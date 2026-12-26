@@ -22,7 +22,7 @@ Choose **Human** or **AI** independently for White and Black in **Game setup**. 
 
 The numbers around the board are axial coordinates `(q, r)`: read `q` from the lower/right edge along a diagonal running down and right, and `r` from the left edge along a horizontal row. `q` increases to the right, and `r` increases down and to the right. Move history identifies the PÜNCT (marked dot), the other occupied spaces and the orientation. Click a move or use the arrows below the history to view a ply and highlight its piece. Moves are animated, including when selecting an entry directly; stepping back animates the move being undone in reverse. Computer turns continue while reviewing; select the latest move or step forward to return to live play. Board moves are disabled while viewing an earlier ply. For an angular piece with its PÜNCT on an end, it also identifies the bend and end A or B, so the two handed pieces can be distinguished. Orientation numbers run from 1 to 6 as shown by the rotation controls.
 
-Use **Mark ?** beside a move to mark it questionable and optionally choose **Does not move towards a win** or **Does not hinder opponent**. Use **Edit ?** to change the note or remove the mark. Previously saved text notes are retained. Annotations are saved in the full game record and shown in Game history; compact game-state exports do not include them. On the read-only tuning board, annotations are saved separately with that tuning game and included in its full-record export; they do not change the tuning results or appear in Game history.
+Use **Mark** beside a move to assess it as **Good move**, **Questionable** or **Unsure**. For a questionable move you can also choose **Does not move towards a win** or **Does not hinder opponent**. Use **Edit** to change or remove the mark. Previously saved text notes are retained. Marks are saved in the full game record and shown in Game history; compact game-state exports do not include them. On the read-only tuning board, marks are saved separately with that tuning game and included in its full-record export; they do not change the tuning results or appear in Game history. Marked AI moves appear in [Human feedback](#human-feedback).
 
 After a game ends, close the game-over message with its **X** button or Escape to see the final board.
 
@@ -69,6 +69,18 @@ node tune-weights.js --trials 12 --pairs 4 --seed 12345 --output data/weight-tun
 ```
 
 The comparison API analyzes each fully completed color-swapped pair in seed order using the average of the challenger’s two game scores (win 1, draw 0.5, loss 0). A 95% anytime-valid confidence sequence is updated after each pair; the run stops early if it lies entirely above or below the even score of 50%, controlling the false-positive rate at 5% within that run across both directions, assuming the randomized seed pairs are representative independent samples. This tests for any advantage, not necessarily a practically meaningful margin, and does not guarantee a particular power for a given effect size. Incomplete pairs are excluded from the sequential analysis. Older saved comparisons retain their original exact sign-test analysis and are not combined with new sequential results.
+
+### Human feedback
+
+Open **AI comparison → Human feedback** to see the AI moves you've marked in ordinary games and on tuning boards. Questionable and unsure moves wait in the review queue; moves marked good count as reviewed. Filter by status, game, AI model, tuning candidate, stage, color or reason. Stages use the pieces both players had placed before the move: opening 0–11, midgame 12–23, endgame 24 or more. Marks on human moves are not included.
+
+Select **Review** to open the position the AI faced. Pick a reserve piece or an uncovered piece on the board, choose a space, rotate it, then select **Use this move** to propose a legal alternative. **Before**, **AI move**, **Your move** and **Compare** switch views without losing it. You can save without an alternative, and only questionable moves can have one. An alternative that leaves the same position as the AI's move is rejected. **Skip** leaves the move in the queue, **Return to queue** reopens a reviewed move, and **Remove feedback** deletes its mark and review. Keyboard shortcuts are listed on the page.
+
+Saving a review also updates the mark in every saved copy of that game. It does not change the game's moves, tuning results or Best AI. If a game is open on the Play page, its marks refresh when you return to that window. Changing a mark's assessment on a board after a review puts the move back in the queue.
+
+A move is counted once even if its game was copied by loading a full record. Copies loaded before this feature was added have no link to their original and are counted separately. Loading a compact game state treats every move as human, so use **Copy full record** when you want to review AI moves from a shared game.
+
+Reviews are stored in the `move_reviews` table in SQLite with a snapshot of the position, the AI's move and its recorded decision. The API is `GET /api/feedback`, `GET`, `PUT` and `DELETE /api/feedback/<id>`, and `POST /api/feedback/<id>/reopen`. `feedback.js` holds the rules shared by the server and pages, `feedback-store.js` the storage, and `board.js` the board drawing and move selection shared by the Play and review pages. The [design plan](human-feedback-plan.html) covers the later analysis and training phases, which are not implemented.
 
 ## Game history
 

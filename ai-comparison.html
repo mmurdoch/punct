@@ -5,9 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f3efe8">
   <title>PÜNCT — AI comparison</title>
-  <link rel="stylesheet" href="styles.css?v=weight-tuning-8">
+  <link rel="stylesheet" href="styles.css?v=feedback-1">
   <script defer src="storage.js"></script>
+  <script defer src="game.js"></script>
+  <script defer src="feedback.js"></script>
   <script defer src="comparison.js?v=best-ai-tuning-3"></script>
+  <script defer src="human-feedback.js"></script>
 </head>
 <body>
   <main class="app-shell">
@@ -28,10 +31,15 @@
       <div>
         <h1>AI comparison</h1>
       </div>
-      <p class="intro-copy">Tune Best AI's neural network using color-swapped matches.</p>
+      <p class="intro-copy">Tune Best AI's neural network using color-swapped matches, and review its moves.</p>
     </section>
 
-    <section class="comparison-panel tuning-panel" aria-labelledby="tuning-title">
+    <div class="page-tabs" role="tablist" aria-label="AI comparison">
+      <button class="page-tab" id="tab-player-tuning" type="button" role="tab" aria-selected="true" aria-controls="panel-player-tuning">Player tuning</button>
+      <button class="page-tab" id="tab-human-feedback" type="button" role="tab" aria-selected="false" aria-controls="panel-human-feedback" tabindex="-1">Human feedback <span class="tab-count" id="feedback-tab-count" hidden></span></button>
+    </div>
+
+    <section class="comparison-panel tuning-panel" id="panel-player-tuning" role="tabpanel" aria-labelledby="tab-player-tuning">
       <div class="section-title-row">
         <h2 id="tuning-title">Player tuning</h2>
         <span class="standard-pill">EXPERIMENTAL</span>
@@ -69,6 +77,66 @@
       <p class="tournament-status" id="tuning-status" aria-live="polite">No tuning has been run yet.</p>
       <section class="tuning-results" id="tuning-results" aria-live="polite" aria-label="Weight tuning results"></section>
     </section>
+
+    <div class="feedback-page" id="panel-human-feedback" role="tabpanel" aria-labelledby="tab-human-feedback" hidden>
+      <p class="feedback-status" id="feedback-status" role="status">Loading your feedback…</p>
+
+      <section class="comparison-panel" aria-labelledby="feedback-title">
+        <h2 id="feedback-title">Your feedback</h2>
+        <p class="feedback-copy">Mark AI moves on the game or tuning board, then show what you would have played instead. Reviews don't change Best AI.</p>
+        <dl class="feedback-stats">
+          <div><dt>Moves assessed</dt><dd id="feedback-total">0</dd><dd class="feedback-stat-note" id="feedback-games"></dd></div>
+          <div><dt>Questionable</dt><dd id="feedback-questionable">0</dd><dd class="feedback-stat-note" id="feedback-questionable-note"></dd></div>
+          <div><dt>Preferred moves</dt><dd id="feedback-alternatives">0</dd><dd class="feedback-stat-note">Supplied for questionable moves</dd></div>
+          <div><dt>Good moves</dt><dd id="feedback-good">0</dd><dd class="feedback-stat-note" id="feedback-unsure"></dd></div>
+        </dl>
+        <label class="feedback-target" for="feedback-progress">
+          <span>First training experiment</span>
+          <span id="feedback-progress-text"></span>
+        </label>
+        <progress id="feedback-progress" max="50" value="0"></progress>
+        <p class="feedback-note">50 preferred moves is a suggested starting point, not a minimum.</p>
+      </section>
+
+      <section class="comparison-panel" aria-labelledby="feedback-queue-title">
+        <div class="feedback-queue-heading">
+          <h2 id="feedback-queue-title">Review queue</h2>
+          <a class="button button-primary" id="feedback-continue" href="move-review.html" hidden>Start reviewing</a>
+        </div>
+        <div class="feedback-filters">
+          <label><span class="field-label">Status</span><select class="select-input" id="feedback-filter-status"></select></label>
+          <label><span class="field-label">Game</span><select class="select-input" id="feedback-filter-game"></select></label>
+          <label><span class="field-label">AI model</span><select class="select-input" id="feedback-filter-model"></select></label>
+          <label><span class="field-label">Tuning candidate</span><select class="select-input" id="feedback-filter-candidate"></select></label>
+          <label><span class="field-label">Stage</span><select class="select-input" id="feedback-filter-phase"></select></label>
+          <label><span class="field-label">Color</span><select class="select-input" id="feedback-filter-player"></select></label>
+          <label><span class="field-label">Reason</span><select class="select-input" id="feedback-filter-reason"></select></label>
+          <button class="button button-quiet" id="feedback-clear" type="button">Clear filters</button>
+        </div>
+        <div class="feedback-table-wrap" id="feedback-table-wrap" tabindex="0" role="region" aria-label="Marked moves">
+          <table class="feedback-table">
+            <thead><tr><th>Game</th><th>Move</th><th>Assessment</th><th>Stage</th><th>AI model</th><th>Status</th><th><span class="visually-hidden">Action</span></th></tr></thead>
+            <tbody id="feedback-rows"></tbody>
+          </table>
+        </div>
+        <p class="feedback-empty" id="feedback-empty" hidden></p>
+        <div class="feedback-pages" id="feedback-pages">
+          <button class="button button-quiet" id="feedback-previous-page" type="button">Previous</button>
+          <span id="feedback-page"></span>
+          <button class="button button-quiet" id="feedback-next-page" type="button">Next</button>
+        </div>
+        <p class="feedback-note" id="feedback-ignored" hidden></p>
+      </section>
+
+      <section class="comparison-panel" id="feedback-concerns" aria-labelledby="feedback-concerns-title" hidden>
+        <h2 id="feedback-concerns-title">Recurring concerns</h2>
+        <div class="feedback-concerns">
+          <div><h3>Reason</h3><div id="feedback-reasons"></div></div>
+          <div><h3>Stage of game</h3><div id="feedback-phases"></div></div>
+        </div>
+        <p class="feedback-note">These count the moves you marked questionable. They aren't the AI's overall error rate.</p>
+      </section>
+    </div>
 
   </main>
 </body>

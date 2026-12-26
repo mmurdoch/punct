@@ -7,6 +7,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 const Game = require("../game.js");
 const ComputerPlayers = require("../computer-players/index.js");
+const Feedback = require("../feedback.js");
 
 function createApp(startingPlayer, finishOnMove, live, reducedMotion) {
   const elements = new Map();
@@ -90,6 +91,7 @@ function createApp(startingPlayer, finishOnMove, live, reducedMotion) {
   });
   const window = {
     PunctGame: game,
+    PunctFeedback: Feedback,
     PunctComputerPlayers: ComputerPlayers,
     PunctStorage: {
       migrateLegacyStorage: function () { return Promise.resolve(); },
@@ -112,7 +114,9 @@ function createApp(startingPlayer, finishOnMove, live, reducedMotion) {
     setTimeout: function (callback) { timers.set(++nextTimer, callback); return nextTimer; },
     clearTimeout: function (id) { timers.delete(id); },
     setInterval: function (callback) { intervals.set(++nextTimer, callback); return nextTimer; },
-    clearInterval: function (id) { intervals.delete(id); }
+    clearInterval: function (id) { intervals.delete(id); },
+    events: {},
+    addEventListener: function (name, handler) { this.events[name] = handler; }
   };
   class Worker {
     constructor() { workers.push(this); }
@@ -123,9 +127,13 @@ function createApp(startingPlayer, finishOnMove, live, reducedMotion) {
   document.getElementById("black-player").value = "human";
   document.getElementById("ai-thinking").hidden = true;
   document.getElementById("human-thinking").hidden = true;
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8"),
+  const context = vm.createContext(
     { document: document, window: window, Worker: Worker, URLSearchParams: URLSearchParams });
+  ["board.js", "app.js"].forEach(function (file) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), context);
+  });
   return {
+    window: window,
     elements: elements,
     document: document,
     workers: workers,
@@ -194,6 +202,38 @@ test("questionable marks and optional notes persist, export, import, and can be 
   await new Promise(function (resolve) { setImmediate(resolve); });
   assert.equal(app.records[app.records.length - 1].actions[0].annotation, undefined);
   assert.doesNotMatch(history.children[1].children[2].textContent, /Questionable/);
+});
+
+test("good marks have no reason, and marks changed in a review replace older ones on return", async function () {
+  const app = createApp();
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState([
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 }
+  ]));
+  app.elements.get("load-game-state").events.click();
+  const history = app.elements.get("move-history");
+  history.children[0].children[3].events.click();
+  app.elements.get("history-assessment").value = "good";
+  app.elements.get("history-assessment").events.change();
+  assert.equal(app.elements.get("history-reason").hidden, true);
+  app.elements.get("history-note").value = "Does not hinder opponent";
+  app.elements.get("history-note-save").events.click();
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.match(history.children[0].children[2].textContent, / — Good move$/);
+
+  const saved = app.records[app.records.length - 1];
+  const review = JSON.parse(JSON.stringify(saved));
+  review.actions[0].annotation = { assessment: "unsure", note: "" };
+  review.actions[0].annotatedAt = "2999-01-01T00:00:00.000Z";
+  review.actions[1].annotation = { questionable: true, note: "" };
+  review.actions[1].annotatedAt = "2000-01-01T00:00:00.000Z";
+  app.window.PunctStorage.request = async function (url) {
+    assert.equal(url, "/records/" + saved.id);
+    return review;
+  };
+  await app.window.events.focus();
+  assert.match(history.children[1].children[2].textContent, / — Unsure$/);
+  assert.match(history.children[0].children[2].textContent, / — Good move$/, "an older saved mark must not win");
 });
 
 test("replay highlights previous positions and animates moves in both directions, but not placements", function () {
@@ -522,7 +562,7 @@ test("live tuning moves support persistent annotations without changing the save
   const app = createApp(null, false, live);
   await new Promise(function (resolve) { setImmediate(resolve); });
   let history = app.elements.get("move-history");
-  assert.equal(history.children[0].children[3].textContent, "Mark ?");
+  assert.equal(history.children[0].children[3].textContent, "Mark");
   history.children[0].children[3].events.click();
   app.elements.get("history-note").value = "Does not hinder opponent";
   failSave = true;

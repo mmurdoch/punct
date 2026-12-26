@@ -1,0 +1,269 @@
+(function () {
+  "use strict";
+
+  const Storage = window.PunctStorage;
+  const Feedback = window.PunctFeedback;
+  const PAGE_SIZE = 20;
+  const byId = function (id) { return document.getElementById(id); };
+  const tabs = ["player-tuning", "human-feedback"].map(function (id) {
+    return { id: id, tab: byId("tab-" + id), panel: byId("panel-" + id) };
+  });
+  const filterInputs = {};
+  ["status", "game", "model", "candidate", "phase", "player", "reason"].forEach(function (name) {
+    filterInputs[name] = byId("feedback-filter-" + name);
+  });
+  let items = [];
+  let page = 0;
+  let loadSequence = 0;
+
+  function selectTab(id, focus) {
+    tabs.forEach(function (entry) {
+      const selected = entry.id === id;
+      entry.tab.setAttribute("aria-selected", String(selected));
+      entry.tab.tabIndex = selected ? 0 : -1;
+      entry.panel.hidden = !selected;
+      if (selected && focus) entry.tab.focus();
+    });
+  }
+
+  function tabFromLocation() {
+    return window.location.hash === "#human-feedback" ? "human-feedback" : "player-tuning";
+  }
+
+  function element(tagName, className, text) {
+    const node = document.createElement(tagName);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function plural(count, singular) {
+    return count + " " + singular + (count === 1 ? "" : "s");
+  }
+
+  function currentFilters() {
+    const filters = {};
+    Object.keys(filterInputs).forEach(function (name) {
+      if (filterInputs[name].value) filters[name] = filterInputs[name].value;
+    });
+    return filters;
+  }
+
+  function setOptions(name, options) {
+    const input = filterInputs[name];
+    const selected = input.value;
+    input.replaceChildren();
+    options.forEach(function (option) {
+      const node = element("option", "", option.label);
+      node.value = option.value;
+      input.appendChild(node);
+    });
+    input.value = options.some(function (option) { return option.value === selected; })
+      ? selected : options[0].value;
+  }
+
+  function distinct(keyOf, labelOf) {
+    const values = new Map();
+    items.forEach(function (item) {
+      const key = keyOf(item);
+      if (key && !values.has(key)) values.set(key, { value: key, label: labelOf(item) });
+    });
+    return Array.from(values.values());
+  }
+
+  function updateFilterOptions() {
+    const any = function (label) { return [{ value: "", label: label }]; };
+    setOptions("game", any("All games").concat(distinct(
+      function (item) { return item.game.key; },
+      function (item) { return Feedback.gameLabel(item.game) + " · " + Feedback.gameDetail(item.game); }
+    )));
+    setOptions("model", any("All models").concat(distinct(
+      function (item) { return item.model.key; }, function (item) { return item.model.label; }
+    )));
+    setOptions("candidate", any("All candidates").concat(distinct(
+      function (item) { return item.game.candidateKey; },
+      function (item) { return "Candidate " + (item.game.candidate + 1) + " · " + Feedback.gameLabel(item.game); }
+    )));
+  }
+
+  function renderBars(container, rows, total) {
+    container.replaceChildren();
+    rows.forEach(function (row) {
+      const line = element("div", "feedback-bar");
+      const label = element("div", "feedback-bar-label");
+      label.appendChild(element("span", "", row.label));
+      label.appendChild(element("strong", "", String(row.count)));
+      line.appendChild(label);
+      const track = element("div", "feedback-bar-track");
+      const fill = element("i");
+      fill.style.width = (total ? row.count / total * 100 : 0) + "%";
+      track.appendChild(fill);
+      line.appendChild(track);
+      container.appendChild(line);
+    });
+  }
+
+  function renderSummary() {
+    const summary = Feedback.summarize(items);
+    byId("feedback-tab-count").textContent = String(summary.needsReview);
+    byId("feedback-tab-count").hidden = !summary.needsReview;
+    byId("feedback-tab-count").setAttribute("aria-label", plural(summary.needsReview, "move") + " to review");
+    byId("feedback-total").textContent = String(summary.total);
+    byId("feedback-games").textContent = "Across " + plural(summary.games, "game");
+    byId("feedback-questionable").textContent = String(summary.questionable);
+    byId("feedback-questionable-note").textContent = summary.total
+      ? Math.round(summary.questionable / summary.total * 100) + "% of moves assessed" : "";
+    byId("feedback-alternatives").textContent = String(summary.alternatives);
+    byId("feedback-good").textContent = String(summary.good);
+    byId("feedback-unsure").textContent = summary.unsure ? "Plus " + summary.unsure + " unsure" : "";
+    byId("feedback-progress").max = Feedback.TRAINING_TARGET;
+    byId("feedback-progress").value = Math.min(summary.alternatives, Feedback.TRAINING_TARGET);
+    byId("feedback-progress-text").textContent = summary.alternatives + " of " + Feedback.TRAINING_TARGET +
+      " preferred moves";
+    byId("feedback-concerns").hidden = !summary.questionable;
+    renderBars(byId("feedback-reasons"), summary.reasons.map(function (row) {
+      return { count: row.count, label: { none: "No reason given", other: "Other" }[row.id] || row.id };
+    }), summary.questionable);
+    renderBars(byId("feedback-phases"), summary.phases, summary.questionable);
+  }
+
+  function reviewUrl(filters, id) {
+    const params = new URLSearchParams(filters);
+    if (id) params.set("id", id);
+    return "move-review.html?" + params.toString();
+  }
+
+  function createRow(item, filters) {
+    const row = element("tr");
+    const game = element("td");
+    game.appendChild(element("strong", "", Feedback.gameLabel(item.game)));
+    game.appendChild(element("small", "", Feedback.gameDetail(item.game)));
+    row.appendChild(game);
+    const move = element("td", "feedback-move");
+    move.appendChild(element("span", "player-dot " + item.player + "-dot"));
+    move.appendChild(element("span", "", (item.player === "white" ? "White " : "Black ") + item.ply));
+    row.appendChild(move);
+    const assessment = element("td");
+    assessment.appendChild(element("span", "", Feedback.assessmentLabel(item.assessment)));
+    if (item.reason) assessment.appendChild(element("small", "", item.reason));
+    row.appendChild(assessment);
+    row.appendChild(element("td", "", Feedback.PHASES.find(function (phase) {
+      return phase.id === item.phase;
+    }).label));
+    const model = element("td", "", item.model.label);
+    if (item.role) model.appendChild(element("small", "", item.role === "candidate" ? "Candidate" : "Baseline"));
+    row.appendChild(model);
+    const status = element("td");
+    status.appendChild(element("span", "feedback-pill" + (item.status === "reviewed" ? "" : " feedback-pill-open"),
+      item.status === "reviewed" ? "Reviewed" : "Needs review"));
+    if (item.hasAlternative) status.appendChild(element("small", "", "Preferred move saved"));
+    row.appendChild(status);
+    const action = element("td");
+    const link = element("a", "", item.status === "reviewed" ? "Open" : "Review");
+    link.href = reviewUrl(filters, item.id);
+    link.setAttribute("aria-label", link.textContent + " " + item.player + " move " + item.ply + ", " +
+      Feedback.gameLabel(item.game));
+    action.appendChild(link);
+    row.appendChild(action);
+    return row;
+  }
+
+  function renderQueue() {
+    const filters = currentFilters();
+    const visible = Feedback.filterItems(items, filters);
+    const pages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+    page = Math.min(page, pages - 1);
+    const start = page * PAGE_SIZE;
+    byId("feedback-rows").replaceChildren();
+    visible.slice(start, start + PAGE_SIZE).forEach(function (item) {
+      byId("feedback-rows").appendChild(createRow(item, filters));
+    });
+    byId("feedback-table-wrap").hidden = !visible.length;
+    byId("feedback-empty").hidden = !!visible.length;
+    byId("feedback-empty").textContent = !items.length
+      ? "No AI moves are marked yet. Select Mark beside an AI move in a game's move history, or on a tuning board."
+      : filters.status === "needs-review" && Object.keys(filters).length === 1
+        ? "Nothing is waiting for review." : "No marked moves match these filters.";
+    byId("feedback-pages").hidden = pages === 1;
+    byId("feedback-page").textContent = (start + 1) + "–" + Math.min(start + PAGE_SIZE, visible.length) +
+      " of " + visible.length;
+    byId("feedback-previous-page").disabled = page === 0;
+    byId("feedback-next-page").disabled = page === pages - 1;
+    const first = visible.find(function (item) { return item.status === "needs-review"; });
+    byId("feedback-continue").hidden = !first;
+    if (first) byId("feedback-continue").href = reviewUrl(filters, first.id);
+  }
+
+  async function load() {
+    const sequence = ++loadSequence;
+    try {
+      const response = await Storage.request("/feedback");
+      if (sequence !== loadSequence) return;
+      items = response.items;
+      const ignored = [];
+      if (response.ignored.humanMoves) {
+        ignored.push(plural(response.ignored.humanMoves, "marked human move") +
+          (response.ignored.humanMoves === 1 ? " isn't" : " aren't") + " included, because only AI moves are reviewed.");
+      }
+      if (response.ignored.unreadable) {
+        ignored.push(plural(response.ignored.unreadable, "marked move") + " could not be read from older records.");
+      }
+      byId("feedback-ignored").textContent = ignored.join(" ");
+      byId("feedback-ignored").hidden = !ignored.length;
+      byId("feedback-status").textContent = "";
+      updateFilterOptions();
+      renderSummary();
+      renderQueue();
+    } catch (error) {
+      if (sequence !== loadSequence) return;
+      byId("feedback-status").textContent = "Your feedback could not be loaded: " + error.message;
+    }
+  }
+
+  tabs.forEach(function (entry, index) {
+    entry.tab.addEventListener("click", function () {
+      window.history.replaceState(null, "", "#" + entry.id);
+      selectTab(entry.id);
+    });
+    entry.tab.addEventListener("keydown", function (event) {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const next = tabs[(index + 1) % tabs.length];
+      window.history.replaceState(null, "", "#" + next.id);
+      selectTab(next.id, true);
+    });
+  });
+  setOptions("status", [
+    { value: "needs-review", label: "Needs review" }, { value: "reviewed", label: "Reviewed" },
+    { value: "", label: "All" }
+  ]);
+  filterInputs.status.value = "needs-review";
+  setOptions("phase", [{ value: "", label: "All stages" }].concat(Feedback.PHASES.map(function (phase) {
+    return { value: phase.id, label: phase.label };
+  })));
+  setOptions("player", [
+    { value: "", label: "Both colors" }, { value: "white", label: "White" }, { value: "black", label: "Black" }
+  ]);
+  setOptions("reason", [{ value: "", label: "All reasons" }].concat(Feedback.REASONS.map(function (reason) {
+    return { value: reason, label: reason };
+  }), [{ value: "none", label: "No reason given" }, { value: "other", label: "Other" }]));
+  Object.keys(filterInputs).forEach(function (name) {
+    filterInputs[name].addEventListener("change", function () {
+      page = 0;
+      renderQueue();
+    });
+  });
+  byId("feedback-clear").addEventListener("click", function () {
+    Object.keys(filterInputs).forEach(function (name) {
+      filterInputs[name].value = name === "status" ? "needs-review" : "";
+    });
+    page = 0;
+    renderQueue();
+  });
+  byId("feedback-previous-page").addEventListener("click", function () { page -= 1; renderQueue(); });
+  byId("feedback-next-page").addEventListener("click", function () { page += 1; renderQueue(); });
+  window.addEventListener("focus", load);
+  window.addEventListener("hashchange", function () { selectTab(tabFromLocation()); });
+  selectTab(tabFromLocation());
+  load();
+})();

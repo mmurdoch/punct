@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f3efe8">
   <title>PÜNCT — Abstract Strategy</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=feedback-1">
   <script defer src="storage.js"></script>
   <script defer src="game.js?v=game-state-1"></script>
   <script defer src="computer-players/shared.js"></script>
@@ -13,7 +13,9 @@
   <script defer src="computer-players/neural-search.js"></script>
   <script defer src="computer-players/ai.js"></script>
   <script defer src="computer-players/index.js"></script>
-  <script defer src="app.js?v=live-tuning-3"></script>
+  <script defer src="feedback.js"></script>
+  <script defer src="board.js"></script>
+  <script defer src="app.js?v=feedback-1"></script>
 </head>
 <body>
   <main class="app-shell">
@@ -206,8 +208,16 @@
             <button class="button button-icon" id="history-next" type="button" aria-label="Next ply">&gt;</button>
           </div>
           <div class="history-annotation" id="history-annotation" hidden>
-            <label for="history-note" id="history-note-label">Note (optional)</label>
-            <select id="history-note" class="select-input"></select>
+            <label for="history-assessment" id="history-note-label">Your assessment</label>
+            <select id="history-assessment" class="select-input">
+              <option value="good">Good move</option>
+              <option value="questionable">Questionable</option>
+              <option value="unsure">Unsure</option>
+            </select>
+            <div class="history-reason" id="history-reason">
+              <label for="history-note">Reason (optional)</label>
+              <select id="history-note" class="select-input"></select>
+            </div>
             <div class="history-annotation-actions">
               <button class="button button-quiet" id="history-note-save" type="button">Save</button>
               <button class="button button-quiet" id="history-note-remove" type="button">Remove mark</button>

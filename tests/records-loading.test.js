@@ -6,6 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 const Game = require("../game.js");
+const Feedback = require("../feedback.js");
 
 function deferred() {
   let resolve;
@@ -40,6 +41,7 @@ function createPage() {
   };
   const window = {
     PunctGame: Game,
+    PunctFeedback: Feedback,
     location: { protocol: "http:" },
     PunctStorage: {
       migrateLegacyStorage: function () { return migration.promise; },

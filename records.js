@@ -3,6 +3,7 @@
 
   const Storage = window.PunctStorage;
   const Game = window.PunctGame;
+  const Feedback = window.PunctFeedback;
   const elements = {
     search: document.getElementById("record-search"),
     mode: document.getElementById("record-mode"),
@@ -90,11 +91,10 @@
     actions.forEach(function (action) {
       const item = document.createElement("li");
       item.textContent = formatAction(action);
-      if (action.annotation && action.annotation.questionable === true) {
+      if (Feedback.getAssessment(action.annotation)) {
         const annotation = document.createElement("div");
         annotation.className = "record-annotation";
-        annotation.textContent = "Questionable" +
-          (typeof action.annotation.note === "string" && action.annotation.note ? ": " + action.annotation.note : "");
+        annotation.textContent = Feedback.describeAnnotation(action.annotation);
         item.appendChild(annotation);
       }
       if (action.decision) {

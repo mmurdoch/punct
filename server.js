@@ -13,6 +13,8 @@ const Tournament = require("./tournament.js");
 const WeightTuner = require("./tune-weights.js");
 const NeuralPlayer = require("./computer-players/neural.js");
 const NeuralModelSource = require("./neural-model-source.js");
+const Feedback = require("./feedback.js");
+const { createFeedbackStore } = require("./feedback-store.js");
 const { DatabaseSync } = require("node:sqlite");
 
 const ROOT = __dirname;
@@ -31,8 +33,13 @@ const STATIC_FILES = {
   "/best-ai.html": "ai-player.html",
   "/neural-network.html": "neural-network.html",
   "/records.html": "records.html",
+  "/move-review.html": "move-review.html",
   "/app.js": "app.js",
+  "/board.js": "board.js",
   "/comparison.js": "comparison.js",
+  "/feedback.js": "feedback.js",
+  "/human-feedback.js": "human-feedback.js",
+  "/move-review.js": "move-review.js",
   "/neural-network.js": "neural-network.js",
   "/computer-players/index.js": "computer-players/index.js",
   "/computer-players/neural.js": "computer-players/neural.js",
@@ -156,6 +163,16 @@ database.exec(`
     note TEXT NOT NULL,
     PRIMARY KEY (job_id, candidate_index, pair_index, game_index, ply)
   );
+  CREATE TABLE IF NOT EXISTS move_reviews (
+    id TEXT PRIMARY KEY,
+    assessment TEXT NOT NULL,
+    status TEXT NOT NULL,
+    alternative_json TEXT,
+    explanation TEXT NOT NULL,
+    snapshot_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
 `);
 const tournamentMatchColumns = database.prepare("PRAGMA table_info(tournament_matches)").all();
 if (!tournamentMatchColumns.some(function (column) {
@@ -178,6 +195,17 @@ if (!tournamentColumns.some(function (column) {
   return column.name === "sequential_history_json";
 })) {
   database.exec("ALTER TABLE tournaments ADD COLUMN sequential_history_json TEXT");
+}
+const annotationColumns = database.prepare("PRAGMA table_info(tuning_move_annotations)").all()
+  .map(function (column) { return column.name; });
+if (!annotationColumns.includes("assessment")) {
+  database.exec("ALTER TABLE tuning_move_annotations ADD COLUMN assessment TEXT NOT NULL DEFAULT 'questionable'");
+}
+if (!annotationColumns.includes("updated_at")) {
+  database.exec("ALTER TABLE tuning_move_annotations ADD COLUMN updated_at TEXT");
+}
+if (!annotationColumns.includes("decision_json")) {
+  database.exec("ALTER TABLE tuning_move_annotations ADD COLUMN decision_json TEXT");
 }
 database.prepare(`
   INSERT OR IGNORE INTO app_settings (key, value) VALUES ('worker_count', '10')
@@ -1053,6 +1081,41 @@ function getTuningGame(id, candidateIndex, pairIndex, gameIndex) {
   return game;
 }
 
+const tuningGamesWithoutDecisions = new Set();
+
+function findTuningDecision(tuning, ply, actions) {
+  const cacheKey = [tuning.id, tuning.candidate, tuning.pair, tuning.game, ply].join(":");
+  if (tuningGamesWithoutDecisions.has(cacheKey)) return null;
+  const sameGame = function (entry) {
+    return entry.pairIndex === tuning.pair && entry.gameIndex === tuning.game;
+  };
+  const job = activeTuningJobs.get(tuning.id);
+  const saved = job ? null : database.prepare("SELECT progress_json FROM tuning_jobs WHERE id = ?").get(tuning.id);
+  const progress = job ? job.progress : saved ? parseJson(saved.progress_json, {}) : {};
+  let candidate = progress.currentCandidate;
+  let checkpoint = progress.checkpoint || {};
+  if (!candidate || candidate.index !== tuning.candidate) {
+    const row = database.prepare(
+      "SELECT result_json FROM tuning_candidates WHERE job_id = ? AND candidate_index = ?"
+    ).get(tuning.id, tuning.candidate);
+    candidate = row ? parseJson(row.result_json, null) : null;
+    checkpoint = {};
+    // Completed candidates never change, so a missing decision will stay missing.
+    if (candidate) tuningGamesWithoutDecisions.add(cacheKey);
+  }
+  const game = candidate && (candidate.gameMoves || []).find(sameGame);
+  if (!game || !game.gameState) return null;
+  const active = (checkpoint.inProgressGames || []).find(sameGame);
+  const finished = (checkpoint.games || []).find(sameGame);
+  const decisions = game.decisions || (active && active.decisions) ||
+    (finished && finished.match && finished.match.decisions) || [];
+  // A restarted game can differ from the one that was marked.
+  const current = Game.createGameState(game.gameState.actions.slice(0, ply)).actions;
+  if (!decisions[ply - 1] || JSON.stringify(current) !== JSON.stringify(actions)) return null;
+  tuningGamesWithoutDecisions.delete(cacheKey);
+  return decisions[ply - 1];
+}
+
 function tuningAnnotationCoordinates(candidate, pair, game) {
   if ([candidate, pair, game].some(function (value) {
     return value === null || value === undefined || value === "" ||
@@ -1771,8 +1834,44 @@ function readJson(request) {
   });
 }
 
+const feedbackStore = createFeedbackStore({
+  database: database, getRecord: getGameRecord, saveRecord: saveGameRecord,
+  findTuningDecision: findTuningDecision, getCurrentModel: getBestAiModel
+});
+
 async function handleApi(request, response, url) {
   const pathname = url.pathname;
+  if (request.method === "GET" && pathname === "/api/feedback") {
+    sendJson(response, 200, feedbackStore.list());
+    return;
+  }
+  if (pathname.startsWith("/api/feedback/")) {
+    const reopening = request.method === "POST" && pathname.endsWith("/reopen");
+    const id = decodeURIComponent(pathname.slice("/api/feedback/".length, reopening ? -"/reopen".length : undefined));
+    try {
+      if (reopening) {
+        sendJson(response, 200, feedbackStore.reopen(id));
+        return;
+      }
+      if (request.method === "GET") {
+        sendJson(response, 200, feedbackStore.get(id));
+        return;
+      }
+      if (request.method === "PUT") {
+        sendJson(response, 200, feedbackStore.save(id, await readJson(request)));
+        return;
+      }
+      if (request.method === "DELETE") {
+        feedbackStore.remove(id);
+        sendJson(response, 200, { removed: true });
+        return;
+      }
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      sendJson(response, 404, { error: error.message });
+      return;
+    }
+  }
   if (request.method === "GET" && pathname === "/api/best-ai-model") {
     sendJson(response, 200, { model: getBestAiModel() });
     return;
@@ -1811,6 +1910,7 @@ async function handleApi(request, response, url) {
   }
   if (request.method === "POST" && pathname === "/api/records") {
     const body = await readJson(request);
+    feedbackStore.keepNewerMarks(body.record || body);
     saveGameRecord(body.record || body);
     sendJson(response, 201, { saved: true, id: (body.record || body).id });
     return;
@@ -1926,13 +2026,13 @@ async function handleApi(request, response, url) {
     const tuningGame = getTuningGame(id, ...coordinates);
     if (request.method === "GET") {
       const rows = database.prepare(`
-        SELECT ply, actions_json, note FROM tuning_move_annotations
+        SELECT ply, actions_json, assessment, note FROM tuning_move_annotations
         WHERE job_id = ? AND candidate_index = ? AND pair_index = ? AND game_index = ?
         ORDER BY ply
       `).all(id, ...coordinates);
       sendJson(response, 200, { annotations: rows.map(function (row) {
         return { ply: row.ply, actions: JSON.parse(row.actions_json),
-          annotation: { questionable: true, note: row.note } };
+          annotation: Feedback.createAnnotation(row.assessment, row.note) };
       }) });
       return;
     }
@@ -1952,16 +2052,23 @@ async function handleApi(request, response, url) {
         WHERE job_id = ? AND candidate_index = ? AND pair_index = ? AND game_index = ? AND ply = ?
       `).run(id, ...coordinates, body.ply);
     } else {
-      if (!body.annotation || body.annotation.questionable !== true || typeof body.annotation.note !== "string") {
+      const assessment = Feedback.getAssessment(body.annotation);
+      if (!assessment || typeof body.annotation.note !== "string") {
         throw new Error("Invalid move annotation.");
       }
+      const decision = findTuningDecision(
+        { id: id, candidate: coordinates[0], pair: coordinates[1], game: coordinates[2] }, body.ply, actions);
       database.prepare(`
         INSERT INTO tuning_move_annotations
-          (job_id, candidate_index, pair_index, game_index, ply, actions_json, note)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+          (job_id, candidate_index, pair_index, game_index, ply, actions_json, note,
+           assessment, updated_at, decision_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(job_id, candidate_index, pair_index, game_index, ply)
-        DO UPDATE SET actions_json = excluded.actions_json, note = excluded.note
-      `).run(id, ...coordinates, body.ply, JSON.stringify(actions), body.annotation.note);
+        DO UPDATE SET actions_json = excluded.actions_json, note = excluded.note,
+          assessment = excluded.assessment, updated_at = excluded.updated_at,
+          decision_json = excluded.decision_json
+      `).run(id, ...coordinates, body.ply, JSON.stringify(actions), body.annotation.note,
+        assessment, new Date().toISOString(), decision ? JSON.stringify(decision) : null);
     }
     sendJson(response, 200, { saved: true });
     return;
