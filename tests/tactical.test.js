@@ -401,13 +401,20 @@ test("search avoids a forcing reply in a replayed position", { skip: exhaustiveO
   const alternative = {
     type: "move", pieceId: "B-angle-end-a-0", anchor: { q: 8, r: -3 }, orientation: 2
   };
+  const fork = {
+    type: "place", pieceId: "W-angle-end-a-1", anchor: { q: 4, r: 2 }, orientation: 5
+  };
   const unsafeState = Game.cloneState(position);
   const alternativeState = Game.cloneState(position);
   const before = Game.cloneState(position);
   apply(unsafeState, unsafe);
   apply(alternativeState, alternative);
-  assert.equal(Shared.findImmediateWinningAction(unsafeState, "white"), null);
-  assert.equal(Shared.findImmediateWinningAction(alternativeState, "white"), null);
+  [unsafeState, alternativeState].forEach(function (state) {
+    assert.equal(Shared.findImmediateWinningAction(state, "white"), null);
+    const threat = Game.cloneState(state);
+    apply(threat, fork);
+    assert.equal(Shared.hasUnavoidableImmediateWin(threat, "white"), true);
+  });
   const features = Shared.extractPositionFeatures(unsafeState, "black");
   context.mock.method(Shared, "rankActions", function (state) {
     return state === position ? [
@@ -420,8 +427,19 @@ test("search avoids a forcing reply in a replayed position", { skip: exhaustiveO
     random: Tournament.createRandom(1), rootWidth: 2, searchDepth: 2, nodeLimit: 1,
     checkImmediateDefenses: true, checkForcingThreats: true
   });
-  assert.deepEqual(result, alternative);
   assert.deepEqual(position, before);
+  apply(position, result);
+  assert.notEqual(position.winner, "white");
+  if (!position.result) {
+    assert.equal(Shared.findImmediateWinningAction(position, "white"), null);
+    if (Game.validateAction(position, fork, "white").valid) {
+      apply(position, fork);
+      assert.notEqual(position.winner, "white");
+      if (!position.result) {
+        assert.equal(Shared.hasUnavoidableImmediateWin(position, "white"), false);
+      }
+    }
+  }
 });
 
 test("Best AI plays a forced win that ranks too low to be searched", function () {
