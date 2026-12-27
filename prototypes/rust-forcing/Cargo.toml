@@ -1,0 +1,9 @@
+[package]
+name = "punct-forcing-prototype"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[profile.release]
+lto = true
+codegen-units = 1

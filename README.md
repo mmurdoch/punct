@@ -14,6 +14,8 @@ Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/). The server binds to loopb
 
 Tuning runs seeded color-swapped pairs in CPU worker threads, up to 50 workers. This limit intentionally allows testing above the machine's reported parallelism; oversubscribing CPU-bound workers may reduce performance. The GPU is not used.
 
+An experimental Rust forcing-threat scorer is in `prototypes/rust-forcing/`. It is not used by gameplay or tuning; legal-candidate generation and tactical proof remain in JavaScript. With Rust installed, run `cargo build --release --manifest-path prototypes/rust-forcing/Cargo.toml` and then `node prototypes/rust-forcing/verify.js` to compare its candidate ranking and complete forcing-check result with the JavaScript engine on recorded and synthetic positions. Add `--benchmark` for five runs per position and median timings. Timings include starting the Rust process and transferring data; they are illustrative, not a full-game benchmark.
+
 Older browser-local game and comparison records are imported automatically when the updated page can access both the old browser storage and the local server. If those records were created while opening the HTML files directly, start the server, open one of the updated local HTML files once to migrate them, then use the `http://127.0.0.1:4173/` address. Existing browser-local data is left in place as a backup.
 
 ## Play
