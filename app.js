@@ -88,6 +88,7 @@
   let state = Game.createInitialState();
   let players = { white: elements.whitePlayer.value, black: elements.blackPlayer.value };
   let activeAction = null;
+  let pendingCellKey = null;
   let history = [];
   let replayPly = null;
   let replayState = null;
@@ -171,14 +172,12 @@
       if (chosen) button.classList.add("selected");
       button.addEventListener("click", function () {
         if (!humanTurn) return;
-        activeAction = {
+        selectAction({
           type: "place",
           pieceId: group.ids[0],
           anchor: null,
           orientation: 0
-        };
-        updateStatus("Click a board space to place the PÜNCT.");
-        render();
+        }, "Click a board space to place the PÜNCT.");
       });
       elements.reserveList.appendChild(button);
     });
@@ -211,7 +210,7 @@
     const selected = !!activeAction;
     const humanTurn = !isGameOver() && !isComputer(state.turn);
     elements.pieceTools.hidden = !selected;
-    elements.cancel.disabled = !selected || !humanTurn;
+    elements.cancel.disabled = (!selected && pendingCellKey === null) || !humanTurn;
     if (!selected) {
       elements.confirm.disabled = true;
       return;
@@ -470,6 +469,7 @@
     replayPly = ply === history.length ? null : ply;
     replayState = replayPly === null ? null : historyState(ply);
     activeAction = null;
+    pendingCellKey = null;
     const selected = history[ply - 1];
     highlightedPieceId = selected ? selected.pieceId : null;
     let animation = null;
@@ -609,21 +609,38 @@
     drawBoard(animation);
   }
 
-  function selectBoardPiece(cellKey) {
-    const selection = Board.selectPiece(state, cellKey);
-    if (!selection.action) {
-      updateStatus(selection.message);
-      return;
+  function selectAction(action, message) {
+    let rejection = null;
+    if (pendingCellKey !== null) {
+      const positioned = Board.positionAction(state, action, pendingCellKey);
+      if (positioned.action) action = positioned.action;
+      else rejection = positioned.message;
     }
-    activeAction = selection.action;
-    updateStatus("Click a destination along a straight line from its PÜNCT.");
+    pendingCellKey = null;
+    activeAction = action;
+    updateStatus(message);
     render();
+    if (rejection) updateStatus(rejection);
   }
 
   function handleBoardSpace(cellKey) {
     if (readOnlyView || replayPly !== null || isGameOver() || isComputer(state.turn)) return;
     if (!activeAction) {
-      selectBoardPiece(cellKey);
+      if (!Game.getTop(state, cellKey)) {
+        pendingCellKey = cellKey;
+        render();
+        const cell = Game.BOARD_BY_KEY[cellKey];
+        updateStatus("Space (" + cell.q + ", " + cell.r + ") selected. Choose a reserve piece or an uncovered piece to move.");
+        return;
+      }
+      const selection = Board.selectPiece(state, cellKey);
+      if (!selection.action) {
+        pendingCellKey = null;
+        render();
+        updateStatus(selection.message);
+        return;
+      }
+      selectAction(selection.action, "Click a destination along a straight line from its PÜNCT.");
       return;
     }
     const positioned = Board.positionAction(state, activeAction, cellKey);
@@ -790,6 +807,7 @@
       elements.recordStorageStatus.textContent = storageWarning;
     }
     activeAction = null;
+    pendingCellKey = null;
     history = [];
     replayPly = null;
     replayState = null;
@@ -814,6 +832,7 @@
     updateRecordPlayers(currentRecord);
     if (currentRecord.actions.length) persistRecords();
     activeAction = null;
+    pendingCellKey = null;
     render();
     scheduleComputerTurn();
   }
@@ -919,6 +938,7 @@
     }
     if (currentRecord.actions.length) persistRecords();
     activeAction = null;
+    pendingCellKey = null;
     elements.gameStateStatus.textContent = importedRecord ? "Full record loaded." : "Game state loaded.";
     render();
     scheduleComputerTurn();
@@ -973,6 +993,7 @@
   elements.confirm.addEventListener("click", finishAction);
   elements.cancel.addEventListener("click", function () {
     activeAction = null;
+    pendingCellKey = null;
     updateStatus("Choose a piece to place or move.");
     render();
   });

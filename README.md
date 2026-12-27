@@ -22,7 +22,7 @@ Older browser-local game and comparison records are imported automatically when 
 
 ## Play
 
-Choose **Human** or **AI** independently for White and Black in **Game setup**. For a move, select a reserve piece or an uncovered piece already on the board, choose its PÜNCT space, rotate as needed, and confirm.
+Choose **Human** or **AI** independently for White and Black in **Game setup**. For a move, select a reserve piece or an uncovered piece already on the board, choose its PÜNCT space, rotate as needed, and confirm. You can also choose an empty space before selecting the piece.
 
 The numbers around the board are axial coordinates `(q, r)`: read `q` from the lower/right edge along a diagonal running down and right, and `r` from the left edge along a horizontal row. `q` increases to the right, and `r` increases down and to the right. Move history identifies the PÜNCT (marked dot), the other occupied spaces and the orientation. Click a move or use the arrows below the history to view a ply and highlight its piece. The outer arrows jump to the first or last move, and the inner arrows step one ply at a time, including the starting position. Moves are animated, including when selecting an entry directly; stepping back animates the move being undone in reverse. Computer turns continue while reviewing; select the latest move or step forward to return to live play. Board moves are disabled while viewing an earlier ply. For an angular piece with its PÜNCT on an end, it also identifies the bend and end A or B, so the two handed pieces can be distinguished. Orientation numbers run from 1 to 6 as shown by the rotation controls.
 

@@ -158,6 +158,111 @@ function createApp(startingPlayer, finishOnMove, live, reducedMotion) {
   };
 }
 
+function chooseBoardSpace(app, cellKey, keyboard) {
+  const event = {
+    target: { closest: function () { return { getAttribute: function () { return cellKey; } }; } },
+    key: "Enter",
+    preventDefault: function () {}
+  };
+  app.elements.get("board").events[keyboard ? "keydown" : "click"](event);
+}
+
+test("reserve placements work in either selection order", async function () {
+  for (const boardFirst of [true, false]) {
+    const app = createApp();
+    if (boardFirst) chooseBoardSpace(app, "-5,0", true);
+    app.elements.get("reserve-list").children[0].events.click();
+    if (!boardFirst) chooseBoardSpace(app, "-5,0");
+    assert.equal(app.elements.get("confirm-action").disabled, false);
+    assert.equal(app.elements.get("history-count").textContent, "0");
+    app.elements.get("confirm-action").events.click();
+    await app.elements.get("copy-game-state").events.click();
+    const actions = JSON.parse(app.clipboard()).actions;
+    assert.equal(actions.length, 1);
+    assert.equal(actions[0].type, "place");
+    assert.deepEqual(actions[0].anchor, { q: -5, r: 0 });
+  }
+});
+
+test("board-first selection validates the space and allows retrying or cancelling", function () {
+  const app = createApp();
+  chooseBoardSpace(app, "-5,0");
+  chooseBoardSpace(app, "0,0");
+  app.elements.get("reserve-list").children[0].events.click();
+  assert.equal(app.elements.get("confirm-action").disabled, true);
+  assert.match(app.elements.get("status-message").textContent, /central hexagon/);
+  chooseBoardSpace(app, "-5,0");
+  assert.equal(app.elements.get("confirm-action").disabled, false);
+  app.elements.get("cancel-action").events.click();
+  chooseBoardSpace(app, "-5,0");
+  assert.equal(app.elements.get("cancel-action").disabled, false);
+  app.elements.get("cancel-action").events.click();
+  app.elements.get("reserve-list").children[0].events.click();
+  assert.equal(app.elements.get("confirm-action").disabled, true);
+});
+
+test("board-first placement finds a legal orientation at the edge", async function () {
+  const app = createApp();
+  chooseBoardSpace(app, "-8,2");
+  app.elements.get("reserve-list").children[0].events.click();
+  assert.equal(app.elements.get("confirm-action").disabled, false);
+  app.elements.get("confirm-action").events.click();
+  await app.elements.get("copy-game-state").events.click();
+  const action = JSON.parse(app.clipboard()).actions[0];
+  assert.deepEqual(action.anchor, { q: -8, r: 2 });
+  assert.notEqual(action.orientation, 0);
+  assert.equal(Game.validateAction(Game.createInitialState(), action, "white").valid, true);
+});
+
+test("board-first selections do not carry into a new game or history navigation", function () {
+  const app = createApp();
+  chooseBoardSpace(app, "-5,0");
+  app.elements.get("new-game-top").events.click();
+  app.elements.get("reserve-list").children[0].events.click();
+  assert.equal(app.elements.get("confirm-action").disabled, true);
+  chooseBoardSpace(app, "-5,0");
+  app.elements.get("confirm-action").events.click();
+  chooseBoardSpace(app, "5,0");
+  app.elements.get("history-previous").events.click();
+  app.elements.get("history-next").events.click();
+  app.elements.get("reserve-list").children[0].events.click();
+  assert.equal(app.elements.get("confirm-action").disabled, true);
+});
+
+test("an empty destination can be chosen before an uncovered board piece", async function () {
+  const app = createApp();
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "place", pieceId: "W-line-middle-1", anchor: { q: 0, r: 5 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-1", anchor: { q: -5, r: 2 }, orientation: 0 }
+  ];
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState(actions));
+  app.elements.get("load-game-state").events.click();
+  chooseBoardSpace(app, "-3,5");
+  chooseBoardSpace(app, "0,5");
+  assert.equal(app.elements.get("confirm-action").disabled, false);
+  app.elements.get("confirm-action").events.click();
+  await app.elements.get("copy-game-state").events.click();
+  const move = JSON.parse(app.clipboard()).actions[4];
+  assert.equal(move.type, "move");
+  assert.equal(move.pieceId, "W-line-middle-1");
+  assert.deepEqual(move.anchor, { q: -3, r: 5 });
+});
+
+test("clicking an opponent's piece clears a pending space", function () {
+  const app = createApp();
+  const action = { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 };
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState([action]));
+  app.elements.get("load-game-state").events.click();
+  chooseBoardSpace(app, "-5,0");
+  chooseBoardSpace(app, "3,2");
+  assert.equal(app.elements.get("cancel-action").disabled, true);
+  assert.match(app.elements.get("status-message").textContent, /piece of your color/);
+  app.elements.get("reserve-list").children[0].events.click();
+  assert.equal(app.elements.get("confirm-action").disabled, true);
+});
+
 test("saved game links replay records without creating or changing a game", async function () {
   const paths = [];
   const actions = [
