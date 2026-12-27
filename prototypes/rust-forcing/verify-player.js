@@ -1,0 +1,223 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { performance } = require("node:perf_hooks");
+const Game = require("../../game.js");
+const Shared = require("../../computer-players/shared.js");
+const AI = require("../../computer-players/ai.js");
+const Neural = require("../../computer-players/neural.js");
+const Tournament = require("../../tournament.js");
+const Fixtures = require("../../tests/fixtures/forcing-games.js");
+const Native = require("./index.js");
+const Rust = require("./player.js");
+
+function position(actions) {
+  return Game.loadGameState(Game.createGameState(actions));
+}
+
+function compareRankings(state, perspective, seed) {
+  const first = Tournament.createRandom(seed);
+  const second = Tournament.createRandom(seed);
+  const reference = Shared.rankActions(state, state.turn, perspective, null, first, true);
+  const actual = Rust.rankActions(state, state.turn, perspective, null, second, true);
+  assert.equal(actual.length, reference.length);
+  for (let index = 0; index < reference.length; index += 1) {
+    for (const field of ["action", "score", "features", "unfinished"]) {
+      assert.deepEqual(actual[index][field], reference[index][field], field + " at " + index);
+    }
+    if (index % 97 === 0) assert.deepEqual(actual[index].state, reference[index].state);
+  }
+  assert.equal(second.getState(), first.getState());
+}
+
+function compareDecision(state, referenceRandom, rustRandom, options, captureTrace, rustFirst) {
+  let referenceSummary, rustSummary, referenceTrace, rustTrace;
+  const original = JSON.stringify(state);
+  const referenceOptions = Object.assign({}, options, {
+    random: referenceRandom, onDecision: function (summary) { referenceSummary = summary; }
+  });
+  if (captureTrace) referenceOptions.onTrace = function (trace) { referenceTrace = trace; };
+  const rustOptions = Object.assign({}, options, {
+    random: rustRandom, onDecision: function (summary) { rustSummary = summary; }
+  });
+  if (captureTrace) rustOptions.onTrace = function (trace) { rustTrace = trace; };
+  let reference, actual, referenceMs, rustMs;
+  function runReference() {
+    const start = performance.now();
+    reference = AI.chooseAction(state, state.turn, referenceOptions);
+    referenceMs = performance.now() - start;
+    assert.equal(JSON.stringify(state), original, "reference mutated the position");
+  }
+  function runRust() {
+    const start = performance.now();
+    actual = Rust.chooseAction(state, state.turn, rustOptions);
+    rustMs = performance.now() - start;
+    assert.equal(JSON.stringify(state), original, "prototype mutated the position");
+  }
+  if (rustFirst) { runRust(); runReference(); }
+  else { runReference(); runRust(); }
+  assert.deepEqual(actual, reference, "selected action");
+  assert.deepEqual(rustSummary, referenceSummary, "decision summary");
+  assert.deepEqual(rustTrace, referenceTrace, "search trace");
+  assert.equal(rustRandom.getState(), referenceRandom.getState(), "random state");
+  if (actual) assert.equal(Game.validateAction(state, actual, state.turn).valid, true);
+  return { action: actual, referenceMs: referenceMs, rustMs: rustMs, reason: rustSummary.reason };
+}
+
+function benchmark() {
+  const positions = [
+    ["opening", position([])],
+    ["middle", position(Fixtures.RACE.slice(0, 10))]
+  ];
+  positions.forEach(function ([name, state]) {
+    const referenceTimes = [], rustTimes = [];
+    for (let run = 0; run < 6; run += 1) {
+      const result = compareDecision(state, Tournament.createRandom(123), Tournament.createRandom(123),
+        {}, false, run % 2 !== 0);
+      if (run) {
+        referenceTimes.push(result.referenceMs);
+        rustTimes.push(result.rustMs);
+      }
+    }
+    referenceTimes.sort(function (a, b) { return a - b; });
+    rustTimes.sort(function (a, b) { return a - b; });
+    console.log(name + " median of five: reference " + Math.round(referenceTimes[2]) +
+      " ms; prototype " + Math.round(rustTimes[2]) + " ms; speedup " +
+      (referenceTimes[2] / rustTimes[2]).toFixed(2) + "x");
+  });
+}
+
+function checkPositions() {
+  const finalDraw = Game.createInitialState();
+  finalDraw.inventory.white = [finalDraw.inventory.white[0]];
+  const finalLoss = position(Fixtures.RACE);
+  finalLoss.inventory.white = [finalLoss.inventory.white[0]];
+  const finalWin = position(Fixtures.RACE);
+  finalWin.turn = "black";
+  finalWin.inventory.black = [finalWin.inventory.black[0]];
+  const positions = [
+    ["opening", position([])],
+    ["early", position(Fixtures.RACE.slice(0, 1))],
+    ["middle", position(Fixtures.RACE.slice(0, 10))],
+    ["stacked", position(Fixtures.RACE.slice(0, 20))],
+    ["immediate win", position(Fixtures.RACE)],
+    ["forced win", position(Fixtures.FORCED_WIN)],
+    ["last-reserve draw", finalDraw],
+    ["last-reserve loss", finalLoss],
+    ["last-reserve win", finalWin]
+  ];
+  let generated = Game.createInitialState();
+  const gameRandom = Tournament.createRandom(92);
+  while (generated.moveCount < 18) {
+    const actions = Shared.generateCandidates(generated, generated.turn, gameRandom);
+    const moves = actions.filter(function (action) { return action.type === "move"; });
+    const choices = moves.length && generated.moveCount % 3 === 0 ? moves : actions;
+    let trial;
+    do {
+      trial = Game.cloneState(generated);
+      const applied = Game.applyAction(trial, choices[Math.floor(gameRandom() * choices.length)], trial.turn);
+      assert.equal(applied.valid, true);
+    } while (trial.result);
+    generated = trial;
+    if ([6, 12, 18].includes(generated.moveCount)) {
+      positions.push(["generated ply " + generated.moveCount, Game.cloneState(generated)]);
+    }
+  }
+  positions.forEach(function ([name, state], index) {
+    ["white", "black"].forEach(function (perspective) {
+      compareRankings(state, perspective, 100 + index);
+    });
+    assert.deepEqual(Rust.rankThreats(state, state.turn), Native.rankAttacks(state, state.turn),
+      name + " threat ordering");
+    for (const limit of [1, 16]) {
+      assert.deepEqual(
+        Native.analyzeWithRanking(state, state.turn, limit, Rust.rankThreats),
+        Shared.analyzeForcingWinningAction(state, state.turn, limit),
+        name + " forcing check"
+      );
+    }
+    console.log("Matched candidate and threat rankings: " + name);
+  });
+
+  const alternateModel = AI.getModel();
+  alternateModel.hiddenWeights[0][0] *= 0.9;
+  const deepModel = Neural.createModel([8, 4], Tournament.createRandom(70), "he");
+  const legacyModel = AI.getModel();
+  legacyModel.hiddenWeights = legacyModel.hiddenWeights.map(function (weights) { return weights.slice(0, 5); });
+  const actionInputModel = AI.getModel();
+  actionInputModel.hiddenWeights = actionInputModel.hiddenWeights.map(function (weights) {
+    return weights.slice(0, 9).concat([1, 2, 3, 4], weights.slice(9));
+  });
+  const featureRandom = Tournament.createRandom(818);
+  for (const model of [alternateModel, legacyModel, actionInputModel, deepModel]) {
+    const predictor = Rust.createPredictor(model);
+    for (let index = 0; index < 250; index += 1) {
+      const features = Object.fromEntries(Neural.getInputNames().map(function (name) {
+        return [name, (featureRandom() - 0.5) * 8];
+      }));
+      assert.equal(predictor.predict(features), Neural.predict(features, model), "neural prediction");
+    }
+    predictor.release();
+    assert.throws(function () { predictor.predict({}); }, /released/);
+  }
+  assert.throws(function () { Rust.createPredictor({}); }, /Neural model/);
+  console.log("Matched neural predictions: baseline, legacy and multilayer models");
+  const decisions = [
+    ["opening", positions[0][1], {}],
+    ["middle", positions[2][1], {}],
+    ["narrow search and alternate model", positions[2][1], { searchWidth: 1, model: alternateModel }],
+    ["deep neural model", positions[2][1], { searchWidth: 1, model: deepModel }],
+    ["immediate win", positions[4][1], {}],
+    ["forced-win position", positions[5][1], {}]
+  ];
+  decisions.forEach(function ([name, state, options], index) {
+    const result = compareDecision(state, Tournament.createRandom(123 + index),
+      Tournament.createRandom(123 + index), options, true);
+    console.log("Matched full decision " + name + ": reference " + Math.round(result.referenceMs) +
+      " ms; prototype " + Math.round(result.rustMs) + " ms; " + result.reason);
+  });
+
+  const originalRank = Shared.rankActions;
+  const originalThreat = Shared.analyzeForcingWinningAction;
+  const originalPredict = Neural.predict;
+  assert.throws(function () {
+    Rust.chooseAction(positions[4][1], positions[4][1].turn, {
+      random: Tournament.createRandom(1),
+      onDecision: function () { throw new Error("callback failure"); }
+    });
+  }, /callback failure/);
+  assert.equal(Shared.rankActions, originalRank);
+  assert.equal(Shared.analyzeForcingWinningAction, originalThreat);
+  assert.equal(Neural.predict, originalPredict);
+}
+
+function compareGame(maxPlies, initialActions, requireResult, options) {
+  const state = position(initialActions || []);
+  const firstPly = state.moveCount;
+  const referenceRandom = Tournament.createRandom(47);
+  const rustRandom = Tournament.createRandom(47);
+  let referenceMs = 0, rustMs = 0;
+  while (!state.result && state.moveCount < maxPlies) {
+    const result = compareDecision(state, referenceRandom, rustRandom, options || {});
+    assert.ok(result.action, "a player must choose a move");
+    const applied = Game.applyAction(state, result.action, state.turn);
+    assert.equal(applied.valid, true, applied.reason);
+    referenceMs += result.referenceMs;
+    rustMs += result.rustMs;
+    console.log("Matched game ply " + state.moveCount + ": reference " +
+      Math.round(result.referenceMs) + " ms; prototype " + Math.round(result.rustMs) + " ms");
+  }
+  if (requireResult) assert.ok(state.result, "game did not finish");
+  console.log("Game: " + (state.moveCount - firstPly) + " plies; " + (state.result || "ply limit reached") +
+    "; reference " + Math.round(referenceMs) + " ms; prototype " + Math.round(rustMs) + " ms");
+}
+
+if (process.argv.includes("--game")) {
+  compareGame(200, null, false, process.argv.includes("--narrow") ? { searchWidth: 1 } : {});
+}
+else if (process.argv.includes("--benchmark")) benchmark();
+else {
+  checkPositions();
+  compareGame(3);
+  compareGame(35, Fixtures.FORCED_WIN, true);
+}

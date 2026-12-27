@@ -61,14 +61,14 @@ function rankAttacks(state, player) {
   });
 }
 
-function analyzeForcingWinningAction(state, player, maxCandidates) {
+function analyzeWithRanking(state, player, maxCandidates, rank) {
   if ((player !== "white" && player !== "black") || state.turn !== player || state.result) {
     throw new Error("A forcing attack requires an unfinished position with the attacker to move.");
   }
   if (!Number.isInteger(maxCandidates) || maxCandidates < 1) {
     throw new Error("The forcing attack limit must be a positive integer.");
   }
-  const attacks = rankAttacks(state, player);
+  const attacks = rank(state, player);
   const limit = Math.min(maxCandidates, attacks.length);
   for (let index = 0; index < limit; index += 1) {
     const action = attacks[index].action;
@@ -87,4 +87,12 @@ function analyzeForcingWinningAction(state, player, maxCandidates) {
   };
 }
 
-module.exports = { rankAttacks: rankAttacks, analyzeForcingWinningAction: analyzeForcingWinningAction };
+function analyzeForcingWinningAction(state, player, maxCandidates) {
+  return analyzeWithRanking(state, player, maxCandidates, rankAttacks);
+}
+
+module.exports = {
+  rankAttacks: rankAttacks,
+  analyzeWithRanking: analyzeWithRanking,
+  analyzeForcingWinningAction: analyzeForcingWinningAction
+};
