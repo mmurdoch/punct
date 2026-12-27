@@ -38,7 +38,7 @@
         </div>
         <span class="standard-pill">4 / 6 / 1000</span>
       </div>
-      <p class="best-ai-lead">The player first looks for a win now. Otherwise, it scores a sample of legal moves and looks ahead before choosing.</p>
+      <p class="best-ai-lead">The player first looks for a win now, then for a move that forces a win next turn. Otherwise, it scores a sample of legal moves and looks ahead before choosing.</p>
 
       <div class="best-ai-flow">
         <div class="best-ai-step">
@@ -60,8 +60,19 @@
           <span class="best-ai-branch">WIN FOUND → PLAY</span>
         </div>
         <div class="best-ai-arrow" aria-hidden="true">↓ <span>otherwise</span></div>
-        <div class="best-ai-step">
+        <div class="best-ai-step best-ai-check">
           <span class="best-ai-number">03</span>
+          <div>
+            <span class="best-ai-label">THE FORCED WIN</span>
+            <h3>Look for a win next turn that can't be stopped</h3>
+            <p>Look at every legal move whose piece could complete a connection with one more turn, shortest remaining routes first. Up to 64 that threaten a win are tested against the opponent's legal replies. If a win remains after every one of them, play the move.</p>
+            <p>If none is found, the choice continues exactly as before. Reaching the limit doesn't prove that no forced win exists.</p>
+          </div>
+          <span class="best-ai-branch">PROVEN → PLAY</span>
+        </div>
+        <div class="best-ai-arrow" aria-hidden="true">↓ <span>otherwise</span></div>
+        <div class="best-ai-step">
+          <span class="best-ai-number">04</span>
           <div>
             <span class="best-ai-label">THE CANDIDATES</span>
             <h3>Generate and simulate moves</h3>
@@ -71,7 +82,7 @@
         </div>
         <div class="best-ai-arrow" aria-hidden="true">↓</div>
         <a class="best-ai-step best-ai-network" href="neural-network.html">
-          <span class="best-ai-number">04</span>
+          <span class="best-ai-number">05</span>
           <span>
             <span class="best-ai-label">THE EVALUATOR</span>
             <strong>Neural network</strong>
@@ -82,7 +93,7 @@
         </a>
         <div class="best-ai-arrow" aria-hidden="true">↓</div>
         <div class="best-ai-step">
-          <span class="best-ai-number">05</span>
+          <span class="best-ai-number">06</span>
           <div>
             <span class="best-ai-label">THE STRATEGY</span>
             <h3>Adjust for stacking and the center</h3>
@@ -95,7 +106,7 @@
         </div>
         <div class="best-ai-arrow" aria-hidden="true">↓</div>
         <div class="best-ai-step best-ai-search">
-          <span class="best-ai-number">06</span>
+          <span class="best-ai-number">07</span>
           <div>
             <span class="best-ai-label">THE LOOKAHEAD</span>
             <h3>Search possible replies</h3>
@@ -108,17 +119,17 @@
         </div>
         <div class="best-ai-arrow" aria-hidden="true">↓</div>
         <div class="best-ai-step best-ai-result">
-          <span class="best-ai-number">07</span>
+          <span class="best-ai-number">08</span>
           <div>
             <span class="best-ai-label">THE OUTPUT</span>
             <h3>Play the selected move</h3>
             <p>Start with the best move from the deepest fully completed search, or an immediate-defense fallback if no iteration finishes. The forcing-threat check can then select an alternative.</p>
-            <p>Move records include thinking time, the chosen move's rank among sampled candidates after the strategy adjustments, whether it was in the original shortlist, and any tactical override. An immediate win found before ranking has no shortlist or rank.</p>
+            <p>Move records include thinking time, the chosen move's rank among sampled candidates after the strategy adjustments, whether it was in the original shortlist, and any tactical override. They also show whether a forced win was found and how many threats were tested. An immediate or forced win found before ranking has no shortlist or rank.</p>
           </div>
         </div>
       </div>
       <div class="best-ai-notes">
-        <p><strong>Why the limits?</strong> The search deepens one ply at a time and stops at its node budget. Immediate-defense and forcing-threat checks run outside that budget and can take longer. Repeated safety and threat checks are cached within a decision. The alternative search is bounded, and a threat check that reaches its limit without finding a fork is unknown, not proof of safety; an alternative may still lose.</p>
+        <p><strong>Why the limits?</strong> The search deepens one ply at a time and stops at its node budget. Forced-win, immediate-defense and forcing-threat checks run outside that budget and can take longer. Repeated safety and threat checks are cached within a decision. The alternative search is bounded, and a threat check that reaches its limit without finding a fork is unknown, not proof of safety; an alternative may still lose.</p>
         <p><strong>Player tuning.</strong> AI comparison tests temporary mutations of this player's model using the same search settings and strategy rules. Tuning does not change the rules' weights. A candidate scoring above 50% against the current tuning baseline automatically becomes Best AI's model and the baseline for later candidates. Tuning can be paused and resumed, including after a server restart. Candidates are not separate playable players. This is not independent validation.</p>
         <p><strong>About the model.</strong> Gameplay and the Neural network page use the same Best AI model. Updates apply to subsequent computer moves; a search already in progress uses the model it started with. “Best” is a name, not a guarantee of playing strength.</p>
       </div>

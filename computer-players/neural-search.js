@@ -40,6 +40,8 @@
     }
     const heuristicWeights = options.heuristicWeights || null;
     const heuristicWidth = optionInteger(options, "heuristicWidth", 24, 700);
+    const forcedWinLimit = options.forcedWinLimit === undefined
+      ? 0 : optionInteger(options, "forcedWinLimit", 0, 1000);
     const seeded = typeof options.random === "function";
     const started = performance.now();
     const table = new Map();
@@ -51,6 +53,7 @@
     const threatChecks = [];
     let rootMoveRanks = null;
     let tacticalOverride = null;
+    let forcedWin = null;
     if (options.onDecision !== undefined && typeof options.onDecision !== "function") {
       throw new Error("onDecision must be a function.");
     }
@@ -62,7 +65,8 @@
         const index = rootMoveRanks && action
           ? rootMoveRanks.indexOf(JSON.stringify(action)) : -1;
         const neuralRank = index < 0 ? null : index + 1;
-        options.onDecision({
+        // Decisions made without the forced-win check keep their original summary format.
+        options.onDecision(Object.assign({
           reason: decisionReason,
           search: { nodes: nodes, completedDepth: completedDepth },
           immediateSafety: immediateSafety,
@@ -73,7 +77,7 @@
             inOriginalShortlist: rootMoveRanks && action ? index >= 0 && index < rootWidth : null,
             tacticalOverride: tacticalOverride
           }
-        });
+        }, forcedWinLimit ? { forcedWin: forcedWin } : {}));
       }
       if (trace) options.onTrace(trace);
       return action;
@@ -220,6 +224,15 @@
           decisionReason = "immediate-win";
           tacticalOverride = "immediate-win";
           return finish(winningAction);
+        }
+      }
+      if (forcedWinLimit) {
+        const result = Shared.findForcedWin(state, player, forcedWinLimit);
+        forcedWin = { status: result.action ? "found" : "not-found", checked: result.checked };
+        if (result.action) {
+          decisionReason = "forced-win";
+          tacticalOverride = "forced-win";
+          return finish(result.action);
         }
       }
       const rootMoves = ranked(state, player, 1);

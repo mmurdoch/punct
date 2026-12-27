@@ -62,6 +62,8 @@
   });
   // Route costs are small integers, so one bucket per cost replaces a priority queue.
   const MAX_ROUTE_COST = 64;
+  // One piece covers three spaces, so a longer remaining route can rarely be completed in one turn.
+  const MAX_THREAT_ROUTE = 3;
   const routeBuckets = Array.from({ length: MAX_ROUTE_COST }, function () {
     return new Int16Array(Game.BOARD.length * 6);
   });
@@ -273,6 +275,9 @@
 
   function findImmediateWinningAction(state, player) {
     const playerCode = codeOf(player);
+    // The last reserve piece decides the game by central spaces, where new pieces can't be placed.
+    const centralScore = state.inventory[player].length === 1 ? Game.countControlledSpaces(state) : null;
+    const finalPlacementWins = !!centralScore && centralScore[player] > centralScore[opponentOf(player)];
 
     function connectsSides(bits) {
       return (bits & 3) === 3 || (bits & 12) === 12 || (bits & 48) === 48;
@@ -319,14 +324,14 @@
     function checkActions(pieceId, type, masks) {
       const footprints = FOOTPRINTS[pieceType(Game.getDefinition(pieceId))];
       const piece = state.pieces[pieceId];
-      const finalPlacement = type === "place" && state.inventory[player].length === 1;
+      const winsWithoutConnecting = type === "place" && finalPlacementWins;
       for (let anchorIndex = 0; anchorIndex < Game.BOARD.length; anchorIndex += 1) {
         const cell = Game.BOARD[anchorIndex];
         for (let orientation = 0; orientation < 6; orientation += 1) {
           const cells = footprints[anchorIndex][orientation];
           if (!cells) continue;
           const bits = masks.masks[cells[0]] | masks.masks[cells[1]] | masks.masks[cells[2]];
-          if (!finalPlacement && !masks.alreadyConnected && !connectsSides(bits)) continue;
+          if (!winsWithoutConnecting && !masks.alreadyConnected && !connectsSides(bits)) continue;
           const action = {
             type: type, pieceId: pieceId, anchor: { q: cell.q, r: cell.r }, orientation: orientation
           };
@@ -358,7 +363,8 @@
     return null;
   }
 
-  function hasUnavoidableImmediateWin(position, player) {
+  // refutations optionally collects defenses that worked, which are tried first on similar positions.
+  function hasUnavoidableImmediateWin(position, player, refutations) {
     if ((player !== "white" && player !== "black") || position.turn !== opponentOf(player) ||
         position.result) {
       throw new Error("A forcing threat requires an unfinished position with the defender to move.");
@@ -368,54 +374,106 @@
     // Test the attacker's threat if the defender does not interfere.
     hypothetical.turn = player;
     const firstWin = findImmediateWinningAction(hypothetical, player);
-    if (!firstWin) return false;
+    if (!firstWin || findImmediateWinningAction(position, defender)) return false;
     const knownWins = [firstWin];
-    const defenses = generateCandidates(position, defender, null, true);
-    if (!defenses.length) return false;
-    for (const defense of defenses) {
+    const winCells = [new Set(getFootprint(firstWin))];
+
+    function winsWith(state, action) {
+      if (!Game.validateAction(state, action, player).valid) return false;
+      const trial = Game.cloneState(state);
+      const applied = Game.applyAction(trial, action, player);
+      if (!applied.valid) throw new Error("Validated winning move became invalid: " + applied.reason);
+      return trial.winner === player;
+    }
+
+    function stopsEveryWin(defense) {
       const reply = Game.cloneState(position);
       const result = Game.applyAction(reply, defense, defender);
       if (!result.valid) throw new Error("Generated invalid defense: " + result.reason);
-      if (reply.result) {
-        if (reply.winner !== player) return false;
-        continue;
-      }
-
-      let wins = false;
+      if (reply.result) return reply.winner !== player;
       // Reuse witnessed wins before searching for another reply.
-      for (const action of knownWins) {
-        if (!Game.validateAction(reply, action, player).valid) continue;
-        const trial = Game.cloneState(reply);
-        const applied = Game.applyAction(trial, action, player);
-        if (!applied.valid) throw new Error("Validated winning move became invalid: " + applied.reason);
-        if (trial.winner === player) {
-          wins = true;
-          break;
-        }
-      }
-      if (wins) continue;
+      if (knownWins.some(function (action) { return winsWith(reply, action); })) return false;
       const winningAction = findImmediateWinningAction(reply, player);
-      if (!winningAction) return false;
+      if (!winningAction) return true;
       knownWins.push(winningAction);
+      // Only a win that also works without this defense can be assumed to survive another one.
+      if (winsWith(hypothetical, winningAction)) winCells.push(new Set(getFootprint(winningAction)));
+      return false;
+    }
+
+    if (refutations && refutations.some(function (defense) {
+      return Game.validateAction(position, defense, defender).valid && stopsEveryWin(defense);
+    })) return false;
+
+    const defenses = generateCandidates(position, defender, null, true);
+    if (!defenses.length) return false;
+    // Placing the last reserve piece ends the game, so those placements must be played out.
+    const placementEndsGame = position.inventory[defender].length === 1;
+    function touches(defense, cells) {
+      return getFootprint(defense).some(function (index) { return cells.has(index); });
+    }
+    // Most defenses that work block the first win, so trying those first is quicker.
+    const blocking = [];
+    const others = [];
+    defenses.forEach(function (defense) {
+      (touches(defense, winCells[0]) ? blocking : others).push(defense);
+    });
+    for (const defense of blocking.concat(others)) {
+      // A new piece only covers empty spaces, so it can't affect a win it doesn't touch.
+      if (defense.type === "place" && !placementEndsGame && winCells.some(function (cells) {
+        return !touches(defense, cells);
+      })) continue;
+      if (stopsEveryWin(defense)) {
+        if (refutations) refutations.unshift(defense);
+        return false;
+      }
     }
     return true;
   }
 
-  function findForcingWinningAction(state, player, random, maxCandidates) {
+  /**
+   * Looks for a move that wins next turn whatever the opponent replies, assuming no move wins now.
+   * At most maxThreats moves that threaten a win are proven or ruled out, shortest routes first.
+   */
+  function findForcedWin(state, player, maxThreats) {
     if ((player !== "white" && player !== "black") || state.turn !== player || state.result) {
-      throw new Error("A forcing attack requires an unfinished position with the attacker to move.");
+      throw new Error("A forced win requires an unfinished position with the attacker to move.");
     }
-    if (!Number.isInteger(maxCandidates) || maxCandidates < 1) {
-      throw new Error("The forcing attack limit must be a positive integer.");
+    if (!Number.isInteger(maxThreats) || maxThreats < 1) {
+      throw new Error("The forced-win limit must be a positive integer.");
     }
-    const attacks = generateCandidates(state, player, random).slice(0, maxCandidates);
-    for (const action of attacks) {
-      const trial = Game.cloneState(state);
-      const result = Game.applyAction(trial, action, player);
-      if (!result.valid) throw new Error("Generated invalid attack: " + result.reason);
-      if (trial.winner === player || (!trial.result && hasUnavoidableImmediateWin(trial, player))) return action;
+    const playerCode = codeOf(player);
+    const surfaceFor = createSurfaceReader(state);
+    const moves = [];
+    generateCandidates(state, player, null, true).forEach(function (action) {
+      const cells = getFootprint(action);
+      // A new threat has to run through the piece just played.
+      const costs = getSurfaceRoutes(surfaceFor(action), playerCode).map(function (route) {
+        return Math.min(route.fromStart[cells[0]], route.fromStart[cells[1]], route.fromStart[cells[2]]) +
+          Math.min(route.fromEnd[cells[0]], route.fromEnd[cells[1]], route.fromEnd[cells[2]]);
+      });
+      const shortest = Math.min.apply(null, costs);
+      if (shortest > MAX_THREAT_ROUTE) return;
+      moves.push({ action: action, shortest: shortest, total: costs[0] + costs[1] + costs[2] });
+    });
+    moves.sort(function (left, right) {
+      return left.shortest - right.shortest || left.total - right.total;
+    });
+    const refutations = [];
+    let threats = 0;
+    for (const move of moves) {
+      const next = Game.cloneState(state);
+      const applied = Game.applyAction(next, move.action, player);
+      if (!applied.valid) throw new Error("Generated invalid attack: " + applied.reason);
+      if (next.result) continue;
+      const undefended = Game.cloneState(next);
+      undefended.turn = player;
+      if (!findImmediateWinningAction(undefended, player)) continue;
+      threats += 1;
+      if (hasUnavoidableImmediateWin(next, player, refutations)) return { action: move.action, checked: threats };
+      if (threats >= maxThreats) break;
     }
-    return null;
+    return { action: null, checked: threats };
   }
 
   function analyzeForcingWinningAction(state, player, maxCandidates) {
@@ -810,7 +868,7 @@
     generateCandidates: generateCandidates,
     findImmediateWinningAction: findImmediateWinningAction,
     hasUnavoidableImmediateWin: hasUnavoidableImmediateWin,
-    findForcingWinningAction: findForcingWinningAction,
+    findForcedWin: findForcedWin,
     analyzeForcingWinningAction: analyzeForcingWinningAction,
     chooseGreedy: chooseGreedy,
     rankActions: rankActions,

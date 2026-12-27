@@ -241,7 +241,7 @@
     "outputBias": 0
   };
 
-  const CODE_VERSION = "best-ai-implementation-3";
+  const CODE_VERSION = "best-ai-implementation-4";
   // Fitted to recorded game outcomes, in units of the model's score.
   const HEURISTIC_WEIGHTS = Object.freeze({
     earlyElevation: -106, coverableElevation: -5.8, lateCenter: 27
@@ -254,7 +254,7 @@
       searchDepth: 6, nodeLimit: 1000,
       timeBudgetMs: options.timeBudgetMs === undefined ? 1500 : options.timeBudgetMs,
       nodeBudgetOnly: true, checkImmediateWins: true, checkImmediateDefenses: true,
-      checkForcingThreats: true, heuristicWidth: 24,
+      checkForcingThreats: true, forcedWinLimit: 64, heuristicWidth: 24,
       heuristicWeights: HEURISTIC_WEIGHTS
     };
   }

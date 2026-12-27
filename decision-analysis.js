@@ -104,7 +104,7 @@
   }
 
   function findCause(position, run, candidate, alternative, settings) {
-    if (run.summary.reason === "immediate-win") return "tactical-override";
+    if (["immediate-win", "forced-win"].includes(run.summary.reason)) return "tactical-override";
     if (!candidate.sampled) return "not-sampled";
     if (candidate.rank > settings.rootWidth) return "ranked-low";
     const searched = findRank(position, run.trace.shortlist.map(function (action) {

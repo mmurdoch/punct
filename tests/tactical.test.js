@@ -7,6 +7,7 @@ const ComputerPlayers = require("../computer-players/index.js");
 const Shared = require("../computer-players/shared.js");
 const Neural = require("../computer-players/neural.js");
 const Tournament = require("../tournament.js");
+const ForcingGames = require("./fixtures/forcing-games.js");
 
 const exhaustiveOnly = process.env.PUNCT_EXHAUSTIVE_TACTICS === "1"
   ? false
@@ -423,7 +424,51 @@ test("search avoids a forcing reply in a replayed position", { skip: exhaustiveO
   assert.deepEqual(position, before);
 });
 
-test("a sampled attack creates a fork before the recorded white placement", {
+test("Best AI plays a forced win that ranks too low to be searched", function () {
+  const position = Game.loadGameState(Game.createGameState(ForcingGames.FORCED_WIN));
+  const before = Game.cloneState(position);
+  assert.equal(Shared.findImmediateWinningAction(position, "black"), null);
+  let summary;
+  const action = ComputerPlayers.PLAYERS["connection-neural-normalized-search-4-6-1000"]
+    .chooseAction(position, "black", {
+      random: Tournament.createRandom(1), onDecision: function (value) { summary = value; }
+    });
+  assert.deepEqual(position, before);
+  assert.deepEqual(action, ForcingGames.WINNING_MOVE);
+  assert.equal(summary.reason, "forced-win");
+  assert.equal(summary.forcedWin.status, "found");
+  assert.equal(summary.selection.tacticalOverride, "forced-win");
+  apply(position, action);
+  Shared.generateCandidates(position, "white", null, true).forEach(function (defense) {
+    const trial = Game.cloneState(position);
+    apply(trial, defense);
+    if (trial.winner === "black") return;
+    assert.equal(trial.result, null, JSON.stringify(defense));
+    assert.ok(Shared.findImmediateWinningAction(trial, "black"), JSON.stringify(defense));
+  });
+});
+
+test("searches without the forced-win limit keep their original summary", function () {
+  let summary;
+  ComputerPlayers.PLAYERS["connection-neural-search-1"].chooseAction(positionAfter(4), "white", {
+    random: Tournament.createRandom(1), searchDepth: 1, nodeLimit: 1,
+    onDecision: function (value) { summary = value; }
+  });
+  assert.equal("forcedWin" in summary, false);
+});
+
+test("a threat isn't a forced win when the opponent can win first", function () {
+  const position = Game.loadGameState(Game.createGameState(ForcingGames.RACE));
+  const defender = position.turn;
+  const attacker = defender === "white" ? "black" : "white";
+  const undefended = Game.cloneState(position);
+  undefended.turn = attacker;
+  assert.ok(Shared.findImmediateWinningAction(undefended, attacker));
+  assert.ok(Shared.findImmediateWinningAction(position, defender));
+  assert.equal(Shared.hasUnavoidableImmediateWin(position, attacker), false);
+});
+
+test("a forced win is found before the recorded white placement", {
   skip: exhaustiveOnly
 }, function () {
   const position = positionAfter(19);
@@ -431,7 +476,7 @@ test("a sampled attack creates a fork before the recorded white placement", {
     type: "move", pieceId: "B-angle-end-a-0", anchor: { q: 7, r: -2 }, orientation: 4
   });
   const before = Game.cloneState(position);
-  const attack = Shared.findForcingWinningAction(position, "white", Tournament.createRandom(1), 4);
+  const attack = Shared.findForcedWin(position, "white", 64).action;
   assert.ok(attack);
   assert.deepEqual(position, before);
   apply(position, attack);

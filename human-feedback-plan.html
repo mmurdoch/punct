@@ -239,7 +239,7 @@
       </div>
       <ul class="copy notes">
         <li><b>Sampling more moves wouldn't be enough.</b> Of the 11 that were never sampled, only 1 would have ranked in the top four. Across all 17 the middle rank was 36th, and 5 were in the top ten.</li>
-        <li><b>The AI can miss a forced win.</b> One of your moves, Black 32 (candidate 11, game 2), wins against every legal reply. Two more beat the eight strongest replies, which is likely but not proven. The AI has a check for forced wins by its opponent, but none for its own.</li>
+        <li><b>The AI can miss a forced win.</b> One of your moves, Black 32 (candidate 11, game 2), wins against every legal reply. Two more beat the eight strongest replies, which is likely but not proven. The AI had a check for forced wins by its opponent, but none for its own. <a href="#next">It does now.</a></li>
         <li><b>Connecting to the edge is the common theme.</b> 10 of the 17 explanations mention joining a line to the edge of the board.</li>
         <li><b>Two preferred moves turned out to lose, and have been corrected.</b> Black 32 (candidate 8, game 1) let White win at once. The AI's move was one of only 3 that didn't, so it is now marked Good. In Black 20 (candidate 1, game 1) every legal move lost, so its preferred move was removed. That leaves 15 preferred moves: 10 never sampled and 5 ranked too low.</li>
         <li><b>The newer AI hasn't fixed this.</b> It doesn't usually play any of the 17 preferred moves, and usually repeats the original move in 2 positions.</li>
@@ -249,17 +249,29 @@
 
     <section id="next" aria-labelledby="next-title">
       <div class="kicker">Next steps</div>
-      <h2 id="next-title">Two smaller changes before training</h2>
-      <p class="copy">Hold off on Phase 4. The findings point to two changes that don't need more feedback, and training is easier to judge once they are in place. Make them one at a time, so each result can be traced to one change.</p>
+      <h2 id="next-title">Smaller changes before training</h2>
+      <p class="copy">Hold off on Phase 4. The findings point to changes that don't need more feedback, and training is easier to judge once they are in place. Make them one at a time, so each result can be traced to one change. The first is done.</p>
       <article class="phase">
-        <div><div class="kicker">Step 1</div><h3>Look for forced wins</h3></div>
+        <div><div class="kicker">Step 1</div><h3>Look for forced wins</h3><span class="pill">✓ Built</span></div>
         <div>
           <ul>
-            <li>Before its normal search, have the AI look for a move that wins whatever the opponent replies. It already runs this check for its opponent.</li>
-            <li>Use Black 32 (candidate 11, game 2) as a test position. The AI missed a proven win there.</li>
-            <li>Limit how many moves are checked, and measure the extra thinking time.</li>
+            <li><b>What changed.</b> If the AI can't win at once, it looks for a move that wins next turn whatever the opponent replies, and plays the first one it can prove. It tests up to 64 moves that threaten a win.</li>
+            <li><b>The test position.</b> In Black 32 (candidate 11, game 2) it now plays the reviewer's winning move.</li>
+            <li><b>Recorded games.</b> In 105 of the 194 finished tuning games, a side had a forced win it didn't play. The new version would have scored 63.7% against the old one: 194 wins, 106 draws and 88 losses, counting each game from both sides. The 95% range is 52.5% to 74.8%.</li>
+            <li><b>Fresh games.</b> With the current model and strategy rules it scored 60.5% over 19 colour-swapped pairs. That is too few to be conclusive alone.</li>
+            <li><b>Thinking time.</b> The check usually takes well under a second, but can take several in complex positions. A faster endgame check for immediate wins, with identical results, offsets this.</li>
           </ul>
-          <p><b>Done when:</b> the AI plays the win in the test position, and doesn't lose strength in matches.</p>
+          <p><b>How it was measured.</b> The check uses no random numbers and changes nothing until it proves a win. One game by the old version therefore shows how both colour-swapped games against the new version would end. The recorded games used the AI before its strategy rules, and share starting seeds, so the true range may be wider than shown.</p>
+        </div>
+      </article>
+      <article class="phase">
+        <div><div class="kicker">Step 1b</div><h3>Defend better against forced wins</h3></div>
+        <div>
+          <ul>
+            <li>The check for the opponent's forced wins tests only 16 replies, in an order that rarely puts the winning move first. In a sample of 25 forced wins, 3 were in the first 16.</li>
+            <li>Use the new, faster search for the defensive check too.</li>
+          </ul>
+          <p><b>Done when:</b> the AI allows fewer forced wins, and matches show it is stronger.</p>
         </div>
       </article>
       <article class="phase">
@@ -279,7 +291,7 @@
           <ul>
             <li>Start Phase 4 at about 50 preferred moves, from more games and more than one tuning run. There are 15 now.</li>
             <li>Leave out preferred moves that the analysis proves are losing.</li>
-            <li>Analyse the reviews again first, because steps 1 and 2 may fix some of them.</li>
+            <li>Analyse the reviews again first, because the earlier steps may fix some of them.</li>
           </ul>
           <p><b>Done when:</b> there are enough varied examples to train on some games and test on others.</p>
         </div>
