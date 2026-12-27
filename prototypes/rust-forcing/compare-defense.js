@@ -35,7 +35,8 @@ async function compare(args) {
       const outcome = match.status !== "completed" ? match.interruptedReason :
         match.winnerId === base + "baseline" ? "baseline win" :
           match.winnerId === base + "candidate" ? "candidate win" : "draw";
-      console.error("Game " + count + "/" + total + ": " + outcome + ", " + match.plies + " plies");
+      const color = match.status === "completed" && match.winnerId ? " (" + match.winnerColor + ")" : "";
+      console.error("Game " + count + "/" + total + ": " + outcome + color + ", " + match.plies + " plies");
     }
   });
   const forcedWinsAllowed = {

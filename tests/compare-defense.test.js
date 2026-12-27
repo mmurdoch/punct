@@ -69,3 +69,30 @@ test("comparison defaults to 20 pairs and fails explicitly for invalid inputs or
   assert.equal(report.pairs, 20);
   assert.equal(report.seed, 1);
 });
+
+test("comparison progress includes the winning color without changing draws or interruptions", async function (context) {
+  const base = "connection-neural-normalized-search-4-6-1000-tuning-";
+  context.mock.method(globalThis, "fetch", async function () {
+    return { ok: true, json: async function () { return { model: AI.getModel() }; } };
+  });
+  context.mock.method(Tournament, "run", async function (options) {
+    const matches = [
+      { status: "completed", winnerId: base + "baseline", winnerColor: "white", plies: 10 },
+      { status: "completed", winnerId: base + "candidate", winnerColor: "black", plies: 11 },
+      { status: "completed", winnerId: null, winnerColor: null, plies: 12 },
+      { status: "interrupted", interruptedReason: "ply-limit", winnerId: null, winnerColor: null, plies: 13 }
+    ];
+    matches.forEach(function (match, index) { options.onMatch(match, index + 1, matches.length); });
+    return { matches: [], summary: { interrupted: 1 },
+      championId: options.championId, challengerId: options.challengerId };
+  });
+  const messages = [];
+  context.mock.method(console, "error", function (message) { messages.push(message); });
+  await compare(["2"]);
+  assert.deepEqual(messages.slice(1), [
+    "Game 1/4: baseline win (white), 10 plies",
+    "Game 2/4: candidate win (black), 11 plies",
+    "Game 3/4: draw, 12 plies",
+    "Game 4/4: ply-limit, 13 plies"
+  ]);
+});
