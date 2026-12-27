@@ -5,10 +5,24 @@ importScripts(
   "computer-players/shared.js",
   "computer-players/neural.js",
   "computer-players/neural-search.js",
-  "computer-players/ai.js"
+  "computer-players/ai.js",
+  "prototypes/rust-forcing/index.js",
+  "prototypes/rust-forcing/player.js"
 );
 
 const PLAYER_ID = "connection-neural-normalized-search-4-6-1000";
+let rustReady;
+
+function loadRustPlayer() {
+  if (!rustReady) {
+    rustReady = (async function () {
+      const response = await fetch("/prototypes/rust-forcing/punct_player.wasm", { cache: "no-cache" });
+      if (!response.ok) throw new Error("Could not load the Rust player (HTTP " + response.status + ").");
+      self.PunctRustPlayer.initialize(await response.arrayBuffer());
+    })();
+  }
+  return rustReady;
+}
 
 function createRandom(seed) {
   let state = seed >>> 0;
@@ -29,6 +43,7 @@ self.onmessage = async function (event) {
     if (!response.ok) throw new Error("Could not load the Best AI model (HTTP " + response.status + ").");
     const data = await response.json();
     const model = self.PunctComputerPlayerModules["connection-neural-1"].validateModel(data.model);
+    await loadRustPlayer();
     const seed = self.crypto && self.crypto.getRandomValues
       ? self.crypto.getRandomValues(new Uint32Array(1))[0]
       : Math.floor(Math.random() * 4294967296);
@@ -37,7 +52,7 @@ self.onmessage = async function (event) {
     const computer = self.PunctComputerPlayerModules[PLAYER_ID];
     const searchParameters = computer.getSearchParameters();
     const started = performance.now();
-    const action = computer
+    const action = self.PunctRustPlayer
       .chooseAction(event.data.state, event.data.player, Object.assign({}, searchParameters, {
         model: model, random: random, onDecision: function (value) { summary = value; }
       }));

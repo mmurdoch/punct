@@ -50,6 +50,9 @@ const STATIC_FILES = {
   "/computer-players/neural-search.js": "computer-players/neural-search.js",
   "/computer-players/ai.js": "computer-players/ai.js",
   "/computer-players/shared.js": "computer-players/shared.js",
+  "/prototypes/rust-forcing/index.js": "prototypes/rust-forcing/index.js",
+  "/prototypes/rust-forcing/player.js": "prototypes/rust-forcing/player.js",
+  "/prototypes/rust-forcing/punct_player.wasm": "prototypes/rust-forcing/punct_player.wasm",
   "/game.js": "game.js",
   "/game-search-worker.js": "game-search-worker.js",
   "/records.js": "records.js",
@@ -60,7 +63,8 @@ const STATIC_FILES = {
 const MIME_TYPES = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8"
+  ".js": "text/javascript; charset=utf-8",
+  ".wasm": "application/wasm"
 };
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });

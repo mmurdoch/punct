@@ -102,6 +102,7 @@
   let thinkingTimer = null;
   let aiPaused = false;
   let cancelSearch = null;
+  let searchWorker = null;
   let searchGeneration = 0;
   let resultDismissed = false;
   let gameStateRandom = null;
@@ -651,19 +652,22 @@
 
   function chooseFinalistAction(position, player) {
     return new Promise(function (resolve, reject) {
-      const worker = new Worker("game-search-worker.js");
+      const worker = searchWorker || (searchWorker = new Worker("game-search-worker.js"));
       let finished = false;
-      function finish(error, response) {
+      function finish(error, response, discardWorker) {
         if (finished) return;
         finished = true;
         cancelSearch = null;
-        worker.terminate();
+        if (error || discardWorker) {
+          worker.terminate();
+          searchWorker = null;
+        }
         if (error) reject(error);
         else resolve(response);
       }
       cancelSearch = function () {
         searchGeneration += 1;
-        finish(null, null);
+        finish(null, null, true);
       };
       worker.onmessage = function (event) {
         if (!event.data || typeof event.data !== "object") finish(new Error("The search worker returned an invalid response."));

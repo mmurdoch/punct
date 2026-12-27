@@ -16,7 +16,20 @@
   implementations.forEach(function (player) {
     players[player.id] = player;
   });
-  const gamePlayer = players["connection-neural-normalized-search-4-6-1000"];
+  let gamePlayer = players["connection-neural-normalized-search-4-6-1000"];
+  if (isNode && gamePlayer) {
+    const rustPlayer = require("../prototypes/rust-forcing/player.js");
+    gamePlayer = Object.assign({}, gamePlayer, {
+      chooseAction: function (state, player, options) {
+        return rustPlayer.chooseAction(state, player, options);
+      },
+      chooseActionWithModel: function (state, player, options) {
+        if (!options || !options.model) throw new Error("A tuning model is required.");
+        return rustPlayer.chooseAction(state, player, options);
+      }
+    });
+    players[gamePlayer.id] = gamePlayer;
+  }
   if (gamePlayer) {
     ["baseline", "candidate"].forEach(function (role) {
       const id = gamePlayer.id + "-tuning-" + role;

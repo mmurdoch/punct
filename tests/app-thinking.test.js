@@ -1353,6 +1353,13 @@ test("thinking time resets for consecutive computer turns", async function () {
   assert.equal(app.activeIntervals(), 1);
   app.advanceClock(1000);
   assert.equal(app.elements.get("ai-thinking-time").textContent, "1s");
+  const secondTurn = app.runTimer();
+  assert.equal(app.workers.length, 1);
+  assert.equal(app.workers[0].terminated, undefined);
+  assert.equal(app.workers[0].message.player, "black");
+  app.workers[0].onmessage({ data: { error: "search failed" } });
+  await secondTurn;
+  assert.equal(app.workers[0].terminated, true);
 });
 
 test("changing players cancels an active search and starts the new game", async function () {

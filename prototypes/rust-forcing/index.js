@@ -1,16 +1,22 @@
-"use strict";
+(function (root, factory) {
+  "use strict";
+  const isNode = typeof module !== "undefined" && module.exports;
+  const api = factory(
+    isNode ? require("../../game.js") : root.PunctGame,
+    isNode ? require("../../computer-players/shared.js") : root.PunctComputerPlayerShared,
+    isNode ? require("node:child_process").spawnSync : null,
+    isNode ? require("node:path").join(__dirname, "target", "release",
+      "punct-forcing-prototype" + (process.platform === "win32" ? ".exe" : "")) : null
+  );
+  if (isNode) module.exports = api;
+  else root.PunctRustForcing = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function (Game, Shared, spawnSync, binary) {
+  "use strict";
 
-// Experimental batch scorer. The production engine does not load this module.
-const path = require("node:path");
-const { spawnSync } = require("node:child_process");
-const Game = require("../../game.js");
-const Shared = require("../../computer-players/shared.js");
-
-const binary = path.join(__dirname, "target", "release",
-  "punct-forcing-prototype" + (process.platform === "win32" ? ".exe" : ""));
 const boardIndices = new Map(Game.BOARD.map(function (cell, index) { return [cell.key, index]; }));
 
 function rankAttacks(state, player) {
+  if (!spawnSync) throw new Error("The native forcing scorer requires Node.js.");
   if ((player !== "white" && player !== "black") || state.turn !== player || state.result) {
     throw new Error("A forcing attack requires an unfinished position with the attacker to move.");
   }
@@ -91,8 +97,9 @@ function analyzeForcingWinningAction(state, player, maxCandidates) {
   return analyzeWithRanking(state, player, maxCandidates, rankAttacks);
 }
 
-module.exports = {
+return {
   rankAttacks: rankAttacks,
   analyzeWithRanking: analyzeWithRanking,
   analyzeForcingWinningAction: analyzeForcingWinningAction
 };
+});

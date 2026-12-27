@@ -177,6 +177,14 @@ test("local server persists games and parallel comparison matches in SQLite", {
     const response = await fetch(baseUrl + "/computer-players/" + playerScript);
     assert.equal(response.status, 200, playerScript + " should be served");
   }
+  for (const asset of ["index.js", "player.js", "punct_player.wasm"]) {
+    const response = await fetch(baseUrl + "/prototypes/rust-forcing/" + asset);
+    assert.equal(response.status, 200, asset + " should be served");
+    if (asset.endsWith(".wasm")) {
+      assert.equal(response.headers.get("content-type"), "application/wasm");
+      assert.equal(WebAssembly.validate(await response.arrayBuffer()), true);
+    }
+  }
   const workerSettingsResponse = await fetch(baseUrl + "/api/settings/worker-count");
   const workerSettings = await workerSettingsResponse.json();
   assert.equal(workerSettings.maxWorkerCount, 50);

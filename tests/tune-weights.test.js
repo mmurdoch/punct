@@ -231,6 +231,30 @@ test("Best AI tuning uses its model in real color-swapped tournaments", async fu
   assert.ok(models.some(function (model) { return JSON.stringify(model) === JSON.stringify(result.candidates[0].model); }));
 });
 
+test("Rust Best AI tuning agrees between direct and worker-thread games", async function () {
+  const baseline = Tournament.PLAYERS[GAME_PLAYER_ID].getModel();
+  baseline.hiddenWeights[0][7] -= 1;
+  const options = {
+    playerId: GAME_PLAYER_ID, trials: 1, pairs: 1, seed: 123, maxPlies: 1,
+    baselineModel: baseline
+  };
+  const direct = await Tuner.tune(Object.assign({}, options, { workerCount: 1 }));
+  const parallel = await Tuner.tune(Object.assign({}, options, { workerCount: 2 }));
+  assert.deepEqual(parallel.candidates[0].score, direct.candidates[0].score);
+  const decisions = function (result) {
+    return result.candidates[0].gameMoves.map(function (game) {
+      return {
+        gameState: game.gameState,
+        random: game.decisions[0].random,
+        summary: game.decisions[0].summary,
+        model: game.decisions[0].model
+      };
+    });
+  };
+  assert.deepEqual(decisions(parallel), decisions(direct));
+  assert.ok(decisions(direct).every(function (game) { return game.summary && game.model; }));
+});
+
 test("Best AI tuning improvements become only the next tuning baseline", async function (context) {
   const calls = [];
   context.mock.method(Tournament, "run", async function (options) {

@@ -1,17 +1,24 @@
-"use strict";
+(function (root, factory) {
+  "use strict";
+  const isNode = typeof module !== "undefined" && module.exports;
+  const api = factory(
+    isNode ? require("../../game.js") : root.PunctGame,
+    isNode ? require("../../computer-players/shared.js") : root.PunctComputerPlayerShared,
+    isNode ? require("../../computer-players/ai.js")
+      : root.PunctComputerPlayerModules["connection-neural-normalized-search-4-6-1000"],
+    isNode ? require("../../computer-players/neural.js")
+      : root.PunctComputerPlayerModules["connection-neural-1"],
+    isNode ? require("./index.js") : root.PunctRustForcing,
+    isNode ? require("node:fs") : null,
+    isNode ? require("node:path").join(__dirname, "punct_player.wasm") : null
+  );
+  if (isNode) module.exports = api;
+  else root.PunctRustPlayer = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function (Game, Shared, AI, Neural, Forcing, fs, wasmPath) {
+  "use strict";
 
-// Prototype only: the production player continues to use the JavaScript engine.
-const fs = require("node:fs");
-const path = require("node:path");
-const Game = require("../../game.js");
-const Shared = require("../../computer-players/shared.js");
-const AI = require("../../computer-players/ai.js");
-const Neural = require("../../computer-players/neural.js");
-const Forcing = require("./index.js");
-
-const wasmPath = path.join(__dirname, "target", "wasm32-unknown-unknown", "release",
-  "punct_player.wasm");
 let wasm;
+let wasmBytes;
 let active = false;
 let searchRandom = null;
 const boardIndices = new Map(Game.BOARD.map(function (cell, index) { return [cell.key, index]; }));
@@ -221,7 +228,9 @@ function footprint(action, definition) {
 function engine() {
   if (!wasm) {
     if (featureNames.length !== 14) throw new Error("The Rust prototype requires 14 neural features.");
-    const module = new WebAssembly.Module(fs.readFileSync(wasmPath));
+    const bytes = fs ? fs.readFileSync(wasmPath) : wasmBytes;
+    if (!bytes) throw new Error("The Rust player WebAssembly module has not been loaded.");
+    const module = new WebAssembly.Module(bytes);
     wasm = new WebAssembly.Instance(module, { env: {
       sample_anchors: function (ownersPointer, anchorsPointer) {
         if (!searchRandom) throw new Error("No active Rust search random source.");
@@ -238,6 +247,15 @@ function engine() {
     } }).exports;
   }
   return wasm;
+}
+
+function initialize(bytes) {
+  if (wasm || wasmBytes) throw new Error("The Rust player is already initialized.");
+  if (!(bytes instanceof ArrayBuffer) && !ArrayBuffer.isView(bytes)) {
+    throw new Error("The Rust player requires WebAssembly bytes.");
+  }
+  wasmBytes = bytes;
+  engine();
 }
 
 function rankActions(state, actor, perspective, weights, random, includeFeatures) {
@@ -608,9 +626,10 @@ function chooseAction(state, player, options) {
   }
 }
 
-module.exports = {
+return {
   generateCandidates: generateCandidates, rankActions: rankActions, rankThreats: rankThreats,
   findImmediateWinningAction: findImmediateWinningAction, hasUnavoidableImmediateWin: hasUnavoidableImmediateWin,
   findForcedWin: findForcedWin, createPredictor: createPredictor, createSearchBackend: createSearchBackend,
-  chooseAction: chooseAction
+  chooseAction: chooseAction, initialize: initialize
 };
+});

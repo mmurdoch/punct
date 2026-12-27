@@ -263,11 +263,12 @@ test("Best AI and its tuning players use supplied models", function (context) {
   const best = ComputerPlayers.PLAYERS["connection-neural-normalized-search-4-6-1000"];
   const call = context.mock.method(search, "chooseAction", function () { return "search"; });
   const model = best.getModel();
+  const state = Game.createInitialState();
   model.hiddenWeights[0][0] += 1;
   for (const role of ["baseline", "candidate"]) {
     const tuningPlayer = ComputerPlayers.PLAYERS[best.id + "-tuning-" + role];
     assert.equal(tuningPlayer.hidden, true);
-    tuningPlayer.chooseAction({}, "white", {
+    tuningPlayer.chooseAction(state, "white", {
       model: model, rootWidth: 1, searchDepth: 1, nodeLimit: 1
     });
     const options = call.mock.calls.at(-1).arguments[2];
@@ -279,8 +280,9 @@ test("Best AI and its tuning players use supplied models", function (context) {
     assert.equal(options.checkImmediateDefenses, true);
     assert.equal(options.checkForcingThreats, true);
     assert.deepEqual(options.heuristicWeights, best.getSearchParameters().heuristicWeights);
+    assert.throws(function () { tuningPlayer.chooseAction(state, "white"); }, /tuning model is required/);
   }
-  best.chooseAction({}, "white", { model: model });
+  best.chooseAction(state, "white", { model: model });
   assert.equal(call.mock.calls.at(-1).arguments[2].model, model);
   assert.notDeepEqual(best.getModel(), model);
 });

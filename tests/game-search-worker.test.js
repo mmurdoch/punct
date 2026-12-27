@@ -6,13 +6,22 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 const bestModel = require("../computer-players/ai.js").getModel();
+const wasm = fs.readFileSync(path.join(__dirname, "..", "prototypes", "rust-forcing", "punct_player.wasm"));
 
-function createWorker(fetchModel) {
+function createWorker(fetchModel, fetchWasm) {
   const root = path.join(__dirname, "..");
   const messages = [];
   const context = vm.createContext({
     performance: performance,
-    fetch: fetchModel || async function () {
+    ArrayBuffer: ArrayBuffer,
+    fetch: async function (url, options) {
+      if (url === "/prototypes/rust-forcing/punct_player.wasm") {
+        if (fetchWasm) return fetchWasm(url, options);
+        return { ok: true, arrayBuffer: async function () {
+          return wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength);
+        } };
+      }
+      if (fetchModel) return fetchModel(url, options);
       return { ok: true, json: async function () { return { model: bestModel }; } };
     },
     postMessage: function (message) { messages.push(message); }
@@ -38,7 +47,7 @@ test("the game search worker dispatches the current Best AI model", async functi
   const position = { turn: "white" };
   const action = { type: "place" };
   let received;
-  worker.context.PunctComputerPlayerModules["connection-neural-search-1"].chooseAction =
+  worker.context.PunctRustPlayer.chooseAction =
     function (state, player, options) {
       received = { state: state, player: player, options: options };
       return action;
@@ -55,19 +64,18 @@ test("the game search worker dispatches the current Best AI model", async functi
 });
 
 test("decision captures reproducible random state, actual options, model, and unaltered diagnostics", async function () {
-  const worker = createWorker();
   let now = 100;
-  worker.context.performance = { now: function () { return now; } };
-  worker.context.fetch = async function () {
+  const worker = createWorker(async function () {
     now += 1000;
     return { ok: true, json: async function () { return { model: bestModel }; } };
-  };
+  });
+  worker.context.performance = { now: function () { return now; } };
   worker.context.crypto = { getRandomValues: function (array) { array[0] = 123; return array; } };
   const summary = { reason: "search", search: { nodes: 42, completedDepth: 3 },
     immediateSafety: "unknown", forcingThreat: { status: "unknown", checked: 1, total: 3, attack: null } };
   const values = [];
   let actualOptions;
-  worker.context.PunctComputerPlayerModules["connection-neural-search-1"].chooseAction =
+  worker.context.PunctRustPlayer.chooseAction =
     function (state, player, options) {
       actualOptions = options;
       values.push(options.random(), options.random());
@@ -117,7 +125,7 @@ test("Best AI exposes effective search settings without changing overrides", fun
 
 test("the game search worker reports search and model loading failures", async function () {
   const worker = createWorker();
-  worker.context.PunctComputerPlayerModules["connection-neural-search-1"].chooseAction = function () {
+  worker.context.PunctRustPlayer.chooseAction = function () {
     throw new Error("search failed");
   };
   await worker.context.onmessage({ data: { state: {}, player: "white" } });
@@ -125,40 +133,80 @@ test("the game search worker reports search and model loading failures", async f
   const unavailable = createWorker(async function () { return { ok: false, status: 503 }; });
   await unavailable.context.onmessage({ data: { state: {}, player: "white" } });
   assert.match(unavailable.messages[0].error, /Could not load the Best AI model.*503/);
+  const missingWasm = createWorker(null, async function () { return { ok: false, status: 404 }; });
+  await missingWasm.context.onmessage({ data: { state: {}, player: "white" } });
+  assert.match(missingWasm.messages[0].error, /Could not load the Rust player.*404/);
+  const invalidWasm = createWorker(null, async function () {
+    return { ok: true, arrayBuffer: async function () { return new ArrayBuffer(8); } };
+  });
+  await invalidWasm.context.onmessage({ data: { state: {}, player: "white" } });
+  assert.ok(invalidWasm.messages[0].error);
 });
 
 test("each decision records the model fetched for that search", async function () {
   let version = 0;
+  let wasmLoads = 0;
   const worker = createWorker(async function () {
     const model = structuredClone(bestModel);
     model.hiddenWeights[0][7] = ++version;
     return { ok: true, json: async function () { return { model: model }; } };
+  }, async function (url, options) {
+    assert.equal(options.cache, "no-cache");
+    wasmLoads += 1;
+    return { ok: true, arrayBuffer: async function () {
+      return wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength);
+    } };
   });
-  worker.context.PunctComputerPlayerModules["connection-neural-search-1"].chooseAction =
+  worker.context.PunctRustPlayer.chooseAction =
     function () { return { type: "place" }; };
   await worker.context.onmessage({ data: { state: {}, player: "white" } });
   await worker.context.onmessage({ data: { state: {}, player: "black" } });
   assert.equal(worker.messages[0].decision.model.hiddenWeights[0][7], 1);
   assert.equal(worker.messages[1].decision.model.hiddenWeights[0][7], 2);
+  assert.equal(wasmLoads, 1);
+});
+
+test("the browser Rust search matches the JavaScript reference with an updated model", async function () {
+  const model = structuredClone(bestModel);
+  model.hiddenWeights[0][7] = -175.17;
+  const worker = createWorker(async function () {
+    return { ok: true, json: async function () { return { model: model }; } };
+  });
+  worker.context.crypto = { getRandomValues: function (array) { array[0] = 123; return array; } };
+  const state = worker.context.PunctGame.createInitialState();
+  const random = require("../tournament.js").createRandom(123);
+  let summary;
+  const reference = require("../computer-players/ai.js").chooseAction(state, "white", {
+    model: model, random: random, onDecision: function (value) { summary = value; }
+  });
+  await worker.context.onmessage({ data: { state: state, player: "white" } });
+  assert.equal(worker.messages[0].error, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(worker.messages[0].action)), reference);
+  assert.deepEqual(JSON.parse(JSON.stringify(worker.messages[0].decision.summary)), summary);
+  assert.equal(worker.messages[0].decision.random.after, random.getState());
 });
 
 test("the game search worker takes an immediate win without sampled search", async function () {
   const worker = createWorker();
   const game = worker.context.PunctGame;
-  const state = game.createInitialState();
-  state.turn = "black";
-  [
-    "-7,7", "-6,7", "-5,6", "-4,5", "-3,4", "-2,3", "-1,2", "0,1",
-    "1,0", "2,-1", "3,-2", "4,-3", "5,-4", "6,-5", "7,-6", "8,-7"
-  ].forEach(function (cellKey, index) {
-    state.stacks[cellKey].push({ id: "black-path-" + index, owner: "black", level: 0 });
+  const actions = require("./fixtures/forcing-games.js").RACE;
+  const state = game.loadGameState(game.createGameState(actions));
+  const player = state.turn;
+  worker.context.crypto = { getRandomValues: function (array) { array[0] = 123; return array; } };
+  const random = require("../tournament.js").createRandom(123);
+  let summary;
+  const reference = require("../computer-players/ai.js").chooseAction(state, player, {
+    random: random, onDecision: function (value) { summary = value; }
   });
-  await worker.context.onmessage({ data: { state: state, player: "black" } });
+  await worker.context.onmessage({ data: { state: state, player: player } });
   assert.equal(worker.messages.length, 1);
   assert.equal(worker.messages[0].error, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(worker.messages[0].action)), reference);
+  assert.deepEqual(JSON.parse(JSON.stringify(worker.messages[0].decision.summary)), summary);
+  assert.equal(worker.messages[0].decision.random.after, random.getState());
   assert.equal(worker.messages[0].decision.summary.selection.neuralRank, null);
   assert.equal(worker.messages[0].decision.summary.selection.inOriginalShortlist, null);
   assert.equal(worker.messages[0].decision.summary.selection.tacticalOverride, "immediate-win");
-  assert.equal(game.applyAction(state, worker.messages[0].action, "black").valid, true);
-  assert.equal(state.winner, "black");
+  assert.equal(game.applyAction(state, worker.messages[0].action, player).valid, true);
+  assert.equal(state.winner, player);
 });
