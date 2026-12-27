@@ -137,6 +137,11 @@
     }
 
     function search(position, depth, alpha, beta, ply) {
+      if (options.prototypeSearchBackend) {
+        const result = options.prototypeSearchBackend.search(position, depth, alpha, beta, ply);
+        nodes = options.prototypeSearchBackend.nodes();
+        return result;
+      }
       const outcome = terminal(position, ply);
       if (outcome !== null) return { complete: true, score: outcome, line: [] };
       if (expired()) return { complete: false };
@@ -206,6 +211,7 @@
         if (!applied.valid) throw new Error("Cannot compare an illegal move: " + applied.reason);
         table.clear();
         nodes = 0;
+        if (options.prototypeSearchBackend) options.prototypeSearchBackend.clear();
         const depths = [];
         for (let depth = 2; depth <= maxDepth; depth += 1) {
           const result = search(next, depth - 1, -Infinity, Infinity, 1);
@@ -329,30 +335,44 @@
         }
       }
       if (trace) trace.shortlist = selected.map(function (move) { return move.action; });
-      for (let depth = 2; depth <= maxDepth; depth += 1) {
-        const scores = [];
-        let alpha = -Infinity;
-        let iterationAction = null;
-        let complete = true;
-        for (const move of selected) {
-          const result = search(move.state, depth - 1, alpha, Infinity, 1);
-          if (!result.complete) {
-            complete = false;
-            break;
-          }
-          // A move that doesn't beat an earlier one is only known to score no higher than this.
-          scores.push({ action: move.action, score: result.score, exact: result.score > alpha });
-          if (result.score > alpha) {
-            alpha = result.score;
-            iterationAction = move.action;
-          }
+      if (options.prototypeSearchBackend) {
+        const result = options.prototypeSearchBackend.iterate(
+          selected.map(function (move) { return move.action; }), maxDepth
+        );
+        nodes = options.prototypeSearchBackend.nodes();
+        if (result.completedDepth) {
+          bestAction = selected[result.bestIndex].action;
+          tacticalOverride = addedDefense && bestAction === addedDefense.action
+            ? "immediate-defense" : null;
+          completedDepth = result.completedDepth;
         }
-        if (!complete) break;
-        if (trace) trace.iterations.push({ depth: depth, scores: scores });
-        bestAction = iterationAction;
-        tacticalOverride = addedDefense && iterationAction === addedDefense.action
-          ? "immediate-defense" : null;
-        completedDepth = depth;
+        if (trace) trace.iterations = result.iterations;
+      } else {
+        for (let depth = 2; depth <= maxDepth; depth += 1) {
+          const scores = [];
+          let alpha = -Infinity;
+          let iterationAction = null;
+          let complete = true;
+          for (const move of selected) {
+            const result = search(move.state, depth - 1, alpha, Infinity, 1);
+            if (!result.complete) {
+              complete = false;
+              break;
+            }
+            // A move that doesn't beat an earlier one is only known to score no higher than this.
+            scores.push({ action: move.action, score: result.score, exact: result.score > alpha });
+            if (result.score > alpha) {
+              alpha = result.score;
+              iterationAction = move.action;
+            }
+          }
+          if (!complete) break;
+          if (trace) trace.iterations.push({ depth: depth, scores: scores });
+          bestAction = iterationAction;
+          tacticalOverride = addedDefense && iterationAction === addedDefense.action
+            ? "immediate-defense" : null;
+          completedDepth = depth;
+        }
       }
       const candidates = selected.concat(rootMoves);
       let best = candidates.find(function (move) { return move.action === bestAction; });

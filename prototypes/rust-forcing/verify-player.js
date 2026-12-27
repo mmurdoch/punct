@@ -6,6 +6,7 @@ const Game = require("../../game.js");
 const Shared = require("../../computer-players/shared.js");
 const AI = require("../../computer-players/ai.js");
 const Neural = require("../../computer-players/neural.js");
+const Search = require("../../computer-players/neural-search.js");
 const Tournament = require("../../tournament.js");
 const Fixtures = require("../../tests/fixtures/forcing-games.js");
 const Native = require("./index.js");
@@ -85,6 +86,104 @@ function benchmark() {
       " ms; prototype " + Math.round(rustTimes[2]) + " ms; speedup " +
       (referenceTimes[2] / rustTimes[2]).toFixed(2) + "x");
   });
+}
+
+function compareSearchBudgets(state) {
+  const actions = Shared.generateCandidates(state, state.turn, null, true);
+  const selected = [actions[0], actions[Math.floor(actions.length / 2)]];
+  for (const limit of [1, 8, 24]) {
+    const parameters = Object.assign({}, AI.getSearchParameters({}), { nodeLimit: limit });
+    const first = Tournament.createRandom(124);
+    const second = Tournament.createRandom(124);
+    const model = AI.getModel();
+    const options = Object.assign({}, parameters, { model: model });
+    const reference = Search.compareActions(state, state.turn, selected,
+      Object.assign({}, options, { random: first }));
+    const backendOptions = { model: model, random: second };
+    const backend = Rust.createSearchBackend(state, state.turn, backendOptions, parameters);
+    let actual;
+    try {
+      actual = Search.compareActions(state, state.turn, selected,
+        Object.assign({}, options, backendOptions, { prototypeSearchBackend: backend }));
+    } finally {
+      backend.release();
+    }
+    assert.deepEqual(actual, reference, "search results at node limit " + limit);
+    assert.equal(second.getState(), first.getState(), "search random state at node limit " + limit);
+
+    const rootParameters = Object.assign({}, parameters, {
+      checkImmediateWins: false, checkImmediateDefenses: false, checkForcingThreats: false
+    });
+    delete rootParameters.forcedWinLimit;
+    const referenceRandom = Tournament.createRandom(427);
+    const rustRandom = Tournament.createRandom(427);
+    let referenceSummary, rustSummary, referenceTrace, rustTrace;
+    const referenceAction = Search.chooseAction(state, state.turn, Object.assign({}, rootParameters, {
+      model: model, random: referenceRandom, onDecision: function (value) { referenceSummary = value; },
+      onTrace: function (value) { referenceTrace = value; }
+    }));
+    const rootOptions = { model: model, random: rustRandom };
+    const rootBackend = Rust.createSearchBackend(state, state.turn, rootOptions, rootParameters);
+    let rustAction;
+    try {
+      rustAction = Search.chooseAction(state, state.turn, Object.assign({}, rootParameters, rootOptions, {
+        prototypeSearchBackend: rootBackend, onDecision: function (value) { rustSummary = value; },
+        onTrace: function (value) { rustTrace = value; }
+      }));
+    } finally {
+      rootBackend.release();
+    }
+    assert.deepEqual(rustAction, referenceAction, "iterative choice at node limit " + limit);
+    assert.deepEqual(rustSummary, referenceSummary, "iterative summary at node limit " + limit);
+    assert.deepEqual(rustTrace, referenceTrace, "iterative trace at node limit " + limit);
+    assert.equal(rustRandom.getState(), referenceRandom.getState(), "iterative random state");
+  }
+  const draw = Game.createInitialState();
+  draw.inventory.white = [draw.inventory.white[0]];
+  const action = Shared.generateCandidates(draw, "white", null, true)[0];
+  const model = AI.getModel();
+  const parameters = AI.getSearchParameters({});
+  const first = Tournament.createRandom(19);
+  const second = Tournament.createRandom(19);
+  const expected = Search.compareActions(draw, "white", [action],
+    Object.assign({}, parameters, { model: model, random: first }));
+  const backendOptions = { model: model, random: second };
+  const backend = Rust.createSearchBackend(draw, "white", backendOptions, parameters);
+  try {
+    assert.deepEqual(Search.compareActions(draw, "white", [action],
+      Object.assign({}, parameters, backendOptions, { prototypeSearchBackend: backend })),
+    expected, "terminal draw search");
+    assert.equal(second.getState(), first.getState(), "terminal draw random state");
+  } finally {
+    backend.release();
+  }
+  console.log("Matched search lines and node budgets");
+}
+
+function compareUnseeded(state) {
+  const original = Math.random;
+  const first = Tournament.createRandom(93);
+  const second = Tournament.createRandom(93);
+  let reference, actual, referenceSummary, rustSummary, referenceTrace, rustTrace;
+  try {
+    Math.random = first;
+    reference = AI.chooseAction(state, state.turn, {
+      searchWidth: 1, onDecision: function (value) { referenceSummary = value; },
+      onTrace: function (value) { referenceTrace = value; }
+    });
+    Math.random = second;
+    actual = Rust.chooseAction(state, state.turn, {
+      searchWidth: 1, onDecision: function (value) { rustSummary = value; },
+      onTrace: function (value) { rustTrace = value; }
+    });
+  } finally {
+    Math.random = original;
+  }
+  assert.deepEqual(actual, reference, "unseeded action");
+  assert.deepEqual(rustSummary, referenceSummary, "unseeded summary");
+  assert.deepEqual(rustTrace, referenceTrace, "unseeded trace");
+  assert.equal(second.getState(), first.getState(), "unseeded random state");
+  console.log("Matched unseeded node-budget-only decision");
 }
 
 function checkPositions() {
@@ -216,6 +315,9 @@ function checkPositions() {
     ["middle", positions[2][1], {}],
     ["narrow search and alternate model", positions[2][1], { searchWidth: 1, model: alternateModel }],
     ["deep neural model", positions[2][1], { searchWidth: 1, model: deepModel }],
+    ["legacy neural model", positions[2][1], { searchWidth: 1, model: legacyModel }],
+    ["action-input neural model", positions[2][1], { searchWidth: 1, model: actionInputModel }],
+    ["stacked search", positions[3][1], { searchWidth: 1 }],
     ["immediate win", positions[4][1], {}],
     ["forced-win position", positions[5][1], {}]
   ];
@@ -225,6 +327,8 @@ function checkPositions() {
     console.log("Matched full decision " + name + ": reference " + Math.round(result.referenceMs) +
       " ms; prototype " + Math.round(result.rustMs) + " ms; " + result.reason);
   });
+  compareSearchBudgets(positions[2][1]);
+  compareUnseeded(positions[0][1]);
 
   const originalRank = Shared.rankActions;
   const originalThreat = Shared.analyzeForcingWinningAction;
@@ -269,7 +373,37 @@ function compareGame(maxPlies, initialActions, requireResult, options) {
     "; reference " + Math.round(referenceMs) + " ms; prototype " + Math.round(rustMs) + " ms");
 }
 
-if (process.argv.includes("--game")) {
+function compareModelDecisions() {
+  const legacy = AI.getModel();
+  legacy.hiddenWeights = legacy.hiddenWeights.map(function (weights) { return weights.slice(0, 5); });
+  const actionInput = AI.getModel();
+  actionInput.hiddenWeights = actionInput.hiddenWeights.map(function (weights) {
+    return weights.slice(0, 9).concat([1, 2, 3, 4], weights.slice(9));
+  });
+  for (const [name, model] of [["legacy", legacy], ["action-input", actionInput]]) {
+    const state = position(Fixtures.RACE.slice(0, 10));
+    compareDecision(state, Tournament.createRandom(126), Tournament.createRandom(126),
+      { searchWidth: 1, model: model }, true);
+    console.log("Matched full search decision with " + name + " model");
+  }
+}
+
+if (process.argv.includes("--search-decisions")) {
+  for (const [ply, seed, width] of [[0, 123, 2], [10, 124, 2], [20, 125, 1]]) {
+    const state = position(Fixtures.RACE.slice(0, ply));
+    compareDecision(state, Tournament.createRandom(seed), Tournament.createRandom(seed),
+      { searchWidth: width }, true);
+    console.log("Matched full search decision at ply " + ply);
+  }
+  compareModelDecisions();
+  compareUnseeded(position([]));
+} else if (process.argv.includes("--model-decisions")) {
+  compareModelDecisions();
+} else if (process.argv.includes("--unseeded")) {
+  compareUnseeded(position([]));
+} else if (process.argv.includes("--search-budgets")) {
+  compareSearchBudgets(position(Fixtures.RACE.slice(0, 10)));
+} else if (process.argv.includes("--game")) {
   compareGame(200, null, false, process.argv.includes("--narrow") ? { searchWidth: 1 } : {});
 }
 else if (process.argv.includes("--benchmark")) benchmark();

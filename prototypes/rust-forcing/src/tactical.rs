@@ -4,36 +4,37 @@ use crate::{routes, PathScratch, Route};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-#[derive(Clone)]
-struct Piece {
-    kind: usize,
-    owner: u8,
-    anchor: Option<usize>,
-    orientation: usize,
-    level: i32,
-    cells: [usize; 3],
+#[derive(Clone, Hash, PartialEq, Eq)]
+pub(crate) struct Piece {
+    pub(crate) kind: usize,
+    pub(crate) owner: u8,
+    pub(crate) anchor: Option<usize>,
+    pub(crate) orientation: usize,
+    pub(crate) level: i32,
+    pub(crate) cells: [usize; 3],
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Action {
-    moving: bool,
-    piece: usize,
-    anchor: usize,
-    orientation: usize,
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+pub(crate) struct Action {
+    pub(crate) moving: bool,
+    pub(crate) piece: usize,
+    pub(crate) anchor: usize,
+    pub(crate) orientation: usize,
 }
 
-#[derive(Clone)]
-struct State {
-    pieces: Vec<Piece>,
-    placed: Vec<usize>,
-    reserves: [Vec<usize>; 2],
-    stacks: Vec<Vec<usize>>,
-    turn: u8,
-    result: Option<u8>,
+#[derive(Clone, Hash, PartialEq, Eq)]
+pub(crate) struct State {
+    pub(crate) pieces: Vec<Piece>,
+    pub(crate) placed: Vec<usize>,
+    pub(crate) reserves: [Vec<usize>; 2],
+    pub(crate) stacks: Vec<Vec<usize>>,
+    pub(crate) turn: u8,
+    pub(crate) result: Option<u8>,
+    pub(crate) last: Option<Action>,
 }
 
 impl State {
-    fn surface(&self, ignored: Option<usize>) -> movegen::Surface {
+    pub(crate) fn surface(&self, ignored: Option<usize>) -> movegen::Surface {
         let mut owners = Vec::with_capacity(self.stacks.len());
         let mut levels = Vec::with_capacity(self.stacks.len());
         for stack in &self.stacks {
@@ -44,14 +45,14 @@ impl State {
         movegen::Surface { owners, levels }
     }
 
-    fn movable(&self, id: usize) -> bool {
+    pub(crate) fn movable(&self, id: usize) -> bool {
         self.pieces[id]
             .cells
             .iter()
             .all(|&cell| self.stacks[cell].last() == Some(&id))
     }
 
-    fn cells(&self, board: &Board, action: Action) -> Option<[usize; 3]> {
+    pub(crate) fn cells(&self, board: &Board, action: Action) -> Option<[usize; 3]> {
         movegen::geometry(board)[self.pieces[action.piece].kind][action.anchor][action.orientation]
     }
 
@@ -84,7 +85,7 @@ impl State {
         movegen::fits(board, &surface, cells, piece.kind, player, action.moving)
     }
 
-    fn apply(&mut self, board: &Board, action: Action, player: u8) -> bool {
+    pub(crate) fn apply(&mut self, board: &Board, action: Action, player: u8) -> bool {
         if self.turn != player || !self.legal(board, action, player) {
             return false;
         }
@@ -124,6 +125,7 @@ impl State {
             self.stacks[cell].sort_by_key(|&id| self.pieces[id].level);
         }
         self.turn = 3 - player;
+        self.last = Some(action);
         let owners = self.surface(None).owners;
         self.result = if board.connected(&owners, 1) {
             Some(1)
@@ -156,7 +158,7 @@ impl State {
         scores
     }
 
-    fn representatives(&self, player: u8) -> Vec<usize> {
+    pub(crate) fn representatives(&self, player: u8) -> Vec<usize> {
         let mut seen = [false; 6];
         self.reserves[(player - 1) as usize]
             .iter()
@@ -173,7 +175,7 @@ impl State {
             .collect()
     }
 
-    fn all_actions(&self, board: &Board, player: u8) -> Vec<Action> {
+    pub(crate) fn all_actions(&self, board: &Board, player: u8) -> Vec<Action> {
         let geometry = movegen::geometry(board);
         let base = self.surface(None);
         let mut actions = Vec::new();
@@ -195,6 +197,13 @@ impl State {
                 }
             }
         }
+        actions.extend(self.moving_actions(board, player));
+        actions
+    }
+
+    pub(crate) fn moving_actions(&self, board: &Board, player: u8) -> Vec<Action> {
+        let geometry = movegen::geometry(board);
+        let mut actions = Vec::new();
         for &id in &self.placed {
             let piece = &self.pieces[id];
             if piece.owner != player || !self.movable(id) {
@@ -287,7 +296,7 @@ impl State {
         (surface, masks, connected)
     }
 
-    fn immediate(&self, board: &Board, player: u8) -> Option<Action> {
+    pub(crate) fn immediate(&self, board: &Board, player: u8) -> Option<Action> {
         if self.turn != player {
             return None;
         }
@@ -563,10 +572,65 @@ pub(crate) fn run(input: &[i32], output: &mut [i32]) -> Result<(), &'static str>
     }
     static BOARD: OnceLock<Board> = OnceLock::new();
     let board = BOARD.get_or_init(Board::new);
+    let state = parse_state(
+        board,
+        &input[8..],
+        placed_count,
+        white_count,
+        black_count,
+        turn,
+    )?;
+    let (action, checked, proof) = match operation {
+        1 => (state.immediate(board, player), 0, false),
+        2 => {
+            if turn != 3 - player {
+                return Err("invalid defender turn");
+            }
+            (None, 0, state.unavoidable(board, player, &mut Vec::new()))
+        }
+        _ => {
+            if turn != player {
+                return Err("invalid attacker turn");
+            }
+            let (action, checked) = state.forced(board, player, limit);
+            (action, checked, false)
+        }
+    };
+    output.fill(0);
+    if operation == 2 {
+        output[0] = proof as i32;
+    }
+    if let Some(action) = action {
+        output.copy_from_slice(&[
+            1,
+            checked as i32,
+            action.moving as i32,
+            action.piece as i32,
+            action.anchor as i32,
+            action.orientation as i32,
+        ]);
+    } else if operation == 3 {
+        output[1] = checked as i32;
+    }
+    Ok(())
+}
+
+pub(crate) fn parse_state(
+    board: &Board,
+    input: &[i32],
+    placed_count: usize,
+    white_count: usize,
+    black_count: usize,
+    turn: u8,
+) -> Result<State, &'static str> {
+    let count = placed_count + white_count + black_count;
+    if input.len() != count * 8 || !(1..=2).contains(&turn) {
+        return Err("invalid tactical state length");
+    }
     let mut pieces = Vec::with_capacity(count);
     let mut stacks = vec![Vec::new(); board.cells.len()];
     for id in 0..count {
-        let row = &input[8 + id * 8..8 + (id + 1) * 8];
+        let row = &input[id * 8..(id + 1) * 8];
         if !(0..=5).contains(&row[0])
             || !(1..=2).contains(&row[1])
             || (id < placed_count
@@ -606,7 +670,7 @@ pub(crate) fn run(input: &[i32], output: &mut [i32]) -> Result<(), &'static str>
     for stack in &mut stacks {
         stack.sort_by_key(|&id| pieces[id].level);
     }
-    let state = State {
+    Ok(State {
         pieces,
         placed: (0..placed_count).collect(),
         reserves: [
@@ -616,38 +680,6 @@ pub(crate) fn run(input: &[i32], output: &mut [i32]) -> Result<(), &'static str>
         stacks,
         turn,
         result: None,
-    };
-    let (action, checked, proof) = match operation {
-        1 => (state.immediate(board, player), 0, false),
-        2 => {
-            if turn != 3 - player {
-                return Err("invalid defender turn");
-            }
-            (None, 0, state.unavoidable(board, player, &mut Vec::new()))
-        }
-        _ => {
-            if turn != player {
-                return Err("invalid attacker turn");
-            }
-            let (action, checked) = state.forced(board, player, limit);
-            (action, checked, false)
-        }
-    };
-    output.fill(0);
-    if operation == 2 {
-        output[0] = proof as i32;
-    }
-    if let Some(action) = action {
-        output.copy_from_slice(&[
-            1,
-            checked as i32,
-            action.moving as i32,
-            action.piece as i32,
-            action.anchor as i32,
-            action.orientation as i32,
-        ]);
-    } else if operation == 3 {
-        output[1] = checked as i32;
-    }
-    Ok(())
+        last: None,
+    })
 }

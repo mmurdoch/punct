@@ -13,6 +13,7 @@ const wasmPath = path.join(__dirname, "target", "wasm32-unknown-unknown", "relea
   "punct_player.wasm");
 let wasm;
 let active = false;
+let searchRandom = null;
 const boardIndices = new Map(Game.BOARD.map(function (cell, index) { return [cell.key, index]; }));
 const featureNames = Shared.getFeatureKeys();
 const footprints = new Map();
@@ -28,14 +29,7 @@ function kindOf(pieceId) {
   return kind;
 }
 
-function generateCandidates(state, player, random, includeAll) {
-  random = random || Math.random;
-  const owners = [], levels = [];
-  Game.BOARD.forEach(function (cell) {
-    const top = Game.getTop(state, cell.key);
-    owners.push(top ? (top.owner === "white" ? 1 : 2) : 0);
-    levels.push(top ? top.level : -1);
-  });
+function selectAnchors(owners, random, includeAll) {
   const anchors = [];
   const selected = new Set();
   function addAnchor(cell) {
@@ -58,6 +52,18 @@ function generateCandidates(state, player, random, includeAll) {
       return !owners[index] && !selected.has(cell.key);
     }).sort(function () { return random() - 0.5; }).slice(0, 20).forEach(addAnchor);
   }
+  return anchors;
+}
+
+function generateCandidates(state, player, random, includeAll) {
+  random = random || Math.random;
+  const owners = [], levels = [];
+  Game.BOARD.forEach(function (cell) {
+    const top = Game.getTop(state, cell.key);
+    owners.push(top ? (top.owner === "white" ? 1 : 2) : 0);
+    levels.push(top ? top.level : -1);
+  });
+  const anchors = selectAnchors(owners, random, includeAll);
   const kinds = new Set();
   const representatives = [];
   state.inventory[player].forEach(function (pieceId) {
@@ -127,11 +133,9 @@ function generateCandidates(state, player, random, includeAll) {
   }
 }
 
-function runTactics(state, player, operation, limit) {
+function encodePositionPieces(state) {
   const placed = Object.keys(state.pieces);
   const ids = placed.concat(state.inventory.white, state.inventory.black);
-  const header = [1, operation, player === "white" ? 1 : 2, state.turn === "white" ? 1 : 2,
-    placed.length, state.inventory.white.length, state.inventory.black.length, limit || 0];
   const rows = ids.map(function (id, index) {
     const piece = state.pieces[id];
     const owner = id[0] === "W" ? 1 : 2;
@@ -143,6 +147,13 @@ function runTactics(state, player, operation, limit) {
     }
     return [kindOf(id), owner, anchor, piece.orientation, piece.level].concat(cells);
   });
+  return { placed: placed, ids: ids, rows: rows };
+}
+
+function runTactics(state, player, operation, limit) {
+  const { placed, ids, rows } = encodePositionPieces(state);
+  const header = [1, operation, player === "white" ? 1 : 2, state.turn === "white" ? 1 : 2,
+    placed.length, state.inventory.white.length, state.inventory.black.length, limit || 0];
   const inputWords = header.length + rows.length * 8;
   const instance = engine();
   const pointer = instance.allocate(inputWords + 6);
@@ -211,7 +222,20 @@ function engine() {
   if (!wasm) {
     if (featureNames.length !== 14) throw new Error("The Rust prototype requires 14 neural features.");
     const module = new WebAssembly.Module(fs.readFileSync(wasmPath));
-    wasm = new WebAssembly.Instance(module).exports;
+    wasm = new WebAssembly.Instance(module, { env: {
+      sample_anchors: function (ownersPointer, anchorsPointer) {
+        if (!searchRandom) throw new Error("No active Rust search random source.");
+        const owners = Array.from(new Int32Array(wasm.memory.buffer, ownersPointer, Game.BOARD.length));
+        const anchors = selectAnchors(owners, searchRandom, false);
+        new Int32Array(wasm.memory.buffer, anchorsPointer, anchors.length).set(anchors);
+        return anchors.length;
+      },
+      random_values: function (pointer, count) {
+        if (!searchRandom) throw new Error("No active Rust search random source.");
+        const values = Array.from({ length: count }, function () { return searchRandom(); });
+        new Float64Array(wasm.memory.buffer, pointer, count).set(values);
+      }
+    } }).exports;
   }
   return wasm;
 }
@@ -379,8 +403,7 @@ function rankThreats(state, player) {
   }
 }
 
-function createPredictor(model) {
-  model = Neural.validateModel(model);
+function encodeModel(model) {
   const layers = [{ weights: model.hiddenWeights, biases: model.hiddenBiases }]
     .concat(model.extraHiddenLayers || []);
   const encoded = [layers.length];
@@ -393,6 +416,12 @@ function createPredictor(model) {
   });
   encoded.push(model.outputBias);
   model.outputWeights.forEach(function (weight) { encoded.push(weight); });
+  return encoded;
+}
+
+function createPredictor(model) {
+  model = Neural.validateModel(model);
+  const encoded = encodeModel(model);
   const words = 14 + encoded.length;
   const instance = engine();
   const pointer = instance.allocate_f64(words);
@@ -413,6 +442,127 @@ function createPredictor(model) {
   };
 }
 
+function createSearchBackend(state, player, options, searchParameters) {
+  const model = Neural.validateModel(options.model || AI.getModel());
+  const parameters = searchParameters || AI.getSearchParameters(options);
+  if (!parameters.nodeBudgetOnly && typeof options.random !== "function") {
+    throw new Error("The Rust search requires a seeded or node-budget-only decision.");
+  }
+  const { placed, ids, rows } = encodePositionPieces(state);
+  const idIndices = new Map(ids.map(function (id, index) { return [id, index]; }));
+  const header = [state.turn === "white" ? 1 : 2, placed.length, state.inventory.white.length,
+    state.inventory.black.length, player === "white" ? 1 : 2, parameters.searchWidth,
+    parameters.nodeLimit, parameters.checkImmediateWins ? 1 : 0, parameters.heuristicWidth];
+  const words = header.concat(...rows);
+  const encoded = encodeModel(model);
+  const names = { earlyElevation: 0, coverableElevation: 1, lateCenter: 2 };
+  const weights = [];
+  Object.keys(parameters.heuristicWeights || {}).forEach(function (name) {
+    if (names[name] === undefined) throw new Error("Unsupported Rust search heuristic: " + name);
+    weights.push(names[name], parameters.heuristicWeights[name]);
+  });
+  const instance = engine();
+  const input = instance.allocate(words.length);
+  const modelPointer = instance.allocate_f64(encoded.length + weights.length);
+  let context;
+  try {
+    new Int32Array(instance.memory.buffer, input, words.length).set(words);
+    new Float64Array(instance.memory.buffer, modelPointer, encoded.length + weights.length)
+      .set(encoded.concat(weights));
+    context = instance.create_search(input, words.length, modelPointer, encoded.length,
+      modelPointer + encoded.length * 8, weights.length);
+    if (!context) throw new Error("Rust search rejected its input.");
+  } finally {
+    instance.release(input, words.length);
+    instance.release_f64(modelPointer, encoded.length + weights.length);
+  }
+  const outputWords = 48;
+  const outputPointer = instance.allocate_f64(outputWords);
+  const random = options.random || Math.random;
+  let nodes = 0;
+  function encodeAction(action) {
+    const piece = action && idIndices.get(action.pieceId);
+    const anchor = action && boardIndices.get(Game.keyOf(action.anchor.q, action.anchor.r));
+    if (!action || piece === undefined || anchor === undefined) {
+      throw new Error("Rust search received an invalid root action.");
+    }
+    return [action.type === "move" ? 1 : 0, piece, anchor, action.orientation];
+  }
+  return {
+    iterate: function (actions, maxDepth) {
+      const inputWords = actions.length * 4;
+      const outputWords = 4 + Math.max(0, maxDepth - 1) * (2 + actions.length * 3);
+      const input = instance.allocate(inputWords);
+      const outputPointer = instance.allocate_f64(outputWords);
+      try {
+        const encodedActions = actions.flatMap(encodeAction);
+        new Int32Array(instance.memory.buffer, input, inputWords).set(encodedActions);
+        searchRandom = random;
+        try {
+          if (instance.search_iterations(context, input, actions.length, maxDepth,
+            outputPointer, outputWords) !== 0) {
+            throw new Error("Rust search rejected its root actions.");
+          }
+        } finally {
+          searchRandom = null;
+        }
+        const output = new Float64Array(instance.memory.buffer, outputPointer, outputWords);
+        nodes = output[2];
+        const result = { bestIndex: output[0], completedDepth: output[1], iterations: [] };
+        let offset = 4;
+        for (let iteration = 0; iteration < output[3]; iteration += 1) {
+          const entry = { depth: output[offset], scores: [] };
+          const count = output[offset + 1];
+          offset += 2;
+          for (let index = 0; index < count; index += 1) {
+            entry.scores.push({ action: actions[output[offset]], score: output[offset + 1],
+              exact: !!output[offset + 2] });
+            offset += 3;
+          }
+          result.iterations.push(entry);
+        }
+        return result;
+      } finally {
+        instance.release(input, inputWords);
+        instance.release_f64(outputPointer, outputWords);
+      }
+    },
+    search: function (position, depth, alpha, beta, ply) {
+      const action = position.lastAction;
+      if (ply !== 1) {
+        throw new Error("Rust search requires a root successor.");
+      }
+      const encodedAction = encodeAction(action);
+      searchRandom = random;
+      try {
+        if (instance.search_root(context, ...encodedAction, depth, alpha, beta,
+          ply, outputPointer, outputWords) !== 0) {
+          throw new Error("Rust search rejected its root action.");
+        }
+      } finally {
+        searchRandom = null;
+      }
+      const output = new Float64Array(instance.memory.buffer, outputPointer, outputWords);
+      nodes = output[1];
+      if (!output[0]) return { complete: false };
+      const line = [];
+      for (let index = 0; index < output[3]; index += 1) {
+        const offset = 4 + index * 4;
+        const cell = Game.BOARD[output[offset + 2]];
+        line.push({ type: output[offset] ? "move" : "place", pieceId: ids[output[offset + 1]],
+          anchor: { q: cell.q, r: cell.r }, orientation: output[offset + 3] });
+      }
+      return { complete: true, score: output[2], line: line };
+    },
+    nodes: function () { return nodes; },
+    clear: function () { nodes = 0; instance.reset_search(context); },
+    release: function () {
+      instance.release_search(context);
+      instance.release_f64(outputPointer, outputWords);
+    }
+  };
+}
+
 function chooseAction(state, player, options) {
   if (active) throw new Error("The Rust prototype does not support reentrant decisions.");
   active = true;
@@ -424,6 +574,7 @@ function chooseAction(state, player, options) {
   const originalForced = Shared.findForcedWin;
   const originalPredict = Neural.predict;
   const predictors = new Map();
+  let searchBackend;
   try {
     Shared.rankActions = rankActions;
     Shared.generateCandidates = generateCandidates;
@@ -438,7 +589,11 @@ function chooseAction(state, player, options) {
       if (!predictors.has(model)) predictors.set(model, createPredictor(model));
       return predictors.get(model).predict(features);
     };
-    return AI.chooseAction(state, player, options);
+    options = options || {};
+    searchBackend = createSearchBackend(state, player, options);
+    return AI.chooseAction(state, player, Object.assign({}, options, {
+      prototypeSearchBackend: searchBackend
+    }));
   } finally {
     Shared.rankActions = originalRank;
     Shared.generateCandidates = originalGenerate;
@@ -448,6 +603,7 @@ function chooseAction(state, player, options) {
     Shared.analyzeForcingWinningAction = originalForcing;
     Neural.predict = originalPredict;
     predictors.forEach(function (predictor) { predictor.release(); });
+    if (searchBackend) searchBackend.release();
     active = false;
   }
 }
@@ -455,5 +611,6 @@ function chooseAction(state, player, options) {
 module.exports = {
   generateCandidates: generateCandidates, rankActions: rankActions, rankThreats: rankThreats,
   findImmediateWinningAction: findImmediateWinningAction, hasUnavoidableImmediateWin: hasUnavoidableImmediateWin,
-  findForcedWin: findForcedWin, createPredictor: createPredictor, chooseAction: chooseAction
+  findForcedWin: findForcedWin, createPredictor: createPredictor, createSearchBackend: createSearchBackend,
+  chooseAction: chooseAction
 };

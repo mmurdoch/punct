@@ -1,5 +1,6 @@
 mod board;
 mod movegen;
+mod search;
 mod tactical;
 
 use board::Board;
@@ -511,6 +512,116 @@ pub unsafe extern "C" fn tactics(
     let input = std::slice::from_raw_parts(pointer, input_words);
     let output = std::slice::from_raw_parts_mut(pointer.add(input_words), output_words);
     match tactical::run(input, output) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn create_search(
+    input: *const i32,
+    input_words: usize,
+    model: *const f64,
+    model_words: usize,
+    weights: *const f64,
+    weight_words: usize,
+) -> *mut search::Search {
+    if weight_words % 2 != 0 {
+        return std::ptr::null_mut();
+    }
+    let pairs: Vec<(usize, f64)> = std::slice::from_raw_parts(weights, weight_words)
+        .chunks_exact(2)
+        .map(|pair| (pair[0] as usize, pair[1]))
+        .collect();
+    match search::create(
+        std::slice::from_raw_parts(input, input_words),
+        std::slice::from_raw_parts(model, model_words),
+        &pairs,
+    ) {
+        Ok(search) => Box::into_raw(Box::new(search)),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn release_search(pointer: *mut search::Search) {
+    drop(Box::from_raw(pointer));
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn reset_search(pointer: *mut search::Search) {
+    (*pointer).reset();
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn search_iterations(
+    pointer: *mut search::Search,
+    actions: *const i32,
+    count: usize,
+    max_depth: usize,
+    output: *mut f64,
+    output_words: usize,
+) -> i32 {
+    if output_words < 4 || count == 0 {
+        return 1;
+    }
+    let rows = std::slice::from_raw_parts(actions, count * 4);
+    if rows
+        .chunks_exact(4)
+        .any(|row| !(0..=1).contains(&row[0]) || row[1..4].iter().any(|&value| value < 0))
+    {
+        return 1;
+    }
+    let actions: Vec<tactical::Action> = rows
+        .chunks_exact(4)
+        .map(|row| tactical::Action {
+            moving: row[0] != 0,
+            piece: row[1] as usize,
+            anchor: row[2] as usize,
+            orientation: row[3] as usize,
+        })
+        .collect();
+    match (*pointer).iterate(
+        &actions,
+        max_depth,
+        std::slice::from_raw_parts_mut(output, output_words),
+    ) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn search_root(
+    pointer: *mut search::Search,
+    moving: i32,
+    piece: usize,
+    anchor: usize,
+    orientation: usize,
+    depth: usize,
+    alpha: f64,
+    beta: f64,
+    ply: usize,
+    output: *mut f64,
+    output_words: usize,
+) -> i32 {
+    if output_words < 4 || !(0..=1).contains(&moving) {
+        return 1;
+    }
+    let action = tactical::Action {
+        moving: moving != 0,
+        piece,
+        anchor,
+        orientation,
+    };
+    match (*pointer).run(
+        action,
+        depth,
+        alpha,
+        beta,
+        ply,
+        std::slice::from_raw_parts_mut(output, output_words),
+    ) {
         Ok(()) => 0,
         Err(_) => 1,
     }
