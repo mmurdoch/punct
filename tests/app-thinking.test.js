@@ -158,6 +158,51 @@ function createApp(startingPlayer, finishOnMove, live, reducedMotion) {
   };
 }
 
+test("saved game links replay records without creating or changing a game", async function () {
+  const paths = [];
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", to: { anchor: { q: 3, r: 2 }, orientation: 0 } },
+    { type: "place", pieceId: "B-line-middle-0", to: { anchor: { q: -5, r: 0 }, orientation: 0 } },
+    { type: "place", pieceId: "W-line-middle-1", to: { anchor: { q: 0, r: 5 }, orientation: 0 } }
+  ];
+  const record = { id: "game / 1", actions: actions, status: "interrupted" };
+  const app = createApp(null, false, {
+    search: "?record=game%20%2F%201",
+    request: function (url) { paths.push(url); return Promise.resolve(record); }
+  });
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.deepEqual(paths, ["/records/game%20%2F%201"]);
+  assert.equal(app.elements.get("history-count").textContent, "3");
+  assert.equal(app.elements.get("history-position").textContent, "Latest");
+  assert.equal(app.elements.get("record-storage-status").textContent, "Read-only saved game.");
+  assert.equal(app.elements.get("move-history").children[0].children[3].disabled, true);
+  app.elements.get("history-previous").events.click();
+  assert.equal(app.elements.get("history-position").textContent, "Ply 2 / 3");
+  app.elements.get("history-last").events.click();
+  assert.equal(app.elements.get("history-position").textContent, "Latest");
+  await app.elements.get("copy-live-full-record").events.click();
+  assert.deepEqual(JSON.parse(app.clipboard()), record);
+  assert.equal(app.records.length, 0);
+});
+
+test("saved game viewer reports missing and invalid records", async function () {
+  const app = createApp(null, false, {
+    search: "?record=missing",
+    request: function () { return Promise.reject(new Error("not found")); }
+  });
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.match(app.elements.get("record-storage-status").textContent, /not found/);
+  assert.equal(app.elements.get("copy-live-game-state").disabled, true);
+  assert.equal(app.records.length, 0);
+  const invalid = createApp(null, false, {
+    search: "?record=bad",
+    request: function () { return Promise.resolve({ actions: [{ type: "bad" }] }); }
+  });
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.match(invalid.elements.get("record-storage-status").textContent, /could not be loaded/);
+  assert.equal(invalid.records.length, 0);
+});
+
 test("questionable marks and optional notes persist, export, import, and can be removed", async function () {
   const app = createApp();
   const actions = [
@@ -1160,7 +1205,8 @@ test("a game copied from history loads on the playable board", async function ()
     PunctStorage: {
       migrateLegacyStorage: async function () { return {}; },
       request: async function (url) {
-        return url.startsWith("/records?") ? { records: [record], total: 1 } : record;
+        return url.startsWith("/records?")
+          ? { records: [record], total: 1, matchingStats: { completed: 0, interrupted: 1 } } : record;
       }
     },
     location: { protocol: "http:" },

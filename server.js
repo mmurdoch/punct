@@ -1486,14 +1486,17 @@ function listRecords(params) {
     values.push(query);
   }
   const where = clauses.length ? " WHERE " + clauses.join(" AND ") : "";
-  const total = database.prepare(
-    "SELECT COUNT(*) AS count FROM (" + recordsQuery + ") AS all_records" + where
-  ).get(...values).count;
+  const matching = database.prepare(`
+    SELECT COUNT(*) AS total,
+      SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
+      SUM(CASE WHEN status = 'interrupted' THEN 1 ELSE 0 END) AS interrupted
+    FROM (${recordsQuery}) AS all_records${where}
+  `).get(...values);
   const limit = Math.max(1, Math.min(10000, Number(params.get("limit")) || 1000));
   const offset = Math.max(0, Number(params.get("offset")) || 0);
   const rows = database.prepare(
     "SELECT * FROM (" + recordsQuery + ") AS all_records" + where +
-      " ORDER BY started_at DESC LIMIT ? OFFSET ?"
+      " ORDER BY started_at DESC, source ASC, id ASC LIMIT ? OFFSET ?"
   ).all(...values, limit, offset);
   const stats = database.prepare(`
     SELECT COUNT(*) AS total,
@@ -1503,9 +1506,13 @@ function listRecords(params) {
   `).get();
   return {
     records: rows.map(toRecordSummary),
-    total: total,
+    total: matching.total,
     offset: offset,
     limit: limit,
+    matchingStats: {
+      completed: matching.completed || 0,
+      interrupted: matching.interrupted || 0
+    },
     stats: {
       total: stats.total || 0,
       completed: stats.completed || 0,

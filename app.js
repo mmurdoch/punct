@@ -14,6 +14,9 @@
     pair: liveParams.get("pair"),
     game: liveParams.get("game")
   } : null;
+  const archiveId = liveParams && liveParams.has("record") ? liveParams.get("record") : null;
+  const archiveView = archiveId !== null && !liveTuning;
+  const readOnlyView = !!liveTuning || archiveView;
   const SAVED_FINALIST_ID = "connection-neural-normalized-search-4-6-1000";
   const CURRENT_RECORD_KEY = "punct.standard.current-record.v1";
   const elements = {
@@ -188,7 +191,7 @@
   }
 
   function renderReserves() {
-    if (liveTuning) {
+    if (readOnlyView) {
       Board.renderReadOnlyReserve(displayedState(), "white", elements.whiteReserveList, elements.whiteReserveCount);
       Board.renderReadOnlyReserve(displayedState(), "black", elements.opponentReserveList, elements.opponentReserveCount);
       return;
@@ -237,7 +240,7 @@
     const blackActive = position.turn === "black" && !position.result;
     elements.whiteChip.classList.toggle("active", whiteActive);
     elements.blackChip.classList.toggle("active", blackActive);
-    const finishedTuning = liveTuning && position.result;
+    const finishedTuning = readOnlyView && position.result;
     elements.turnKicker.textContent = finishedTuning ? "RESULT" : "CURRENT TURN";
     elements.turnIndicator.hidden = !!finishedTuning && !position.winner;
     elements.turnIndicator.className = "turn-indicator " + (finishedTuning ? position.winner : position.turn);
@@ -252,7 +255,7 @@
       elements.turnTitle.textContent = position.result ? "Game complete" :
         viewedLabel + " to move" + (replayPly === null ? "" : " (replay)");
     }
-    const moveNumber = liveTuning ? position.moveCount : Math.floor(position.moveCount / 2) + 1;
+    const moveNumber = readOnlyView ? position.moveCount : Math.floor(position.moveCount / 2) + 1;
     elements.moveCount.textContent = "Move " + moveNumber;
     elements.aiControl.hidden = gameMode() !== "ai-ai" || isGameOver();
     elements.aiControl.textContent = aiPaused ? "Resume computers" : "Pause computers";
@@ -261,9 +264,11 @@
         "Computer is choosing a move. This search can take several minutes.");
     }
     else if (!isGameOver() && !activeAction) updateStatus(label + " (" + playerType + ") — place a piece or move one already in play.");
+    if (archiveView && replayPly === null) updateStatus("Viewing saved game.");
     if (replayPly !== null) updateStatus("Viewing ply " + replayPly + " of " + history.length +
-      ". " + (isGameOver() ? "Live game complete." : "Live: " + label + " to move.") +
-      " Select the latest move to return to live play.");
+      (archiveView ? ". Select the latest move to return to the saved position." :
+        ". " + (isGameOver() ? "Live game complete." : "Live: " + label + " to move.") +
+        " Select the latest move to return to live play."));
     elements.overlay.hidden = replayPly !== null || !isGameOver() || resultDismissed;
     if (isGameOver()) elements.result.textContent = state.result;
   }
@@ -275,7 +280,7 @@
       fadedPieceIds: activeAction && activeAction.type === "move" ? [activeAction.pieceId] : [],
       preview: action ? { action: action, valid: currentValidation().valid } : null,
       highlightedPieceId: highlightedPieceId,
-      interactive: !liveTuning
+      interactive: !readOnlyView
     });
   }
 
@@ -288,7 +293,8 @@
     elements.historyPrevious.disabled = ply === 0;
     elements.historyNext.disabled = ply === history.length;
     elements.historyLast.disabled = ply === history.length;
-    elements.historyPosition.textContent = replayPly === null ? "Live" : "Ply " + ply + " / " + history.length;
+    elements.historyPosition.textContent = replayPly === null
+      ? (archiveView ? "Latest" : "Live") : "Ply " + ply + " / " + history.length;
     if (!history.length) {
       const empty = document.createElement("li");
       empty.className = "history-empty";
@@ -298,7 +304,7 @@
     }
     history.slice().reverse().forEach(function (entry, reverseIndex) {
       const index = history.length - reverseIndex - 1;
-      const record = liveTuning ? liveRecord : currentRecord;
+      const record = readOnlyView ? liveRecord : currentRecord;
       const actionRecord = record && record.actions[index];
       const annotation = actionRecord && actionRecord.annotation;
       const assessment = Feedback.getAssessment(annotation);
@@ -323,7 +329,8 @@
       const mark = document.createElement("button");
       mark.type = "button";
       mark.className = "history-mark";
-      mark.disabled = annotationBusy || (liveTuning && !liveAnnotationsLoaded);
+      mark.disabled = archiveView || annotationBusy || (liveTuning && !liveAnnotationsLoaded);
+      if (archiveView) mark.title = "Archived games are read-only.";
       mark.textContent = assessment ? "Edit" : "Mark";
       mark.setAttribute("aria-label", (assessment ? "Edit mark on move " : "Mark move ") + (index + 1));
       mark.addEventListener("click", function () {
@@ -614,7 +621,7 @@
   }
 
   function handleBoardSpace(cellKey) {
-    if (liveTuning || replayPly !== null || isGameOver() || isComputer(state.turn)) return;
+    if (readOnlyView || replayPly !== null || isGameOver() || isComputer(state.turn)) return;
     if (!activeAction) {
       selectBoardPiece(cellKey);
       return;
@@ -812,13 +819,13 @@
   }
 
   async function copyGameState() {
-    const status = liveTuning ? elements.liveGameStateStatus : elements.gameStateStatus;
+    const status = readOnlyView ? elements.liveGameStateStatus : elements.gameStateStatus;
     try {
       if (!window.navigator || !window.navigator.clipboard || !window.navigator.clipboard.writeText) {
         throw new Error("Clipboard access is unavailable.");
       }
-      if (liveTuning && !liveSnapshot) throw new Error("No saved position is available yet.");
-      const snapshot = liveTuning
+      if (readOnlyView && !liveSnapshot) throw new Error("No saved position is available yet.");
+      const snapshot = readOnlyView
         ? JSON.parse(liveSnapshot)
         : Game.createGameState(currentRecord.actions, gameStateRandom ? gameStateRandom.state : undefined);
       await window.navigator.clipboard.writeText(JSON.stringify(snapshot, null, 2));
@@ -829,13 +836,13 @@
   }
 
   async function copyFullRecord() {
-    const status = liveTuning ? elements.liveGameStateStatus : elements.gameStateStatus;
+    const status = readOnlyView ? elements.liveGameStateStatus : elements.gameStateStatus;
     try {
       if (!window.navigator || !window.navigator.clipboard || !window.navigator.clipboard.writeText) {
         throw new Error("Clipboard access is unavailable.");
       }
-      if (liveTuning && !liveRecord) throw new Error("No saved position is available yet.");
-      await window.navigator.clipboard.writeText(JSON.stringify(liveTuning ? liveRecord : currentRecord, null, 2));
+      if (readOnlyView && !liveRecord) throw new Error("No saved position is available yet.");
+      await window.navigator.clipboard.writeText(JSON.stringify(readOnlyView ? liveRecord : currentRecord, null, 2));
       status.textContent = "Full record copied.";
     } catch (error) {
       status.textContent = "Full record could not be copied: " + error.message;
@@ -1133,15 +1140,48 @@
     window.setTimeout(pollLiveTuning, 1000);
   }
 
-  if (liveTuning) {
+  if (readOnlyView) {
     document.body.classList.add("tuning-live-view");
     elements.liveGameTools.hidden = false;
+    elements.copyLiveGameState.disabled = true;
+    elements.copyLiveFullRecord.disabled = true;
     elements.whiteReserve.hidden = false;
     elements.opponentReserveTitle.textContent = "Black's reserve";
     elements.opponentReservePlayer.hidden = true;
     elements.opponentReserveDot.className = "player-dot black-dot";
     resultDismissed = true;
     render();
+    if (archiveView) {
+      elements.recordStorageStatus.textContent = "Loading saved game…";
+      if (!archiveId) {
+        elements.recordStorageStatus.textContent = "Invalid saved game link.";
+        return;
+      }
+      Storage.request("/records/" + encodeURIComponent(archiveId)).then(function (record) {
+        const snapshot = Game.createGameState(record.actions);
+        const importedState = Game.loadGameState(snapshot);
+        const replay = Game.createInitialState();
+        const importedHistory = snapshot.actions.map(function (action) {
+          const player = replay.turn;
+          const description = Board.describeAction(action, replay);
+          const applied = Game.applyAction(replay, action, player);
+          if (!applied.valid) throw new Error("The saved game could not be replayed.");
+          return { player: player, text: description, pieceId: action.pieceId, action: action };
+        });
+        state = importedState;
+        history = importedHistory;
+        liveRecord = record;
+        liveSnapshot = JSON.stringify(snapshot);
+        elements.copyLiveGameState.disabled = false;
+        elements.copyLiveFullRecord.disabled = false;
+        render();
+        elements.status.textContent = "Viewing saved game.";
+        elements.recordStorageStatus.textContent = "Read-only saved game.";
+      }).catch(function (error) {
+        elements.recordStorageStatus.textContent = "Saved game could not be loaded: " + error.message;
+      });
+      return;
+    }
     if (!liveTuning.id || !/^\d+$/.test(liveTuning.candidate || "") ||
         !/^\d+$/.test(liveTuning.pair || "") || !/^[01]$/.test(liveTuning.game || "")) {
       elements.recordStorageStatus.textContent = "Invalid tuning game link.";

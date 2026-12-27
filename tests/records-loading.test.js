@@ -47,6 +47,13 @@ function createPage() {
       migrateLegacyStorage: function () { return migration.promise; },
       request: function (path) {
         const request = deferred();
+        const resolve = request.resolve;
+        request.resolve = function (result) {
+          if (path.startsWith("/records?")) {
+            result = Object.assign({ matchingStats: { completed: 0, interrupted: 0 } }, result);
+          }
+          resolve(result);
+        };
         request.path = path;
         requests.push(request);
         return request.promise;
@@ -61,6 +68,70 @@ function createPage() {
     { document: document, window: window, URLSearchParams: URLSearchParams });
   return { elements: elements, requests: requests, migration: migration, events: events, window: window };
 }
+
+test("pagination requests bounded filtered pages, resets filters, and clamps a shrinking archive", async function () {
+  const page = createPage();
+  page.migration.resolve({ imported: false });
+  await nextTurn();
+  const query = function (index) {
+    return new URLSearchParams(page.requests[index].path.split("?")[1]);
+  };
+  assert.equal(query(0).get("limit"), "25");
+  assert.equal(query(0).get("offset"), "0");
+  page.requests[0].resolve({ records: [], total: 60, matchingStats: { completed: 40, interrupted: 5 } });
+  await nextTurn();
+  assert.match(page.elements.get("records-summary").textContent, /40 completed · 5 interrupted/);
+  assert.equal(page.elements.get("records-previous").disabled, true);
+  assert.equal(page.elements.get("records-next").disabled, false);
+  page.elements.get("records-next").events.click();
+  assert.equal(query(1).get("offset"), "25");
+  page.requests[1].resolve({ records: [], total: 60 });
+  await nextTurn();
+  assert.equal(page.elements.get("records-page").textContent, "Page 2 of 3");
+  page.elements.get("records-next").events.click();
+  assert.equal(query(2).get("offset"), "50");
+  page.requests[2].resolve({ records: [], total: 26 });
+  await nextTurn();
+  assert.equal(query(3).get("offset"), "25");
+  page.requests[3].resolve({ records: [], total: 26 });
+  await nextTurn();
+  assert.equal(page.elements.get("records-next").disabled, true);
+  page.elements.get("record-mode").value = "human-ai";
+  page.elements.get("record-mode").events.change();
+  await new Promise(function (resolve) { setTimeout(resolve, 220); });
+  assert.equal(query(4).get("offset"), "0");
+  assert.equal(query(4).get("mode"), "human-ai");
+  page.requests[4].resolve({ records: [], total: 0 });
+  await nextTurn();
+  assert.equal(page.elements.get("records-pagination").hidden, true);
+  assert.match(page.elements.get("records-status").textContent, /No saved games/);
+});
+
+test("record titles open an encoded read-only game link with popup fallback", async function () {
+  const page = createPage();
+  const opened = [];
+  page.window.open = function () { opened.push(Array.from(arguments)); return {}; };
+  page.migration.resolve({ imported: false });
+  await nextTurn();
+  page.requests[0].resolve({ records: [{
+    id: "game / 1", source: "comparison", mode: "ai-ai", status: "interrupted",
+    startedAt: "2026-01-01", actionCount: 0
+  }], total: 1 });
+  await nextTurn();
+  const link = page.elements.get("record-list").children[0].children[0].children[0].children[0];
+  assert.equal(link.href, "index.html?record=game%20%2F%201");
+  assert.equal(link.target, "_blank");
+  assert.equal(link.rel, "noopener");
+  let prevented = false;
+  link.events.click({ button: 0, preventDefault: function () { prevented = true; } });
+  assert.equal(opened[0][0], link.href);
+  assert.equal(opened[0][2], "popup,width=1200,height=900");
+  assert.equal(prevented, true);
+  page.window.open = function () { return null; };
+  prevented = false;
+  link.events.click({ button: 0, preventDefault: function () { prevented = true; } });
+  assert.equal(prevented, false);
+});
 
 function nextTurn() {
   return new Promise(function (resolve) { setImmediate(resolve); });

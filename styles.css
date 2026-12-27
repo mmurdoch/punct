@@ -782,9 +782,12 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .records-list-section { padding: 20px; }
 .records-list-section .section-title-row { margin-bottom: 14px; }
 .record-list { display: grid; gap: 10px; }
+.records-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; color: var(--muted); font-size: 11px; }
+.records-pagination[hidden] { display: none; }
 .game-record-card { padding: 15px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
 .game-record-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .game-record-header h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.game-record-header h3 a { color: inherit; }
 .record-outcome { color: var(--green); font-size: 11px; font-weight: 600; text-align: right; }
 .record-metadata, .record-result { margin: 7px 0 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
 .record-result { color: var(--ink); }

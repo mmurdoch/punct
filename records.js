@@ -14,10 +14,17 @@
     summary: document.getElementById("records-summary"),
     status: document.getElementById("records-status"),
     loading: document.getElementById("records-loading"),
-    list: document.getElementById("record-list")
+    list: document.getElementById("record-list"),
+    pagination: document.getElementById("records-pagination"),
+    previous: document.getElementById("records-previous"),
+    next: document.getElementById("records-next"),
+    page: document.getElementById("records-page")
   };
+  const PAGE_SIZE = 25;
   let records = [];
   let totalRecords = 0;
+  let matchingStats = null;
+  let page = 0;
   let loadError = "";
   let loadSequence = 0;
   let refreshTimer = null;
@@ -121,6 +128,21 @@
     title.textContent = record.source === "comparison"
       ? "Computer comparison game"
       : modeName(record.mode);
+    const link = document.createElement("a");
+    link.textContent = title.textContent;
+    link.href = "index.html?record=" + encodeURIComponent(record.id);
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.addEventListener("click", function (event) {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const viewer = window.open(link.href, "_blank", "popup,width=1200,height=900");
+      if (viewer) {
+        viewer.opener = null;
+        event.preventDefault();
+      }
+    });
+    title.textContent = "";
+    title.appendChild(link);
     const outcome = document.createElement("span");
     outcome.className = "record-outcome";
     outcome.textContent = outcomeName(record);
@@ -238,23 +260,19 @@
 
   function render() {
     elements.loading.hidden = true;
-    const completed = records.filter(function (record) { return record.status === "completed"; }).length;
-    const interrupted = records.filter(function (record) { return record.status === "interrupted"; }).length;
     elements.summary.textContent = totalRecords
-      ? totalRecords + " matching games · " + completed + " completed · " + interrupted + " interrupted"
-      : "";
+      ? totalRecords + " matching games · " + matchingStats.completed + " completed · " +
+        matchingStats.interrupted + " interrupted" : "";
     elements.status.textContent = loadError || (totalRecords
-      ? "Showing " + records.length + " of " + totalRecords + " games."
-      : "No saved games are available yet. Play or run a comparison to create records.");
+      ? "Showing " + (page * PAGE_SIZE + 1) + "–" + (page * PAGE_SIZE + records.length) +
+        " of " + totalRecords + " games."
+      : "No saved games match these filters. Play or run a comparison to create records.");
+    elements.pagination.hidden = !!loadError || totalRecords <= PAGE_SIZE;
+    elements.previous.disabled = page === 0;
+    elements.next.disabled = (page + 1) * PAGE_SIZE >= totalRecords;
+    elements.page.textContent = "Page " + (page + 1) + " of " + Math.ceil(totalRecords / PAGE_SIZE);
     elements.list.replaceChildren();
 
-    if (!loadError && totalRecords && records.length === 0) {
-      const empty = document.createElement("p");
-      empty.className = "records-empty";
-      empty.textContent = "No games match these filters.";
-      elements.list.appendChild(empty);
-      return;
-    }
     records.forEach(function (record) {
       elements.list.appendChild(createRecordCard(record));
     });
@@ -265,8 +283,10 @@
     const sequence = ++loadSequence;
     loadError = "";
     elements.loading.hidden = false;
+    elements.previous.disabled = true;
+    elements.next.disabled = true;
     elements.status.textContent = "Loading records from the local SQLite database…";
-    const params = new URLSearchParams({ limit: "10000" });
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(page * PAGE_SIZE) });
     const filters = [
       ["q", elements.search.value.trim()],
       ["mode", elements.mode.value],
@@ -280,8 +300,13 @@
     try {
       const result = await Storage.request("/records?" + params.toString());
       if (sequence !== loadSequence) return;
+      if (page > 0 && page * PAGE_SIZE >= result.total) {
+        page = Math.max(0, Math.ceil(result.total / PAGE_SIZE) - 1);
+        return loadRecords();
+      }
       records = result.records;
       totalRecords = result.total;
+      matchingStats = result.matchingStats;
       render();
     } catch (error) {
       if (sequence !== loadSequence) return;
@@ -293,8 +318,15 @@
   }
 
   function scheduleRefresh() {
+    page = 0;
+    loadSequence += 1;
+    elements.previous.disabled = true;
+    elements.next.disabled = true;
     if (refreshTimer) window.clearTimeout(refreshTimer);
-    refreshTimer = window.setTimeout(loadRecords, 180);
+    refreshTimer = window.setTimeout(function () {
+      refreshTimer = null;
+      loadRecords();
+    }, 180);
   }
 
   [elements.search, elements.mode, elements.statusFilter, elements.outcome, elements.winMethod]
@@ -308,6 +340,19 @@
     elements.statusFilter.value = "all";
     elements.outcome.value = "all";
     elements.winMethod.value = "all";
+    page = 0;
+    if (refreshTimer) window.clearTimeout(refreshTimer);
+    refreshTimer = null;
+    loadRecords();
+  });
+  elements.previous.addEventListener("click", function () {
+    if (page === 0) return;
+    page -= 1;
+    loadRecords();
+  });
+  elements.next.addEventListener("click", function () {
+    if ((page + 1) * PAGE_SIZE >= totalRecords) return;
+    page += 1;
     loadRecords();
   });
   window.addEventListener("focus", loadRecords);

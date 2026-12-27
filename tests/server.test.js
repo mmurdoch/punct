@@ -416,6 +416,12 @@ test("local server persists games and parallel comparison matches in SQLite", {
   const legacyArchive = await legacyArchiveResponse.json();
   assert.equal(legacyArchive.total, 1);
   assert.equal(legacyArchive.records[0].outcome.winner, "white");
+  assert.deepEqual(legacyArchive.matchingStats, { completed: 1, interrupted: 0 });
+  const firstPage = await (await fetch(baseUrl + "/api/records?source=comparison&limit=1&offset=0")).json();
+  const secondPage = await (await fetch(baseUrl + "/api/records?source=comparison&limit=1&offset=1")).json();
+  assert.equal(firstPage.total, secondPage.total);
+  assert.notEqual(firstPage.records[0].id, secondPage.records[0].id);
+  assert.equal(firstPage.records[0].startedAt, secondPage.records[0].startedAt);
   const legacyRecord = await (await fetch(
     baseUrl + "/api/records/" + encodeURIComponent(legacyArchive.records[0].id)
   )).json();
