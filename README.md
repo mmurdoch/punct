@@ -112,7 +112,15 @@ New tournament matches also include per-move decisions in their archived full re
 
 ## Test
 
-With Node.js installed, run:
+On Windows, install Node.js 24 or newer and Rust with the `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`), then run:
+
+```powershell
+.\build.ps1
+```
+
+The script checks JavaScript syntax, builds the native and WebAssembly Rust players, updates the checked-in WebAssembly binary, and runs the JavaScript and Rust tests and Rust verification checks. It enables the slow tactical tests, reports failing steps and exits with a nonzero status on failure. Running everything can take several minutes.
+
+To run only the default JavaScript tests:
 
 ```sh
 node --test tests/*.test.js
