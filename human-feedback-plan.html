@@ -273,7 +273,7 @@
             <li><b>Candidate built.</b> An experimental Rust-backed check tests up to 64 actual threats, using the same proof search as the attacking check. It is off in Best AI until match results support replacing the existing check. A check that finds no win remains inconclusive.</li>
             <li><b>Initial match check.</b> One colour-swapped pair at seed 1 produced two draws. This checks that the comparison runs, not whether the candidate is stronger.</li>
           </ul>
-          <p><b>Done when:</b> the AI allows fewer forced wins, and matches show it is stronger. Run <code>node prototypes\rust-forcing\compare-defense.js 20 1</code> for 20 colour-swapped pairs starting at seed 1; increase the sample before drawing conclusions. The report counts forced wins detected by the opponent's own bounded search, excluding positions with an immediate win.</p>
+          <p><b>Done when:</b> the AI allows fewer forced wins, and matches show it is stronger. Start the server and run <code>node prototypes\rust-forcing\compare-defense.js</code> for 20 colour-swapped pairs starting at seed 1 with the current saved model; increase the sample before drawing conclusions. The report counts forced wins detected by the opponent's own bounded search, excluding positions with an immediate win.</p>
         </div>
       </article>
       <article class="phase">
