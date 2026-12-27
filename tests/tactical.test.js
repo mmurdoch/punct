@@ -6,8 +6,10 @@ const Game = require("../game.js");
 const ComputerPlayers = require("../computer-players/index.js");
 const Shared = require("../computer-players/shared.js");
 const Neural = require("../computer-players/neural.js");
+const Search = require("../computer-players/neural-search.js");
 const Tournament = require("../tournament.js");
 const ForcingGames = require("./fixtures/forcing-games.js");
+const Rust = require("../prototypes/rust-forcing/player.js");
 
 const exhaustiveOnly = process.env.PUNCT_EXHAUSTIVE_TACTICS === "1"
   ? false
@@ -180,6 +182,64 @@ test("prioritized forcing checks find a fork missed by the old sample", function
   assert.ok(result.checked <= 16);
   apply(position, result.attack);
   assert.equal(Shared.hasUnavoidableImmediateWin(position, "white"), true);
+});
+
+test("experimental Rust defense detects a forced win missed by the old check", function (context) {
+  const position = Game.loadGameState(Game.createGameState(ForcingGames.FORCED_WIN.slice(0, 29)));
+  const before = JSON.stringify(position);
+  let threat;
+  context.mock.method(Search, "chooseAction", function () {
+    threat = Shared.analyzeForcingWinningAction(position, position.turn, 16);
+    return threat.attack;
+  });
+
+  Rust.chooseAction(position, position.turn, { experimentalFastForcingThreats: false });
+  assert.equal(threat.status, "unknown");
+  assert.equal(threat.checked, 16);
+
+  Rust.chooseAction(position, position.turn, { experimentalFastForcingThreats: true });
+  assert.equal(threat.status, "confirmed");
+  assert.ok(threat.checked <= 64);
+  assert.equal(threat.total, null);
+  const attacked = Game.cloneState(position);
+  apply(attacked, threat.attack);
+  assert.equal(Rust.hasUnavoidableImmediateWin(attacked, position.turn), true);
+  assert.equal(JSON.stringify(position), before);
+});
+
+test("experimental Rust defense reports inconclusive and immediate-win results", function (context) {
+  let position = Game.createInitialState();
+  let threat;
+  context.mock.method(Search, "chooseAction", function () {
+    threat = Shared.analyzeForcingWinningAction(position, position.turn, 16);
+    return threat.attack;
+  });
+  Rust.chooseAction(position, position.turn, { experimentalFastForcingThreats: true });
+  assert.deepEqual(threat, { status: "unknown", attack: null, checked: 0, total: null });
+
+  position = Game.loadGameState(Game.createGameState(ForcingGames.RACE));
+  Rust.chooseAction(position, position.turn, { experimentalFastForcingThreats: true });
+  assert.equal(threat.status, "confirmed");
+  apply(position, threat.attack);
+  assert.equal(position.winner, "white");
+  assert.throws(function () {
+    Rust.chooseAction(position, "white", { experimentalFastForcingThreats: "yes" });
+  }, /experimentalFastForcingThreats must be a boolean/);
+});
+
+test("experimental Rust defense checks the selected move in a full search", function () {
+  const position = Game.loadGameState(Game.createGameState(ForcingGames.FORCED_WIN.slice(0, 28)));
+  const summaries = [];
+  for (const enabled of [false, true]) {
+    Rust.chooseAction(position, position.turn, {
+      experimentalFastForcingThreats: enabled,
+      random: Tournament.createRandom(1),
+      onDecision: function (summary) { summaries.push(summary); }
+    });
+  }
+  assert.equal(summaries[0].forcingThreat.status, "unknown");
+  assert.equal(summaries[1].forcingThreat.status, "confirmed");
+  assert.equal(summaries[1].reason, "confirmed-fork-no-alternative");
 });
 
 test("the final choice retains an available immediate defense", function (context) {

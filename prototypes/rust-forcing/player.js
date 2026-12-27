@@ -210,6 +210,18 @@ function findForcedWin(state, player, limit) {
   return runTactics(state, player, 3, limit);
 }
 
+function analyzeFastForcingThreat(state, player) {
+  const immediate = findImmediateWinningAction(state, player);
+  if (immediate) return { status: "confirmed", attack: immediate, checked: 0, total: null };
+  const result = findForcedWin(state, player, 64);
+  return {
+    status: result.action ? "confirmed" : "unknown",
+    attack: result.action,
+    checked: result.checked,
+    total: null
+  };
+}
+
 function footprint(action, definition) {
   const type = definition.shape + ":" + definition.punctIndex;
   if (!footprints.has(type)) footprints.set(type, new Map());
@@ -583,6 +595,11 @@ function createSearchBackend(state, player, options, searchParameters) {
 
 function chooseAction(state, player, options) {
   if (active) throw new Error("The Rust prototype does not support reentrant decisions.");
+  options = options || {};
+  if (options.experimentalFastForcingThreats !== undefined &&
+      typeof options.experimentalFastForcingThreats !== "boolean") {
+    throw new Error("experimentalFastForcingThreats must be a boolean.");
+  }
   active = true;
   const originalRank = Shared.rankActions;
   const originalForcing = Shared.analyzeForcingWinningAction;
@@ -600,14 +617,15 @@ function chooseAction(state, player, options) {
     Shared.hasUnavoidableImmediateWin = hasUnavoidableImmediateWin;
     Shared.findForcedWin = findForcedWin;
     Shared.analyzeForcingWinningAction = function (position, actor, limit) {
-      return Forcing.analyzeWithRanking(position, actor, limit, rankThreats);
+      return options.experimentalFastForcingThreats
+        ? analyzeFastForcingThreat(position, actor)
+        : Forcing.analyzeWithRanking(position, actor, limit, rankThreats);
     };
     Neural.predict = function (features, model) {
       if (!model || typeof model !== "object") return originalPredict(features, model);
       if (!predictors.has(model)) predictors.set(model, createPredictor(model));
       return predictors.get(model).predict(features);
     };
-    options = options || {};
     searchBackend = createSearchBackend(state, player, options);
     return AI.chooseAction(state, player, Object.assign({}, options, {
       prototypeSearchBackend: searchBackend
