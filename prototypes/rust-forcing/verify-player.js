@@ -126,7 +126,28 @@ function checkPositions() {
   positions.forEach(function ([name, state], index) {
     ["white", "black"].forEach(function (perspective) {
       compareRankings(state, perspective, 100 + index);
+      for (const [includeAll, seed] of [[false, 0], [false, 123 + index], [false, 4294967295], [true, 123]]) {
+        const referenceRandom = Tournament.createRandom(seed);
+        const rustRandom = Tournament.createRandom(seed);
+        assert.deepEqual(
+          Rust.generateCandidates(state, perspective, rustRandom, includeAll),
+          Shared.generateCandidates(state, perspective, referenceRandom, includeAll),
+          name + " candidate generation"
+        );
+        assert.equal(rustRandom.getState(), referenceRandom.getState(), name + " candidate random state");
+      }
+      assert.deepEqual(
+        Rust.findImmediateWinningAction(state, perspective),
+        Shared.findImmediateWinningAction(state, perspective),
+        name + " immediate win"
+      );
     });
+    const attacker = state.turn === "white" ? "black" : "white";
+    assert.equal(
+      Rust.hasUnavoidableImmediateWin(state, attacker),
+      Shared.hasUnavoidableImmediateWin(state, attacker),
+      name + " forced-threat proof"
+    );
     assert.deepEqual(Rust.rankThreats(state, state.turn), Native.rankAttacks(state, state.turn),
       name + " threat ordering");
     for (const limit of [1, 16]) {
@@ -138,6 +159,34 @@ function checkPositions() {
     }
     console.log("Matched candidate and threat rankings: " + name);
   });
+  for (const [name, state] of [positions[0], positions[2], positions[5]]) {
+    assert.deepEqual(
+      Rust.findForcedWin(state, state.turn, 64),
+      Shared.findForcedWin(state, state.turn, 64),
+      name + " forced-win search"
+    );
+  }
+  const forced = position(Fixtures.FORCED_WIN);
+  const attacker = forced.turn;
+  const attack = Shared.findForcedWin(forced, attacker, 64).action;
+  assert.ok(attack);
+  assert.equal(Game.applyAction(forced, attack, attacker).valid, true);
+  assert.equal(Shared.hasUnavoidableImmediateWin(forced, attacker), true);
+  assert.equal(Rust.hasUnavoidableImmediateWin(forced, attacker), true);
+  const defenses = Shared.generateCandidates(forced, forced.turn, null, true);
+  const stride = Math.max(1, Math.floor(defenses.length / 100));
+  for (let index = 0; index < defenses.length; index += stride) {
+    const reply = Game.cloneState(forced);
+    assert.equal(Game.applyAction(reply, defenses[index], reply.turn).valid, true);
+    if (!reply.result) {
+      const expected = Shared.findImmediateWinningAction(reply, attacker);
+      assert.ok(expected, "a forced win must survive every tested defense");
+      assert.deepEqual(Rust.findImmediateWinningAction(reply, attacker), expected, "winning reply");
+    } else {
+      assert.equal(reply.winner, attacker);
+    }
+  }
+  console.log("Matched forced-win search and proven unavoidable win");
 
   const alternateModel = AI.getModel();
   alternateModel.hiddenWeights[0][0] *= 0.9;
@@ -179,6 +228,10 @@ function checkPositions() {
 
   const originalRank = Shared.rankActions;
   const originalThreat = Shared.analyzeForcingWinningAction;
+  const originalGenerate = Shared.generateCandidates;
+  const originalImmediate = Shared.findImmediateWinningAction;
+  const originalUnavoidable = Shared.hasUnavoidableImmediateWin;
+  const originalForced = Shared.findForcedWin;
   const originalPredict = Neural.predict;
   assert.throws(function () {
     Rust.chooseAction(positions[4][1], positions[4][1].turn, {
@@ -188,6 +241,10 @@ function checkPositions() {
   }, /callback failure/);
   assert.equal(Shared.rankActions, originalRank);
   assert.equal(Shared.analyzeForcingWinningAction, originalThreat);
+  assert.equal(Shared.generateCandidates, originalGenerate);
+  assert.equal(Shared.findImmediateWinningAction, originalImmediate);
+  assert.equal(Shared.hasUnavoidableImmediateWin, originalUnavoidable);
+  assert.equal(Shared.findForcedWin, originalForced);
   assert.equal(Neural.predict, originalPredict);
 }
 

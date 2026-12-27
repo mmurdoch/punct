@@ -16,6 +16,181 @@ let active = false;
 const boardIndices = new Map(Game.BOARD.map(function (cell, index) { return [cell.key, index]; }));
 const featureNames = Shared.getFeatureKeys();
 const footprints = new Map();
+const pieceKinds = {
+  "straight:1": 0, "straight:0": 1, "angle:1": 2,
+  "angle:0": 3, "angle:2": 4, "triangle:0": 5
+};
+
+function kindOf(pieceId) {
+  const definition = Game.getDefinition(pieceId);
+  const kind = pieceKinds[definition.shape + ":" + definition.punctIndex];
+  if (kind === undefined) throw new Error("Unsupported piece type in Rust prototype.");
+  return kind;
+}
+
+function generateCandidates(state, player, random, includeAll) {
+  random = random || Math.random;
+  const owners = [], levels = [];
+  Game.BOARD.forEach(function (cell) {
+    const top = Game.getTop(state, cell.key);
+    owners.push(top ? (top.owner === "white" ? 1 : 2) : 0);
+    levels.push(top ? top.level : -1);
+  });
+  const anchors = [];
+  const selected = new Set();
+  function addAnchor(cell) {
+    if (!selected.has(cell.key)) {
+      selected.add(cell.key);
+      anchors.push(boardIndices.get(cell.key));
+    }
+  }
+  if (includeAll) {
+    Game.BOARD.forEach(addAnchor);
+  } else if (!owners.some(Boolean)) {
+    Game.BOARD.slice().sort(function () { return random() - 0.5; }).slice(0, 30).forEach(addAnchor);
+  } else {
+    Game.BOARD.forEach(function (cell) {
+      const isEdge = Math.max(Math.abs(cell.q), Math.abs(cell.r), Math.abs(cell.q + cell.r)) === 8;
+      const isNear = cell.neighbors.some(function (key) { return !!owners[boardIndices.get(key)]; });
+      if (isEdge || isNear) addAnchor(cell);
+    });
+    Game.BOARD.filter(function (cell, index) {
+      return !owners[index] && !selected.has(cell.key);
+    }).sort(function () { return random() - 0.5; }).slice(0, 20).forEach(addAnchor);
+  }
+  const kinds = new Set();
+  const representatives = [];
+  state.inventory[player].forEach(function (pieceId) {
+    const kind = kindOf(pieceId);
+    if (!kinds.has(kind)) {
+      kinds.add(kind);
+      representatives.push({ id: pieceId, kind: kind });
+    }
+  });
+  const moving = [];
+  Object.keys(state.pieces).forEach(function (pieceId) {
+    const piece = state.pieces[pieceId];
+    if (piece.owner !== player || !Game.pieceIsMovable(state, piece)) return;
+    const liftedOwners = owners.slice(), liftedLevels = levels.slice();
+    piece.cells.forEach(function (key) {
+      const index = boardIndices.get(key);
+      const top = Game.getTop(state, key, pieceId);
+      liftedOwners[index] = top ? (top.owner === "white" ? 1 : 2) : 0;
+      liftedLevels[index] = top ? top.level : -1;
+    });
+    moving.push({
+      id: pieceId, kind: kindOf(pieceId),
+      anchor: boardIndices.get(Game.keyOf(piece.anchor.q, piece.anchor.r)),
+      owners: liftedOwners, levels: liftedLevels
+    });
+  });
+  const header = [1, player === "white" ? 1 : 2, includeAll ? 1 : 0, anchors.length,
+    representatives.length, moving.length];
+  const inputWords = header.length + anchors.length + representatives.length + Game.BOARD.length * 2 +
+    moving.length * (2 + Game.BOARD.length * 2);
+  const maxActions = includeAll
+    ? (anchors.length * representatives.length + moving.length * 97) * 6
+    : 700;
+  const outputWords = maxActions * 4;
+  const instance = engine();
+  const pointer = instance.allocate(inputWords + outputWords);
+  try {
+    const input = new Int32Array(instance.memory.buffer, pointer, inputWords);
+    let offset = 0;
+    function write(row) { input.set(row, offset); offset += row.length; }
+    write(header);
+    write(anchors);
+    write(representatives.map(function (piece) { return piece.kind; }));
+    write(owners);
+    write(levels);
+    moving.forEach(function (piece) {
+      write([piece.anchor, piece.kind]);
+      write(piece.owners);
+      write(piece.levels);
+    });
+    const count = instance.generate_moves(pointer, inputWords, outputWords);
+    if (count < 0 || count > maxActions) throw new Error("Rust move generator rejected its input.");
+    const output = new Int32Array(instance.memory.buffer, pointer + inputWords * 4, count * 4);
+    return Array.from({ length: count }, function (_, index) {
+      const base = index * 4;
+      const moved = output[base] === 1;
+      const piece = (moved ? moving : representatives)[output[base + 1]];
+      const cell = Game.BOARD[output[base + 2]];
+      if (!piece || !cell) throw new Error("Rust move generator returned an invalid action.");
+      return {
+        type: moved ? "move" : "place", pieceId: piece.id,
+        anchor: { q: cell.q, r: cell.r }, orientation: output[base + 3]
+      };
+    });
+  } finally {
+    instance.release(pointer, inputWords + outputWords);
+  }
+}
+
+function runTactics(state, player, operation, limit) {
+  const placed = Object.keys(state.pieces);
+  const ids = placed.concat(state.inventory.white, state.inventory.black);
+  const header = [1, operation, player === "white" ? 1 : 2, state.turn === "white" ? 1 : 2,
+    placed.length, state.inventory.white.length, state.inventory.black.length, limit || 0];
+  const rows = ids.map(function (id, index) {
+    const piece = state.pieces[id];
+    const owner = id[0] === "W" ? 1 : 2;
+    if (index >= placed.length) return [kindOf(id), owner, -1, 0, 0, 0, 0, 0];
+    const anchor = boardIndices.get(Game.keyOf(piece.anchor.q, piece.anchor.r));
+    const cells = piece.cells.map(function (cell) { return boardIndices.get(cell); });
+    if (anchor === undefined || cells.some(function (cell) { return cell === undefined; })) {
+      throw new Error("Invalid piece position in Rust tactical input.");
+    }
+    return [kindOf(id), owner, anchor, piece.orientation, piece.level].concat(cells);
+  });
+  const inputWords = header.length + rows.length * 8;
+  const instance = engine();
+  const pointer = instance.allocate(inputWords + 6);
+  try {
+    const input = new Int32Array(instance.memory.buffer, pointer, inputWords);
+    input.set(header);
+    rows.forEach(function (row, index) { input.set(row, header.length + index * 8); });
+    if (instance.tactics(pointer, inputWords, 6) !== 0) {
+      throw new Error("Rust tactical engine rejected its input.");
+    }
+    const output = new Int32Array(instance.memory.buffer, pointer + inputWords * 4, 6);
+    if (operation === 2) return !!output[0];
+    let action = null;
+    if (output[0]) {
+      const pieceId = ids[output[3]];
+      const cell = Game.BOARD[output[4]];
+      if (!pieceId || !cell) throw new Error("Rust tactical engine returned an invalid action.");
+      action = {
+        type: output[2] ? "move" : "place", pieceId: pieceId,
+        anchor: { q: cell.q, r: cell.r }, orientation: output[5]
+      };
+    }
+    return operation === 3 ? { action: action, checked: output[1] } : action;
+  } finally {
+    instance.release(pointer, inputWords + 6);
+  }
+}
+
+function findImmediateWinningAction(state, player) {
+  return runTactics(state, player, 1, 0);
+}
+
+function hasUnavoidableImmediateWin(state, player, refutations) {
+  if ((player !== "white" && player !== "black") ||
+      state.turn !== (player === "white" ? "black" : "white") || state.result) {
+    throw new Error("A forcing threat requires an unfinished position with the defender to move.");
+  }
+  if (refutations !== undefined) throw new Error("External refutation lists are not supported by the Rust prototype.");
+  return runTactics(state, player, 2, 0);
+}
+
+function findForcedWin(state, player, limit) {
+  if ((player !== "white" && player !== "black") || state.turn !== player || state.result) {
+    throw new Error("A forced win requires an unfinished position with the attacker to move.");
+  }
+  if (!Number.isInteger(limit) || limit < 1) throw new Error("The forced-win limit must be a positive integer.");
+  return runTactics(state, player, 3, limit);
+}
 
 function footprint(action, definition) {
   const type = definition.shape + ":" + definition.punctIndex;
@@ -243,10 +418,18 @@ function chooseAction(state, player, options) {
   active = true;
   const originalRank = Shared.rankActions;
   const originalForcing = Shared.analyzeForcingWinningAction;
+  const originalGenerate = Shared.generateCandidates;
+  const originalImmediate = Shared.findImmediateWinningAction;
+  const originalUnavoidable = Shared.hasUnavoidableImmediateWin;
+  const originalForced = Shared.findForcedWin;
   const originalPredict = Neural.predict;
   const predictors = new Map();
   try {
     Shared.rankActions = rankActions;
+    Shared.generateCandidates = generateCandidates;
+    Shared.findImmediateWinningAction = findImmediateWinningAction;
+    Shared.hasUnavoidableImmediateWin = hasUnavoidableImmediateWin;
+    Shared.findForcedWin = findForcedWin;
     Shared.analyzeForcingWinningAction = function (position, actor, limit) {
       return Forcing.analyzeWithRanking(position, actor, limit, rankThreats);
     };
@@ -258,6 +441,10 @@ function chooseAction(state, player, options) {
     return AI.chooseAction(state, player, options);
   } finally {
     Shared.rankActions = originalRank;
+    Shared.generateCandidates = originalGenerate;
+    Shared.findImmediateWinningAction = originalImmediate;
+    Shared.hasUnavoidableImmediateWin = originalUnavoidable;
+    Shared.findForcedWin = originalForced;
     Shared.analyzeForcingWinningAction = originalForcing;
     Neural.predict = originalPredict;
     predictors.forEach(function (predictor) { predictor.release(); });
@@ -266,6 +453,7 @@ function chooseAction(state, player, options) {
 }
 
 module.exports = {
-  rankActions: rankActions, rankThreats: rankThreats,
-  createPredictor: createPredictor, chooseAction: chooseAction
+  generateCandidates: generateCandidates, rankActions: rankActions, rankThreats: rankThreats,
+  findImmediateWinningAction: findImmediateWinningAction, hasUnavoidableImmediateWin: hasUnavoidableImmediateWin,
+  findForcedWin: findForcedWin, createPredictor: createPredictor, chooseAction: chooseAction
 };

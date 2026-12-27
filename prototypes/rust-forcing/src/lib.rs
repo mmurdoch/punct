@@ -1,4 +1,6 @@
 mod board;
+mod movegen;
+mod tactical;
 
 use board::Board;
 use std::sync::OnceLock;
@@ -481,6 +483,34 @@ pub unsafe extern "C" fn rank_threats(
     let input = std::slice::from_raw_parts(pointer, input_words);
     let output = std::slice::from_raw_parts_mut(pointer.add(input_words), output_words);
     match score_threats(input, output) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn generate_moves(
+    pointer: *mut i32,
+    input_words: usize,
+    output_words: usize,
+) -> i32 {
+    let input = std::slice::from_raw_parts(pointer, input_words);
+    let output = std::slice::from_raw_parts_mut(pointer.add(input_words), output_words);
+    match movegen::generate(input, output) {
+        Ok(count) => count as i32,
+        Err(_) => -1,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tactics(
+    pointer: *mut i32,
+    input_words: usize,
+    output_words: usize,
+) -> i32 {
+    let input = std::slice::from_raw_parts(pointer, input_words);
+    let output = std::slice::from_raw_parts_mut(pointer.add(input_words), output_words);
+    match tactical::run(input, output) {
         Ok(()) => 0,
         Err(_) => 1,
     }

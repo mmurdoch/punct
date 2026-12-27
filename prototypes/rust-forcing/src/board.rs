@@ -1,4 +1,8 @@
 pub(crate) struct Board {
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) cells: Vec<(i32, i32)>,
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    indices: [[Option<usize>; 17]; 17],
     pub(crate) neighbors: Vec<Vec<usize>>,
     pub(crate) starts: [Vec<usize>; 3],
     pub(crate) targets: [Vec<bool>; 3],
@@ -55,11 +59,22 @@ impl Board {
             center.push(q.abs().max(r.abs()).max((q + r).abs()) <= 2);
         }
         Self {
+            cells,
+            indices,
             neighbors,
             starts,
             targets,
             sides,
             center,
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) fn index(&self, q: i32, r: i32) -> Option<usize> {
+        if !(-8..=8).contains(&q) || !(-8..=8).contains(&r) {
+            None
+        } else {
+            self.indices[(q + 8) as usize][(r + 8) as usize]
         }
     }
 
