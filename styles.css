@@ -824,7 +824,8 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .feedback-stats .feedback-stat-note { order: 2; color: #64645d; font: inherit; font-size: 12px; }
 .feedback-target { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-weight: 600; }
 .feedback-target span + span { color: #64645d; font-weight: 400; }
-#feedback-progress { display: block; width: 100%; height: 8px; margin-top: 7px; accent-color: var(--green); }
+#feedback-progress, #suggestions-progress { display: block; width: 100%; height: 8px; margin-top: 7px; accent-color: var(--green); }
+#suggestions-progress[hidden] { display: none; }
 .feedback-queue-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
 .feedback-queue-heading .button { text-decoration: none; }
 .feedback-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: end; margin: 14px 0; }
@@ -870,6 +871,7 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .review-layout .reserve-piece-text strong { white-space: normal; }
 .review-panel { font-size: 13px; }
 .review-assessments { display: flex; gap: 6px; margin: 0; padding: 0; border: 0; }
+.review-assessments[hidden], .review-manage[hidden] { display: none; }
 .review-assessments legend, .review-field > span { margin-bottom: 7px; padding: 0; font-size: 13px; font-weight: 700; }
 .review-assessments label { flex: 1; cursor: pointer; }
 .review-assessments input { position: absolute; opacity: 0; }

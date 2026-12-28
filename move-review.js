@@ -9,6 +9,7 @@
   const ANALYSIS_POLL_MS = 3000;
   const byId = function (id) { return document.getElementById(id); };
   const params = new URLSearchParams(window.location.search);
+  const suggestionMode = params.get("suggestion") === "1";
   const filters = params.size ? Feedback.readFilters(params) : { status: "needs-review" };
   const viewButtons = Array.from(document.querySelectorAll("[data-view]"));
   const assessmentInputs = Array.from(document.querySelectorAll("[name=assessment]"));
@@ -99,7 +100,8 @@
         Board.describeAction(shownReply.reply, result) + ".";
     } else if (view === "compare") {
       const alternatives = [{ action: review.played, kind: "ai", label: "AI move" }];
-      if (alternative) alternatives.push({ action: alternative, kind: "preferred", label: "Your move" });
+      if (alternative) alternatives.push({ action: alternative, kind: "preferred",
+        label: suggestionMode ? "Suggested move" : "Your move" });
       Board.draw(board, position, {
         alternatives: alternatives,
         fadedPieceIds: movedPieces(alternatives.map(function (entry) { return entry.action; }))
@@ -122,7 +124,7 @@
         highlightedPieceId: alternative.pieceId,
         animation: animate ? animationFor(alternative, result) : null
       });
-      status = "Your move: " + Board.describeAction(alternative, position) + ".";
+      status = (suggestionMode ? "Alternative: " : "Your move: ") + Board.describeAction(alternative, position) + ".";
     } else {
       Board.draw(board, position, { interactive: true });
       status = "Choose a piece from " + own + "'s reserve, or an uncovered " + own + " piece on the board.";
@@ -169,7 +171,7 @@
 
   function renderForm() {
     const questionable = assessment() === "questionable";
-    byId("review-reason-field").hidden = !questionable;
+    byId("review-reason-field").hidden = suggestionMode || !questionable;
     byId("review-alternative").textContent = alternative
       ? Board.describeAction(alternative, position) + (questionable ? "" : ". Not saved unless the move is Questionable")
       : "None yet. You can save without one.";
@@ -177,7 +179,13 @@
     byId("remove-move").hidden = !alternative;
     byId("review-explanation-label").textContent = alternative && questionable
       ? "Why is your move better? (optional)" : "Explanation (optional)";
-    byId("review-save").disabled = busy;
+    byId("review-save").disabled = busy || suggestionMode && (!alternative || review && review.suggestion.outdated);
+    if (suggestionMode && review) {
+      byId("suggestion-evidence-note").textContent =
+        JSON.stringify(alternative) === JSON.stringify(review.suggestion.alternative)
+          ? "Scores alone are weak evidence. A bounded search cannot prove a move is safe."
+          : "This evidence describes the original suggestion, not your changed move.";
+    }
   }
 
   function setView(next) {
@@ -326,6 +334,16 @@
     }).join(", ") + ".";
   }
 
+  function suggestionMoveText(move, opponent) {
+    const tactics = {
+      wins: "Wins immediately.", ends: "Ends the game.", "forced-win": "Forces a win against every legal reply.",
+      loses: opponent + " can win immediately.", "forced-loss": opponent + " can force a win.",
+      safe: "No forced loss found in the replies checked.",
+      unknown: "The bounded threat check was inconclusive."
+    };
+    return tactics[move.tactics.result];
+  }
+
   function nowText(current) {
     const total = current.runs.length;
     const count = function (matches) {
@@ -420,14 +438,15 @@
     byId("review-position").textContent = index < 0 ? "" : (index + 1) + " of " + queue.length;
     byId("review-previous").disabled = busy || index <= 0;
     byId("review-next").disabled = busy || index >= queue.length - 1;
-    byId("review-skip").disabled = busy || queue.length < 2;
+    byId("review-skip").disabled = busy || queue.length < (suggestionMode ? 1 : 2);
   }
 
   function renderReview() {
     const item = review.item;
-    byId("review-title").textContent = playerName(item.player) + "'s move " + item.ply;
+    byId("review-title").textContent = (suggestionMode ? "Suggestion · " : "") +
+      playerName(item.player) + "'s move " + item.ply;
     byId("review-source").textContent = Feedback.gameLabel(item.game) + " · " + Feedback.gameDetail(item.game);
-    byId("review-state").textContent = item.status === "reviewed" ? "Reviewed" : "Needs review";
+    byId("review-state").textContent = suggestionMode ? "AI suggestion" : item.status === "reviewed" ? "Reviewed" : "Needs review";
     byId("review-state").className = "feedback-pill" + (item.status === "reviewed" ? "" : " feedback-pill-open");
     byId("review-state").hidden = false;
     byId("review-reopen").hidden = item.status !== "reviewed";
@@ -449,7 +468,29 @@
     view = alternative ? "compare" : "ai";
     setAssessment(item.assessment);
     savedForm = JSON.stringify(formValue());
-    renderDecision();
+    if (suggestionMode) {
+      const evidence = review.suggestion.comparison;
+      const verdict = evidence.verdict;
+      const opponent = playerName(item.player === "white" ? "black" : "white");
+      byId("suggestion-verdict").textContent = verdict.basis === "proven"
+        ? "A tactical result was proved; the other move may still be unresolved."
+        : verdict.favors === "neither" ? "Comparison inconclusive."
+          : (verdict.basis === "search" ? "A bounded search favors " : "The AI's scoring favors ") +
+            (verdict.favors === "preferred" ? "the suggested move." : "the recorded move.");
+      byId("suggestion-played-evidence").textContent = "Recorded move: " + suggestionMoveText(evidence.played, opponent);
+      byId("suggestion-alternative-evidence").textContent = "Suggested move: " + suggestionMoveText(evidence.alternative, opponent);
+      byId("suggestion-version").textContent = review.suggestion.analysisVersion
+        ? "Analysis: " + review.suggestion.analysisVersion + " · " + review.suggestion.modelKey : "";
+      byId("suggestion-outdated").hidden = !review.suggestion.outdated;
+      byId("suggestion-source-link").hidden = !item.game.recordId && !item.game.tuningId;
+      if (item.game.recordId) byId("suggestion-source-link").href =
+        "index.html?record=" + encodeURIComponent(item.game.recordId);
+      if (item.game.tuningId) {
+        const source = new URLSearchParams({ tuning: item.game.tuningId, candidate: item.game.candidate,
+          pair: item.game.pair, game: item.game.game });
+        byId("suggestion-source-link").href = "index.html?" + source.toString();
+      }
+    } else renderDecision();
     renderAnalysis();
     watchAnalysis();
     byId("review-layout").hidden = false;
@@ -472,13 +513,22 @@
     const sequence = ++loadSequence;
     byId("review-save-status").textContent = "";
     try {
-      const loaded = await Storage.request("/feedback/" + encodeURIComponent(id));
+      let loaded = await Storage.request((suggestionMode ? "/suggestions/" : "/feedback/") + encodeURIComponent(id));
+      if (suggestionMode) {
+        const suggestion = loaded;
+        const ply = suggestion.before.length + 1;
+        loaded = { item: { game: suggestion.game, ply: ply, player: ply % 2 ? "white" : "black",
+          status: "needs-review", assessment: "questionable", reason: "" },
+          before: suggestion.before, played: suggestion.played, alternative: suggestion.alternative,
+          explanation: "", suggestion: suggestion };
+      }
       const loadedPosition = Game.loadGameState(Game.createGameState(loaded.before));
       if (sequence !== loadSequence) return;
       currentId = id;
       review = loaded;
       position = loadedPosition;
       const next = new URLSearchParams(filters);
+      if (suggestionMode) next.set("suggestion", "1");
       next.set("id", id);
       window.history.replaceState(null, "", "?" + next.toString());
       byId("review-message").textContent = "";
@@ -490,15 +540,17 @@
   }
 
   async function refreshQueue() {
-    const response = await Storage.request("/feedback");
-    queue = Feedback.filterItems(response.items, filters).map(function (item) { return item.id; });
+    const response = await Storage.request(suggestionMode ? "/suggestions" : "/feedback");
+    queue = (suggestionMode ? response.items : Feedback.filterItems(response.items, filters))
+      .map(function (item) { return item.id; });
   }
 
   // After a change the move may leave the filtered queue, so continue from where it was.
   async function openAfter(index, id) {
     await refreshQueue();
     const next = queue.includes(id) ? (queue.indexOf(id) + 1) % queue.length : index >= queue.length ? 0 : index;
-    if (!queue.length) showEmpty("Nothing is left to review here. Mark more AI moves to add to the queue.");
+    if (!queue.length) showEmpty(suggestionMode ? "No suggestions are left to review."
+      : "Nothing is left to review here. Mark more AI moves to add to the queue.");
     else await openMove(queue[Math.max(0, next)]);
   }
 
@@ -535,8 +587,10 @@
       return;
     }
     change(function (id) {
-      return Storage.request("/feedback/" + encodeURIComponent(id), {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(formValue())
+      return Storage.request((suggestionMode ? "/suggestions/" : "/feedback/") + encodeURIComponent(id) +
+        (suggestionMode ? "/decision" : ""), {
+        method: suggestionMode ? "POST" : "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(suggestionMode ? { decision: "accept", alternative: alternative } : formValue())
       });
     }, "Saving…", openAfter);
   }
@@ -602,7 +656,21 @@
     event.preventDefault();
     save();
   });
-  byId("review-skip").addEventListener("click", function () { step(1, true); });
+  byId("review-skip").addEventListener("click", function () {
+    if (suggestionMode && queue.length === 1 && confirmLeaving()) {
+      window.location.href = "ai-comparison.html#human-feedback";
+      return;
+    }
+    step(1, true);
+  });
+  byId("suggestion-reject").addEventListener("click", function () {
+    if (!confirmLeaving()) return;
+    change(function (id) {
+      return Storage.request("/suggestions/" + encodeURIComponent(id) + "/decision", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision: "reject" })
+      });
+    }, "Rejecting…", openAfter);
+  });
   byId("review-previous").addEventListener("click", function () { step(-1); });
   byId("review-next").addEventListener("click", function () { step(1); });
   byId("review-reopen").addEventListener("click", function () {
@@ -627,7 +695,7 @@
     1: function () { setView("before"); }, 2: function () { setView("ai"); },
     3: function () { setView("yours"); }, 4: function () { setView("compare"); },
     "[": function () { rotate(-1); }, "]": function () { rotate(1); },
-    m: useMove, escape: cancelMove, s: save, k: function () { step(1, true); },
+    m: useMove, escape: cancelMove, s: save, k: function () { byId("review-skip").click(); },
     arrowleft: function () { step(-1); }, arrowright: function () { step(1); }
   };
   document.addEventListener("keydown", function (event) {
@@ -635,6 +703,7 @@
     const changingRadio = event.target.closest("input") && event.key.startsWith("Arrow");
     const shortcut = shortcuts[event.key.toLowerCase()];
     if (!review || busy || typing || changingRadio || !shortcut ||
+        suggestionMode && ["g", "q", "u"].includes(event.key.toLowerCase()) ||
         event.ctrlKey || event.metaKey || event.altKey) return;
     event.preventDefault();
     shortcut();
@@ -643,10 +712,24 @@
     if (hasUnsavedChanges()) event.preventDefault();
   });
 
+  if (suggestionMode) {
+    byId("suggestion-evidence").hidden = false;
+    byId("review-assessments").hidden = true;
+    byId("review-reason-field").hidden = true;
+    byId("review-explanation-field").hidden = true;
+    byId("review-decision-details").hidden = true;
+    byId("review-manage").hidden = true;
+    byId("review-alternative-title").textContent = "Suggested move";
+    byId("review-save").textContent = "Accept and review next";
+    byId("suggestion-reject").hidden = false;
+    byId("suggestion-accept-note").hidden = false;
+    document.querySelector('[data-view="yours"]').textContent = "Suggested move";
+  }
   refreshQueue().then(function () {
     const id = params.get("id") || queue[0];
     if (id) return openMove(id);
-    showEmpty("Nothing is waiting for review. Mark AI moves on a game or tuning board to add them here.");
+    showEmpty(suggestionMode ? "No suggestions are waiting for review."
+      : "Nothing is waiting for review. Mark AI moves on a game or tuning board to add them here.");
   }).catch(function (error) {
     showEmpty("Your feedback could not be loaded: " + error.message);
   });

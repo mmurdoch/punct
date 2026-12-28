@@ -19,6 +19,9 @@
   let page = 0;
   let loadSequence = 0;
   let refreshTimer = null;
+  let suggestionsTimer = null;
+  let suggestionsSequence = 0;
+  let suggestions = [];
 
   function selectTab(id, focus) {
     tabs.forEach(function (entry) {
@@ -279,6 +282,108 @@
     }
   }
 
+  function renderSuggestions() {
+    const evidence = byId("suggestions-filter-evidence").value;
+    const game = byId("suggestions-filter-game").value;
+    const visible = suggestions.filter(function (item) {
+      return (!evidence || item.verdict.basis === evidence) && (!game || item.game.key === game);
+    });
+    byId("suggestions-count").textContent = plural(suggestions.length, "suggestion") + " waiting";
+    byId("suggestions-rows").replaceChildren();
+    visible.forEach(function (item) {
+      const row = element("tr");
+      const gameCell = element("td");
+      gameCell.appendChild(element("strong", "", Feedback.gameLabel(item.game)));
+      gameCell.appendChild(element("small", "", Feedback.gameDetail(item.game)));
+      row.appendChild(gameCell);
+      row.appendChild(element("td", "", (item.player === "white" ? "White " : "Black ") + item.ply));
+      row.appendChild(element("td", "", item.verdict.basis === "proven" ? "Tactical proof" :
+        item.verdict.basis === "search" ? "Bounded search" : "Scores only · weak"));
+      row.appendChild(element("td", "", item.outdated ? "Earlier Best AI" : "Needs review"));
+      const action = element("td");
+      const link = element("a", "", "Review");
+      link.href = "move-review.html?suggestion=1&id=" + encodeURIComponent(item.id);
+      link.setAttribute("aria-label", "Review suggestion for " + item.player + " move " + item.ply);
+      action.appendChild(link);
+      row.appendChild(action);
+      byId("suggestions-rows").appendChild(row);
+    });
+    byId("suggestions-table-wrap").hidden = !visible.length;
+    byId("suggestions-empty").hidden = !!visible.length;
+    byId("suggestions-empty").textContent = suggestions.length
+      ? "No suggestions match these filters." : "No suggestions waiting for review.";
+  }
+
+  async function loadSuggestions() {
+    const sequence = ++suggestionsSequence;
+    window.clearTimeout(suggestionsTimer);
+    try {
+      const response = await Storage.request("/suggestions");
+      if (sequence !== suggestionsSequence) return;
+      const batch = response.batch;
+      const running = batch && batch.status === "running";
+      byId("suggestions-start").disabled = !!running;
+      byId("suggestions-resume").hidden = !batch || batch.status !== "interrupted" || batch.outdated;
+      byId("suggestions-progress").hidden = !batch || !batch.total;
+      if (batch && batch.total) {
+        byId("suggestions-progress").max = batch.total;
+        byId("suggestions-progress").value = batch.completed;
+      }
+      byId("suggestions-status").textContent = !batch ? "No batch has been run yet."
+        : (running ? "Analyzing" : batch.status === "interrupted" ? "Interrupted after analyzing" : "Analyzed") +
+          " " + batch.completed + " of " + batch.total + " positions from " + plural(batch.games, "game") +
+          ". " + batch.duplicates + " duplicates skipped." +
+          (batch.unreadable ? " " + batch.unreadable + " positions could not be read." : "") +
+          (batch.failed ? " " + batch.failed + " analyses failed: " + batch.errors.join("; ") +
+            ". Start another batch to retry." : "") +
+          (batch.outdated ? " Best AI has changed; start a new batch." : "");
+      suggestions = response.items;
+      const gameFilter = byId("suggestions-filter-game");
+      const selectedGame = gameFilter.value;
+      gameFilter.replaceChildren();
+      const all = element("option", "", "All games");
+      all.value = "";
+      gameFilter.appendChild(all);
+      const games = new Set();
+      suggestions.forEach(function (item) {
+        if (games.has(item.game.key)) return;
+        games.add(item.game.key);
+        const option = element("option", "", Feedback.gameLabel(item.game) + " · " + Feedback.gameDetail(item.game));
+        option.value = item.game.key;
+        gameFilter.appendChild(option);
+      });
+      gameFilter.value = games.has(selectedGame) ? selectedGame : "";
+      renderSuggestions();
+      if (running) suggestionsTimer = window.setTimeout(loadSuggestions, ANALYSIS_POLL_MS);
+    } catch (error) {
+      if (sequence !== suggestionsSequence) return;
+      byId("suggestions-status").textContent = "Suggestions could not be loaded: " + error.message;
+    }
+  }
+
+  async function runSuggestions(route, body) {
+    byId("suggestions-start").disabled = true;
+    byId("suggestions-resume").disabled = true;
+    try {
+      await Storage.request(route, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+      });
+      await loadSuggestions();
+    } catch (error) {
+      byId("suggestions-status").textContent = "The batch could not start: " + error.message;
+      byId("suggestions-start").disabled = false;
+    } finally {
+      byId("suggestions-resume").disabled = false;
+    }
+  }
+  byId("suggestions-start").addEventListener("click", function () {
+    runSuggestions("/suggestions", { source: byId("suggestions-source").value });
+  });
+  byId("suggestions-resume").addEventListener("click", function () {
+    runSuggestions("/suggestions/resume", {});
+  });
+  byId("suggestions-filter-evidence").addEventListener("change", renderSuggestions);
+  byId("suggestions-filter-game").addEventListener("change", renderSuggestions);
   tabs.forEach(function (entry, index) {
     entry.tab.addEventListener("click", function () {
       window.history.replaceState(null, "", "#" + entry.id);
@@ -333,8 +438,9 @@
   });
   byId("feedback-previous-page").addEventListener("click", function () { page -= 1; renderQueue(); });
   byId("feedback-next-page").addEventListener("click", function () { page += 1; renderQueue(); });
-  window.addEventListener("focus", load);
+  window.addEventListener("focus", function () { load(); loadSuggestions(); });
   window.addEventListener("hashchange", function () { selectTab(tabFromLocation()); });
   selectTab(tabFromLocation());
   load();
+  loadSuggestions();
 })();

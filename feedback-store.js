@@ -36,6 +36,7 @@ function createFeedbackStore(dependencies) {
   const saveRecord = dependencies.saveRecord;
   const findTuningDecision = dependencies.findTuningDecision;
   const getCurrentModel = dependencies.getCurrentModel;
+  const getTuningGame = dependencies.getTuningGame;
 
   function decisionId(origin, ply, actions) {
     return hash([origin, ply, actions]).slice(0, 32);
@@ -302,6 +303,70 @@ function createFeedbackStore(dependencies) {
     return get(id);
   }
 
+  function acceptSuggestion(source, alternative, complete) {
+    const actions = source.actions;
+    const ply = actions.length;
+    const position = Game.loadGameState(Game.createGameState(actions.slice(0, -1)));
+    const preferred = Feedback.validateAlternative(position, actions[ply - 1], alternative);
+    const now = new Date().toISOString();
+    const tuning = source.tuning;
+    let id;
+    transaction(function () {
+      if (tuning) {
+        const game = getTuningGame(tuning.id, tuning.candidate, tuning.pair, tuning.game);
+        const current = Game.createGameState(game.gameState.actions.slice(0, ply)).actions;
+        if (JSON.stringify(current) !== JSON.stringify(actions)) throw new Error("The source game has changed.");
+        const existing = database.prepare(`
+          SELECT 1 FROM tuning_move_annotations
+          WHERE job_id = ? AND candidate_index = ? AND pair_index = ? AND game_index = ? AND ply = ?
+        `).get(tuning.id, tuning.candidate, tuning.pair, tuning.game, ply);
+        if (existing) throw new Error("This move already has feedback. Review it in the marked-move queue.");
+      } else {
+        const record = getRecord(source.recordId);
+        if (!record || !record.actions[ply - 1] || record.actions[ply - 1].controller !== "computer" ||
+            JSON.stringify(Game.createGameState(record.actions.slice(0, ply)).actions) !== JSON.stringify(actions)) {
+          throw new Error("The source game has changed or is no longer available.");
+        }
+      }
+
+      const records = database.prepare("SELECT record_json FROM game_records").all().map(function (row) {
+        return JSON.parse(row.record_json);
+      }).filter(function (record) {
+        const sameSource = tuning
+          ? record.tuning && ["id", "candidate", "pair", "game"].every(function (key) {
+            return record.tuning[key] === tuning[key];
+          })
+          : !record.tuning && (record.originId || record.id) === source.originId;
+        return sameSource && record.actions.length >= ply &&
+          JSON.stringify(Game.createGameState(record.actions.slice(0, ply)).actions) === JSON.stringify(actions);
+      });
+      if (records.some(function (record) { return Feedback.getAssessment(record.actions[ply - 1].annotation); })) {
+        throw new Error("This move already has feedback. Review it in the marked-move queue.");
+      }
+      records.forEach(function (record) {
+        record.actions[ply - 1].annotation = Feedback.createAnnotation("questionable", "");
+        record.actions[ply - 1].annotatedAt = now;
+        saveRecord(record);
+      });
+      if (tuning) {
+        const decision = findTuningDecision(tuning, ply, actions);
+        database.prepare(`
+          INSERT INTO tuning_move_annotations
+            (job_id, candidate_index, pair_index, game_index, ply, actions_json, note,
+             assessment, updated_at, decision_json)
+          VALUES (?, ?, ?, ?, ?, ?, '', 'questionable', ?, ?)
+        `).run(tuning.id, tuning.candidate, tuning.pair, tuning.game, ply, JSON.stringify(actions), now,
+          decision ? JSON.stringify(decision) : null);
+      }
+      id = decisionId(tuning ? tuningOrigin(tuning) : ["game", source.originId], ply, actions);
+      const entry = find(id);
+      writeReview(entry, { assessment: "questionable", status: "reviewed",
+        alternative: preferred, explanation: "" }, now);
+      complete(id);
+    });
+    return get(id);
+  }
+
   function reopen(id) {
     const entry = find(id);
     writeReview(entry, {
@@ -335,7 +400,8 @@ function createFeedbackStore(dependencies) {
     });
   }
 
-  return { get: get, getAnalysisInput: getAnalysisInput, keepNewerMarks: keepNewerMarks, list: list, remove: remove, reopen: reopen, save: save };
+  return { acceptSuggestion: acceptSuggestion, get: get, getAnalysisInput: getAnalysisInput,
+    keepNewerMarks: keepNewerMarks, list: list, remove: remove, reopen: reopen, save: save };
 }
 
 module.exports = { createFeedbackStore: createFeedbackStore, hash: hash };

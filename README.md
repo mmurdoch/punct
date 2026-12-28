@@ -111,6 +111,14 @@ Saving a review also updates the mark in every saved copy of that game. It does 
 
 A move is counted once even if its game was copied by loading a full record. Copies loaded before this feature was added have no link to their original and are counted separately. Loading a compact game state treats every move as human, so use **Copy full record** when you want to review AI moves from a shared game.
 
+#### AI suggestions
+
+Use **Find moves to review** to scan saved games, completed tuning games, or both. Each batch checks up to 120 distinct positions, with at most three per game. It skips marked moves and positions already analyzed with the same Best AI; run another batch to find more. Older copies without a shared origin may still be counted as separate games. The scan considers recorded AI moves, not human moves, and excludes exported tuning records in favor of their saved tuning games.
+
+The server runs the batch in the background. It asks current Best AI for alternatives and compares different moves using the existing deeper analysis; suggestions its tactical checks prove losing are omitted. Progress and failures are shown on the dashboard. After a server restart, resume an interrupted batch; if Best AI has changed, start a new one instead. Suggestions made with an earlier Best AI remain visible but cannot be accepted. Each batch retains the model and AI code version used for its analysis.
+
+Open an AI suggestion to compare it with the recorded move. **Accept** saves a questionable mark and your preferred move; **Reject** dismisses the suggestion; **Skip** leaves it waiting. You can choose a different legal move before accepting. A suggestion never changes feedback until accepted, and acceptance refuses to overwrite an existing mark or a changed source game. The original game's moves and Best AI are not changed. Tactical proofs are distinguished from bounded search and score-only evidence, which may repeat the current model's biases.
+
 #### Analysis
 
 Each reviewed move with a preferred alternative is analyzed in the background, one at a time, including while tuning runs. It takes about a minute per move. Results stay hidden until the move is reviewed, and a changed alternative is analyzed again. Each analysis has three parts:

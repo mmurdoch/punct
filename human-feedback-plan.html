@@ -173,6 +173,7 @@
       <a href="#status">Status</a>
       <a href="#findings">Findings</a>
       <a href="#next">Next steps</a>
+      <a href="#suggestions">Suggestion mockups</a>
       <a href="#dashboard">Dashboard</a>
       <a href="#review">Review</a>
       <a href="#analysis">Analysis</a>
@@ -197,6 +198,7 @@
       <div class="kicker">Implementation status</div>
       <h2 id="status-title">Phases 1 to 3 are built</h2>
       <p class="copy">Open AI comparison, then Human feedback, to use them. Phases 4 and 5 have not been started. See <a href="#findings">what the first analyses found</a> and <a href="#next">what to do next</a>. The mockups below show the original design, so they differ from the app where listed here.</p>
+      <p class="copy" style="margin-top:12px"><b>Faster feedback is built.</b> Find suggestions from saved games and completed tuning games, then review them separately from marked moves. The <a href="#suggestions">mockups</a> illustrate the workflow; the app's layout and batch limits differ.</p>
       <h3 class="rule">Not possible as planned</h3>
       <ul class="copy notes">
         <li><b>Numbered games and tuning runs.</b> The mockups use names like "Tuning #18" and "Game #142". Saved games and runs have no such numbers, so the app shows when each one started, plus the candidate, pair and game.</li>
@@ -288,17 +290,113 @@
         </div>
       </article>
       <article class="phase">
-        <div><div class="kicker">Step 3</div><h3>Then train the ranking</h3></div>
+        <div><div class="kicker">Step 3</div><h3>Gather preferences, then train the ranking</h3><span class="pill">Collection built · training on hold</span></div>
         <div>
+          <p>Reduce the manual work by finding positions and proposing alternatives for review. See the <a href="#suggestions">screen mockups</a>.</p>
           <ul>
-            <li>Start Phase 4 at about 50 preferred moves, from more games and more than one tuning run. There are 15 now.</li>
-            <li>Leave out preferred moves that the analysis proves are losing.</li>
-            <li>Analyse the reviews again first, because the earlier steps may fix some of them.</li>
+            <li><b>Find positions.</b> Scan saved games and completed tuning games in batches of up to 120 positions, with at most three per game. Current Best AI proposes different moves; the source game and original decision are retained.</li>
+            <li><b>Compare alternatives.</b> Search each proposal and the recorded move more deeply. Omit suggestions proved to lose, show proven tactical differences first, distinguish proof from bounded search, and label score-only evidence as weak.</li>
+            <li><b>Make review quick.</b> Show the position, original move, suggested move and evidence together. Let the reviewer accept, reject or skip the suggestion; only an accepted alternative becomes a human preference. Keep manual alternatives available.</li>
+            <li><b>Keep the examples varied.</b> Limit examples per game and remove duplicate positions. Reviewers should seek both colours, stages, attacks and defences, more games and more than one tuning run; the <a href="#training">initial benchmark</a> aims for at least 20 games.</li>
+            <li><b>Prepare training.</b> Reanalyse existing reviews against the current AI, since earlier steps may have fixed some decisions, and leave out preferred moves proven to lose. Aim for about 50 confirmed preferences before Phase 4; this is a guide, not a hard minimum. The initial findings recorded 15.</li>
           </ul>
-          <p><b>Done when:</b> there are enough varied examples to train on some games and test on others.</p>
+          <p>Automatically generated tactical examples could also be explored separately, but must be labelled as such, not counted as human preferences. Search scores can repeat the current model's biases.</p>
+          <p><b>Done when:</b> there are enough varied, confirmed examples to train on some games and test on others; keep duplicate positions out of the held-out split.</p>
         </div>
       </article>
       <div class="note"><strong>Test every change in matches.</strong> Play colour-swapped pairs against the current Best AI. Step 1b was enabled despite inconclusive results; further validation is needed. Matching your preferred moves more often isn't enough to establish stronger play.</div>
+    </section>
+
+    <section id="suggestions" aria-labelledby="suggestions-title">
+      <div class="kicker">Faster feedback / Design mockups</div>
+      <h2 id="suggestions-title">Find suggestions, then review them</h2>
+      <p class="copy">The existing Human feedback dashboard and review board now support suggestions without a separate training screen. First choose games and find suggestions; then inspect each suggestion on the board. These mockups are static illustrations, not the live controls or results.</p>
+      <figure class="mock" aria-label="Proposed suggestion-finding dashboard">
+        <div class="row top"><span class="brand">PÜNCT</span><span class="link">Play　 Game history　 AI Player</span></div>
+        <div class="screen-title">AI comparison</div>
+        <div class="tabs"><span>Player tuning</span><span class="active">Human feedback</span></div>
+        <div class="card">
+          <div class="row"><h3>Find moves to review</h3><span class="pill">NEW · PROPOSED</span></div>
+          <p class="muted">Search saved games for decisions where another move may be worth considering.</p>
+          <div class="actions">
+            <span class="control">Source: All saved games ▾</span>
+            <span class="control">Include: Tuning games ▾</span>
+            <span class="control primary">Find suggestions</span>
+          </div>
+          <p class="muted">Prefer a mix of games, colours and stages. Duplicate positions are excluded.</p>
+          <div class="rule">
+            <div class="row"><b>Example batch complete</b><span class="pill">120 positions analysed</span></div>
+            <p class="muted">24 games scanned · 12 duplicate positions skipped · 14 suggestions ready</p>
+            <div class="track"><i style="width:100%"></i></div>
+            <p class="muted">The batch uses the current Best AI. Results are suggestions, not confirmed preferences.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="row"><h3>Review queue</h3><span class="muted">14 suggestions waiting</span></div>
+          <div class="actions">
+            <span class="control">Your marked moves</span><span class="control selected">AI suggestions　14</span>
+            <span class="control">All evidence ▾</span><span class="control">All games ▾</span>
+          </div>
+          <div class="scroll" role="region" aria-label="Example suggestions, scroll for all columns" tabindex="0">
+            <table>
+              <thead><tr><th>Source</th><th>Decision</th><th>Why review?</th><th>Evidence</th><th>Action</th></tr></thead>
+              <tbody>
+                <tr><td><b>Tuning run</b><small>Candidate 4 · Pair 2 · Game 1</small></td><td>○ White 13</td><td>Possible missed win</td><td><span class="pill">Forced win proved</span></td><td class="link">Review →</td></tr>
+                <tr><td><b>Saved game</b><small>Human vs Best AI</small></td><td>● Black 24</td><td>Current AI chooses differently</td><td><span class="pill amber">Scores only · weak</span></td><td class="link">Review →</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="muted">15 confirmed preferences · AI suggestions do not count until you accept one.</p>
+        </div>
+        <figcaption>Proposed dashboard additions · Start a batch, see its progress and open the suggestion queue.</figcaption>
+      </figure>
+
+      <figure class="mock" aria-label="Proposed suggested-move review">
+        <div class="row"><span class="link">← Human feedback</span><span class="muted">Suggestion 1 of 14</span></div>
+        <div class="screen-title">Review suggested move</div>
+        <div class="row"><span class="muted">Tuning run · Candidate 4 · Pair 2 · Game 1 · White 13</span><span class="pill">AI SUGGESTION</span></div>
+        <div class="review">
+          <div class="card">
+            <div class="row"><b>○ White　<span class="muted">vs</span>　● Black</b><span class="muted">Before move 13</span></div>
+            <div class="switch"><span>Before</span><span>AI move</span><span>Suggested move</span><span class="on">Compare</span></div>
+            <svg class="board" viewBox="0 0 400 260" role="img" aria-labelledby="suggested-board-title suggested-board-desc">
+              <title id="suggested-board-title">Schematic comparison of two moves</title>
+              <desc id="suggested-board-desc">A solid green outline marks the suggestion and a dashed amber outline marks the recorded AI move. They are alternatives, not moves played together.</desc>
+              <defs>
+                <pattern id="suggestion-grid" width="28" height="24" patternUnits="userSpaceOnUse">
+                  <path d="M0 0H28M0 0L14 24M28 0L14 24" fill="none" stroke="#698a70" stroke-width="1"/>
+                  <circle cx="14" cy="24" r="2" fill="#d4e0d0"/>
+                </pattern>
+              </defs>
+              <path d="M115 20H285L365 130L285 240H115L35 130Z" fill="url(#suggestion-grid)" stroke="#d4e0d0" stroke-width="2"/>
+              <path d="M116 94H164M218 70H266M250 166H298" stroke="#343936" stroke-width="14" stroke-linecap="round"/>
+              <path d="M99 143H147M163 190H211M246 118H294" stroke="#f5f0e6" stroke-width="14" stroke-linecap="round"/>
+              <rect x="143" y="106" width="76" height="28" rx="14" fill="#badac0" stroke="#204d35" stroke-width="3"/>
+              <path d="M157 120H205" stroke="#f5f0e6" stroke-width="14" stroke-linecap="round"/>
+              <rect x="182" y="155" width="76" height="28" rx="14" fill="#f3d9a8" stroke="#85521d" stroke-width="3" stroke-dasharray="6 4"/>
+              <path d="M196 169H244" stroke="#f5f0e6" stroke-width="14" stroke-linecap="round"/>
+            </svg>
+            <p class="legend"><i></i> Recorded AI move　 <i class="preferred"></i> Suggested move</p>
+            <p class="muted">Schematic board for illustration; the two moves are alternatives.</p>
+          </div>
+          <div class="card">
+            <div class="row"><h3>Why this suggestion?</h3><span class="pill">PROOF</span></div>
+            <p><b>Suggested move:</b> wins next turn against every legal reply.</p>
+            <p><b>Recorded move:</b> allows an immediate win for the opponent.</p>
+            <p class="muted">Illustrative tactical example. Score-only comparisons would be labelled weak evidence, not proof.</p>
+            <div class="rule"><b>Is the suggestion your preferred move?</b>
+              <p class="muted">Accepting records your preference and updates the mark, but never changes the game's moves or Best AI.</p>
+              <div class="actions"><span class="control primary">Accept &amp; next →</span><span class="control">Reject</span><span class="control">Skip</span></div>
+              <div class="actions"><span class="control">Choose my own move</span><span class="link">Open source game →</span></div>
+            </div>
+          </div>
+        </div>
+        <figcaption>Proposed review additions · Use the existing board to compare, decide or choose a different move.</figcaption>
+      </figure>
+      <div class="cols">
+        <p><b>Accept, reject or skip.</b> Accept saves a confirmed preference; reject removes the suggestion from the waiting queue without creating a preference; skip leaves it for later. Choosing your own move returns to the existing manual review controls.</p>
+        <p><b>Keep the evidence clear.</b> Store the source and analysis version with each suggestion. Show failed or unfinished batch work and allow it to be retried; reanalyse stale results before relying on them. A different move or an inconclusive search is not proof of an error.</p>
+      </div>
     </section>
 
     <section id="dashboard" aria-labelledby="dashboard-title">
@@ -680,7 +778,7 @@
         <div><div class="kicker">Phase 4</div><h3>Preference training</h3><span class="pill amber">On hold</span></div>
         <div>
           <ul>
-            <li><a href="#next">The smaller search changes are in place.</a> Collect and reanalyse more varied preferences before training.</li>
+            <li><a href="#next">The smaller search changes are in place.</a> Use position mining and quick review to collect and reanalyse more varied preferences before training.</li>
             <li>If ranking is a recurring problem, snapshot confirmed preference pairs and split by source game.</li>
             <li>Train a copy of the neural network using pairwise preferences. Record model versions, settings and seeds so the run can be reproduced.</li>
             <li>Compare baseline and candidate rankings on training and held-out examples. Allow inspection of individual decisions and model changes.</li>

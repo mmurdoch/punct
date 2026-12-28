@@ -16,6 +16,7 @@ const NeuralModelSource = require("./neural-model-source.js");
 const Feedback = require("./feedback.js");
 const { createFeedbackStore } = require("./feedback-store.js");
 const { createFeedbackAnalysis } = require("./feedback-analysis.js");
+const { createFeedbackSuggestions } = require("./feedback-suggestions.js");
 const { DatabaseSync } = require("node:sqlite");
 
 const ROOT = __dirname;
@@ -1851,11 +1852,16 @@ function readJson(request) {
 
 const feedbackStore = createFeedbackStore({
   database: database, getRecord: getGameRecord, saveRecord: saveGameRecord,
-  findTuningDecision: findTuningDecision, getCurrentModel: getBestAiModel
+  findTuningDecision: findTuningDecision, getCurrentModel: getBestAiModel, getTuningGame: getTuningGame
 });
 const feedbackAnalysis = createFeedbackAnalysis({
   database: database, store: feedbackStore, getCurrentModel: getBestAiModel,
   codeVersion: Tournament.PLAYERS["connection-neural-normalized-search-4-6-1000"].codeVersion
+});
+const feedbackSuggestions = createFeedbackSuggestions({
+  database: database, store: feedbackStore, getCurrentModel: getBestAiModel,
+  codeVersion: Tournament.PLAYERS["connection-neural-normalized-search-4-6-1000"].codeVersion,
+  startAnalysis: feedbackAnalysis.start
 });
 
 async function handleFeedback(request, response, pathname) {
@@ -1904,6 +1910,30 @@ async function handleFeedback(request, response, pathname) {
 
 async function handleApi(request, response, url) {
   const pathname = url.pathname;
+  if (pathname === "/api/suggestions" || pathname.startsWith("/api/suggestions/")) {
+    const parts = pathname.slice("/api/suggestions".length).split("/").filter(Boolean).map(decodeURIComponent);
+    try {
+      if (request.method === "GET" && !parts.length) {
+        sendJson(response, 200, feedbackSuggestions.list());
+      } else if (request.method === "POST" && !parts.length) {
+        const body = await readJson(request);
+        sendJson(response, 202, feedbackSuggestions.start(body.source));
+      } else if (request.method === "POST" && parts.length === 1 && parts[0] === "resume") {
+        sendJson(response, 202, feedbackSuggestions.resume());
+      } else if (request.method === "GET" && parts.length === 1) {
+        sendJson(response, 200, feedbackSuggestions.detail(parts[0]));
+      } else if (request.method === "POST" && parts.length === 2 && parts[1] === "decision") {
+        const body = await readJson(request);
+        sendJson(response, 200, feedbackSuggestions.decide(parts[0], body.decision, body.alternative));
+      } else {
+        sendJson(response, 404, { error: "API endpoint not found." });
+      }
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      sendJson(response, 404, { error: error.message });
+    }
+    return;
+  }
   if (pathname === "/api/feedback" || pathname.startsWith("/api/feedback/")) {
     try {
       await handleFeedback(request, response, pathname);

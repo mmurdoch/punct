@@ -99,6 +99,53 @@
         <p class="feedback-note">50 preferred moves is a suggested starting point, not a minimum.</p>
       </section>
 
+      <section class="comparison-panel" aria-labelledby="suggestions-title">
+        <h2 id="suggestions-title">Find moves to review</h2>
+        <p class="feedback-copy">Search saved games for AI decisions where another move may be worth considering. Suggestions are not preferences until you accept them.</p>
+        <div class="feedback-filters">
+          <label><span class="field-label">Game source</span>
+            <select class="select-input" id="suggestions-source">
+              <option value="all">Saved games and tuning games</option>
+              <option value="games">Saved games only</option>
+              <option value="tuning">Tuning games only</option>
+            </select>
+          </label>
+          <button class="button button-primary" id="suggestions-start" type="button">Find suggestions</button>
+          <button class="button button-quiet" id="suggestions-resume" type="button" hidden>Resume interrupted batch</button>
+        </div>
+        <p class="feedback-note">Up to 120 positions per batch, at most three per game. Each analysis can take several minutes.</p>
+        <progress id="suggestions-progress" max="1" value="0" hidden></progress>
+        <p class="feedback-status" id="suggestions-status" role="status">Loading suggestions…</p>
+      </section>
+
+      <section class="comparison-panel" aria-labelledby="suggestions-queue-title">
+        <div class="feedback-queue-heading">
+          <h2 id="suggestions-queue-title">AI suggestions</h2>
+          <span id="suggestions-count"></span>
+        </div>
+        <p class="feedback-copy">Review these separately from your marked moves. Search scores are weak evidence, not proof.</p>
+        <div class="feedback-filters">
+          <label><span class="field-label">Evidence</span>
+            <select class="select-input" id="suggestions-filter-evidence">
+              <option value="">All evidence</option>
+              <option value="proven">Tactical proof</option>
+              <option value="search">Bounded search</option>
+              <option value="evaluation">Scores only</option>
+            </select>
+          </label>
+          <label><span class="field-label">Game</span>
+            <select class="select-input" id="suggestions-filter-game"><option value="">All games</option></select>
+          </label>
+        </div>
+        <div class="feedback-table-wrap" id="suggestions-table-wrap" tabindex="0" role="region" aria-label="AI suggestions" hidden>
+          <table class="feedback-table">
+            <thead><tr><th>Game</th><th>Move</th><th>Evidence</th><th>Status</th><th><span class="visually-hidden">Action</span></th></tr></thead>
+            <tbody id="suggestions-rows"></tbody>
+          </table>
+        </div>
+        <p class="feedback-empty" id="suggestions-empty">No suggestions waiting for review.</p>
+      </section>
+
       <section class="comparison-panel" aria-labelledby="feedback-queue-title">
         <div class="feedback-queue-heading">
           <h2 id="feedback-queue-title">Review queue</h2>

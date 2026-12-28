@@ -7,11 +7,15 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
+const { Worker } = require("node:worker_threads");
 const test = require("node:test");
 const Game = require("../game.js");
 const Feedback = require("../feedback.js");
 const Shared = require("../computer-players/shared.js");
 const LosingGame = require("./fixtures/losing-game.js");
+const ForcingGames = require("./fixtures/forcing-games.js");
+const { hash } = require("../feedback-store.js");
+const BestAi = require("../computer-players/ai.js");
 
 const PLACEMENTS = [
   { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
@@ -55,6 +59,7 @@ async function createServer(context, prepare) {
     database.close();
   }
   const server = {
+    databasePath: databasePath,
     start: async function () {
       await stop();
       child = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
@@ -164,6 +169,139 @@ test("reviews update every copy of a mark, survive restarts, and resist stale ga
   assert.equal((await server.request("GET", route)).status, 404);
 });
 
+test("suggestions require explicit acceptance and never overwrite existing feedback", {
+  timeout: 60000
+}, async function (context) {
+  const server = await createServer(context);
+  const original = gameRecord("suggestion-original");
+  const copy = gameRecord("suggestion-copy", { originId: original.id });
+  for (const record of [original, copy]) await server.request("POST", "/records", { record: record });
+  const model = (await server.request("GET", "/best-ai-model")).body.model;
+  const aiKey = hash([model, BestAi.codeVersion]).slice(0, 16);
+  const source = { recordId: original.id, originId: original.id, actions: PLACEMENTS };
+  const game = { key: "game:" + original.id, type: "game", recordId: original.id,
+    startedAt: original.startedAt, description: "Human vs AI" };
+  const comparison = { verdict: { favors: "preferred", basis: "proven" },
+    played: { tactics: { result: "loses" }, scores: [], line: [] },
+    alternative: { tactics: { result: "forced-win" }, scores: [], line: [] } };
+  const db = new DatabaseSync(server.databasePath);
+  const insertBatch = db.prepare(`INSERT INTO suggestion_batches
+    (id, ai_key, model_json, source, status, games, duplicates, unreadable, created_at)
+    VALUES (?, ?, ?, 'games', 'complete', 1, 0, 0, ?)`);
+  const insertTask = db.prepare(`INSERT INTO suggestion_tasks
+    (id, batch_id, source_json, game_json, status, result_json) VALUES (?, ?, ?, ?, 'ready', ?)`);
+  insertBatch.run("current", aiKey, JSON.stringify(model), original.startedAt);
+  insertBatch.run("old", "old-model", JSON.stringify(model), original.startedAt);
+  for (const [id, batch] of [["first", "current"], ["duplicate", "current"], ["stale", "old"]]) {
+    insertTask.run(id, batch, JSON.stringify(source), JSON.stringify(game),
+      JSON.stringify({ alternative: LEGAL_ALTERNATIVE, comparison: comparison }));
+  }
+  db.close();
+  assert.equal((await server.items()).items.length, 0);
+  assert.equal((await server.request("GET", "/suggestions")).body.items.length, 3);
+  assert.equal((await server.request("GET", "/suggestions/stale")).body.outdated, true);
+  assert.equal((await server.request("POST", "/suggestions/stale/decision",
+    { decision: "accept", alternative: LEGAL_ALTERNATIVE })).status, 400);
+  assert.equal((await server.request("POST", "/suggestions/first/decision", { decision: "accept" })).status, 400);
+  assert.equal((await server.request("POST", "/suggestions/first/decision", {
+    decision: "accept", alternative: PLACEMENTS[3]
+  })).status, 400);
+  assert.equal((await server.items()).items.length, 0, "failed acceptance cannot create a mark");
+  const accepted = await server.request("POST", "/suggestions/first/decision",
+    { decision: "accept", alternative: LEGAL_ALTERNATIVE });
+  assert.equal(accepted.status, 200);
+  const detail = (await server.request("GET", "/feedback/" + accepted.body.reviewId)).body;
+  assert.deepEqual(detail.alternative, LEGAL_ALTERNATIVE);
+  assert.equal(detail.item.status, "reviewed");
+  assert.equal((await server.request("POST", "/suggestions/duplicate/decision",
+    { decision: "accept", alternative: LEGAL_ALTERNATIVE })).status, 400);
+  for (const recordId of [original.id, copy.id]) {
+    const record = (await server.request("GET", "/records/" + recordId)).body;
+    assert.deepEqual(record.actions[3].annotation, { questionable: true, note: "" });
+    assert.deepEqual(Game.createGameState(record.actions).actions, PLACEMENTS);
+  }
+  assert.equal((await server.request("POST", "/suggestions/duplicate/decision", { decision: "reject" })).status, 200);
+  assert.equal((await server.request("POST", "/suggestions/stale/decision", { decision: "reject" })).status, 200);
+  await server.start();
+  assert.equal((await server.request("GET", "/suggestions")).body.items.length, 0);
+  assert.deepEqual((await server.request("GET", "/feedback/" + accepted.body.reviewId)).body.alternative,
+    LEGAL_ALTERNATIVE);
+});
+
+test("suggestion batches report empty and interrupted work without creating feedback", {
+  timeout: 60000
+}, async function (context) {
+  const server = await createServer(context);
+  assert.equal((await server.request("POST", "/suggestions", { source: "invalid" })).status, 400);
+  const empty = await server.request("POST", "/suggestions", { source: "games" });
+  assert.equal(empty.body.status, "complete");
+  assert.equal(empty.body.total, 0);
+  await server.request("POST", "/records", { record: gameRecord("batch-source") });
+  const started = await server.request("POST", "/suggestions", { source: "games" });
+  assert.equal(started.status, 202);
+  assert.equal(started.body.total, 2);
+  assert.equal((await server.items()).items.length, 0);
+  await server.start();
+  const interrupted = (await server.request("GET", "/suggestions")).body.batch;
+  assert.equal(interrupted.status, "interrupted");
+  assert.equal((await server.request("POST", "/suggestions", { source: "games" })).status, 400);
+  assert.equal((await server.request("POST", "/suggestions/resume", {})).status, 202);
+});
+
+test("later suggestion batches skip previously analyzed positions and find other moves", {
+  timeout: 60000
+}, async function (context) {
+  const server = await createServer(context);
+  const record = gameRecord("second-batch");
+  await server.request("POST", "/records", { record: record });
+  const model = (await server.request("GET", "/best-ai-model")).body.model;
+  const aiKey = hash([model, BestAi.codeVersion]).slice(0, 16);
+  const position = Game.loadGameState(Game.createGameState(PLACEMENTS.slice(0, 1)));
+  const positionKey = hash([position.turn, Feedback.describePosition(position)]);
+  const taskId = hash([positionKey, aiKey]);
+  const db = new DatabaseSync(server.databasePath);
+  db.prepare(`INSERT INTO suggestion_batches
+    (id, ai_key, model_json, source, status, games, duplicates, unreadable, created_at)
+    VALUES ('prior', ?, ?, 'games', 'complete', 1, 0, 0, ?)`)
+    .run(aiKey, JSON.stringify(model), record.startedAt);
+  db.prepare(`INSERT INTO suggestion_tasks (id, batch_id, source_json, game_json, status)
+    VALUES (?, 'prior', '{}', '{}', 'no-change')`).run(taskId);
+  db.close();
+  const next = await server.request("POST", "/suggestions", { source: "games" });
+  assert.equal(next.body.total, 1);
+  assert.equal(next.body.duplicates, 1);
+  assert.equal((await server.items()).items.length, 0);
+});
+
+test("suggestion worker finds a forced win and excludes a proven losing alternative", {
+  timeout: 240000
+}, async function () {
+  async function suggest(before, played) {
+    const worker = new Worker(path.join(__dirname, "..", "feedback-suggestion-worker.js"), {
+      workerData: { before: before, played: played, model: BestAi.getModel() }
+    });
+    const [message] = await once(worker, "message");
+    assert.equal(message.error, undefined);
+    return message.result;
+  }
+  const position = Game.loadGameState(Game.createGameState(ForcingGames.FORCED_WIN));
+  const played = Shared.generateCandidates(position, position.turn, null, true).find(function (action) {
+    try {
+      Feedback.validateAlternative(position, action, ForcingGames.WINNING_MOVE);
+      return true;
+    } catch (error) {
+      return false;
+    }
+  });
+  assert.ok(played);
+  const winning = await suggest(ForcingGames.FORCED_WIN, Feedback.toAction(played));
+  assert.ok(winning);
+  assert.equal(winning.comparison.alternative.tactics.result, "forced-win");
+  assert.equal(winning.comparison.verdict.favors, "preferred");
+  const losing = await suggest(LosingGame.ACTIONS.slice(0, -1), LosingGame.ACTIONS.at(-1));
+  assert.equal(losing, null);
+});
+
 test("reviewed moves are analyzed in the background, and results follow the preferred move", {
   timeout: 240000
 }, async function (context) {
@@ -262,6 +400,44 @@ test("tuning marks saved before reviews existed keep their decision and can be r
   const stored = (await server.request("GET", "/tuning/run/candidates")).body.candidates[0];
   assert.deepEqual(stored, candidate);
   assert.equal((await server.request("POST", "/feedback/" + items[0].id + "/reopen")).body.item.status, "needs-review");
+});
+
+test("accepting a tuning suggestion saves one review and updates exported copies", {
+  timeout: 60000
+}, async function (context) {
+  const candidate = { index: 0, gameMoves: [{ pairIndex: 0, gameIndex: 0, moves: 4, status: "finished",
+    gameState: Game.createGameState(PLACEMENTS) }] };
+  const server = await createServer(context);
+  const tuning = { id: "suggestion-run", candidate: 0, pair: 0, game: 0 };
+  const exported = gameRecord("suggestion-export", { mode: "ai-ai", tuning: tuning });
+  await server.request("POST", "/records", { record: exported });
+  const model = (await server.request("GET", "/best-ai-model")).body.model;
+  const db = new DatabaseSync(server.databasePath);
+  db.prepare("INSERT INTO tuning_jobs VALUES (?, ?, ?, 'completed', '{}', '{}', NULL, NULL)")
+    .run(tuning.id, exported.startedAt, exported.startedAt);
+  db.prepare("INSERT INTO tuning_candidates VALUES (?, 0, ?)").run(tuning.id, JSON.stringify(candidate));
+  db.prepare(`INSERT INTO suggestion_batches
+    (id, ai_key, model_json, source, status, games, duplicates, unreadable, created_at)
+    VALUES ('tuning-batch', ?, ?, 'tuning', 'complete', 1, 0, 0, ?)`)
+    .run(hash([model, BestAi.codeVersion]).slice(0, 16), JSON.stringify(model), exported.startedAt);
+  db.prepare(`INSERT INTO suggestion_tasks
+    (id, batch_id, source_json, game_json, status, result_json) VALUES ('tuning-move', 'tuning-batch', ?, ?, 'ready', ?)`)
+    .run(JSON.stringify({ tuning: tuning, actions: PLACEMENTS }),
+      JSON.stringify({ key: "tuning:suggestion-run:0:0:0", type: "tuning", startedAt: exported.startedAt,
+        candidate: 0, pair: 0, game: 0 }),
+      JSON.stringify({ alternative: LEGAL_ALTERNATIVE,
+        comparison: { verdict: { favors: "preferred", basis: "proven" }, alternative: { tactics: {} } } }));
+  db.close();
+  const accepted = await server.request("POST", "/suggestions/tuning-move/decision",
+    { decision: "accept", alternative: LEGAL_ALTERNATIVE });
+  assert.equal(accepted.status, 200);
+  const marks = (await server.request("GET",
+    "/tuning/suggestion-run/annotations?candidate=0&pair=0&game=0")).body.annotations;
+  assert.equal(marks.length, 1);
+  assert.deepEqual(marks[0].annotation, { questionable: true, note: "" });
+  assert.deepEqual((await server.request("GET", "/records/" + exported.id)).body.actions[3].annotation,
+    { questionable: true, note: "" });
+  assert.equal((await server.items()).items.length, 1);
 });
 
 test("stages change at 12 and 24 placed pieces", function () {
