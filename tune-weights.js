@@ -379,7 +379,7 @@ function runParallelTournament(options, workerCount) {
             gameIndex: gameIndex,
             seed: (options.seed + pairIndex) >>> 0,
             maxPlies: options.maxPlies,
-            reportMoves: true,
+            reportMoves: options.reportMoves !== false,
             inProgressGames: (options.inProgressGames || []).filter(function (entry) {
               return entry.pairIndex === pairIndex && entry.gameIndex === gameIndex;
             }).map(function (entry) {
@@ -823,5 +823,6 @@ module.exports = {
   createNeuralCandidateGenerator: createNeuralCandidateGenerator,
   scoreMatches: scoreMatches,
   candidateHasLostTooManyGames: candidateHasLostTooManyGames,
+  runParallelTournament: runParallelTournament,
   tune: tune
 };

@@ -6,6 +6,7 @@ const Game = require("../game.js");
 const AI = require("../computer-players/ai.js");
 const Rust = require("../prototypes/rust-forcing/player.js");
 const Tournament = require("../tournament.js");
+const Tuner = require("../tune-weights.js");
 const Experiment = require("../prototypes/rust-forcing/compare-root-moves.js");
 
 test("experimental full root ranking includes all legal candidates and leaves defaults sampled", function () {
@@ -106,6 +107,69 @@ test("the match runner plays both real variants and excludes unfinished pairs", 
   assert.equal(report.candidate.decisions, 1);
   assert.equal(report.baseline.timedDecisions, 1);
   assert.equal(report.candidate.timedDecisions, 1);
+});
+
+test("parallel games preserve seed order, colours and seeded actions", { timeout: 120000 }, async function () {
+  const base = "connection-neural-normalized-search-4-6-1000-tuning-";
+  const model = AI.getModel();
+  const options = {
+    championId: base + "baseline", challengerId: base + "candidate",
+    championOptions: { model: model },
+    challengerOptions: { model: model, experimentalRootAll: true,
+      experimentalRootWidth: 8, experimentalNodeLimit: 1 },
+    pairs: 2, seed: 3, maxPlies: 1, onMatch: function () {}
+  };
+  const serial = await Experiment.runTournament(options, 1);
+  const parallel = await Experiment.runTournament(options, 2);
+  function moves(result) {
+    return result.matches.map(function (match) {
+      return {
+        seed: match.seed, championColor: match.championColor, status: match.status,
+        actions: match.actions.map(function (action) {
+          return { type: action.type, pieceId: action.pieceId, anchor: action.anchor,
+            orientation: action.orientation };
+        })
+      };
+    });
+  }
+  assert.deepEqual(moves(parallel), moves(serial));
+  assert.deepEqual(parallel.matches.map(function (match) { return match.seed; }), [3, 3, 4, 4]);
+  assert.equal(parallel.summary.interrupted, 4);
+});
+
+test("parallel match runner validates workers and rejects incomplete worker results", async function (context) {
+  context.mock.method(globalThis, "fetch", async function () {
+    return { ok: true, json: async function () { return { model: AI.getModel() }; } };
+  });
+  context.mock.method(console, "error", function () {});
+  context.mock.method(Tuner, "runParallelTournament", async function (options, workers) {
+    assert.equal(workers, 2);
+    assert.equal(options.reportMoves, false);
+    return { cancelled: false, matches: [] };
+  });
+  await assert.rejects(Experiment.matches(["8", "1", "3", "1000", "http://127.0.0.1:4173", "2"]),
+    /did not return every game/);
+  await assert.rejects(Experiment.matches(["8", "1", "3", "1000", "http://127.0.0.1:4173", "0"]),
+    /Workers must be/);
+});
+
+test("parallel match reports retain paired results and worker timing", { timeout: 60000 }, async function (context) {
+  const runParallel = Tuner.runParallelTournament;
+  context.mock.method(globalThis, "fetch", async function () {
+    return { ok: true, json: async function () { return { model: AI.getModel() }; } };
+  });
+  context.mock.method(console, "error", function () {});
+  context.mock.method(Tuner, "runParallelTournament", function (options, workers) {
+    return runParallel(Object.assign({}, options, { maxPlies: 1 }), workers);
+  });
+  const report = await Experiment.matches(["8", "1", "3", "1", "http://127.0.0.1:4173", "2"]);
+  assert.equal(report.workers, 2);
+  assert.ok(report.wallTimeMs > 0);
+  assert.equal(report.games.length, 2);
+  assert.equal(report.summary.interrupted, 2);
+  assert.equal(report.sequentialComparison.excludedPairs, 1);
+  assert.equal(report.baseline.decisions, 1);
+  assert.equal(report.candidate.decisions, 1);
 });
 
 test("review report handles interchangeable pieces and tactical shortcuts", async function (context) {

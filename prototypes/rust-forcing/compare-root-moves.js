@@ -7,11 +7,13 @@ const AI = require("../../computer-players/ai.js");
 const Neural = require("../../computer-players/neural.js");
 const Rust = require("./player.js");
 const Tournament = require("../../tournament.js");
+const Tuner = require("../../tune-weights.js");
 
 const base = "connection-neural-normalized-search-4-6-1000-tuning-";
 const widths = [4, 8, 10];
 const usage = "Usage: node prototypes\\rust-forcing\\compare-root-moves.js " +
-  "matches [width] [pairs] [seed] [candidate-nodes] [server-url] | reviews [seed] [server-url]";
+  "matches [width] [pairs] [seed] [candidate-nodes] [server-url] [workers] | " +
+  "benchmark [width] [seed] [candidate-nodes] [server-url] | reviews [seed] [server-url]";
 
 function integer(value, fallback, name, maximum, minimum) {
   const result = value === undefined ? fallback : Number(value);
@@ -66,16 +68,17 @@ function metrics(matches, playerId) {
 }
 
 async function matches(args) {
-  if (args.length > 5) throw new Error(usage);
+  if (args.length > 6) throw new Error(usage);
   const width = integer(args[0], 4, "Width", 700, 1);
   const pairs = integer(args[1], 20, "Pairs", Tournament.MAX_PAIRS, 1);
   const seed = integer(args[2], 1, "Seed", 4294967295, 0);
   const nodes = integer(args[3], 1000, "Candidate nodes", 100000, 1);
   const server = args[4] || "http://127.0.0.1:4173";
+  const workers = integer(args[5], 1, "Workers", 50, 1);
   const loaded = await loadModel(server);
   console.error("Running " + pairs + " colour-swapped pairs; full root ranking, width " + width +
-    ", candidate node limit " + nodes + ".");
-  const result = await Tournament.run({
+    ", candidate node limit " + nodes + ", workers " + workers + ".");
+  const options = {
     championId: base + "baseline", challengerId: base + "candidate",
     pairs: pairs, seed: seed,
     championOptions: { model: loaded.model },
@@ -87,7 +90,10 @@ async function matches(args) {
             match.winnerId === base + "candidate" ? "candidate win" : "draw") +
         ", " + match.plies + " plies");
     }
-  });
+  };
+  const started = performance.now();
+  const result = await runTournament(options, workers);
+  const wallTimeMs = performance.now() - started;
   const scores = [];
   let excludedPairs = 0;
   for (let index = 0; index < result.matches.length; index += 2) {
@@ -99,6 +105,7 @@ async function matches(args) {
   return {
     experiment: "full-root-ranking", experimentVersion: 1, width: width, pairs: pairs, seed: seed,
     baselineNodes: 1000, candidateNodes: nodes, modelSource: server,
+    workers: workers, wallTimeMs: wallTimeMs,
     aiCodeVersion: AI.codeVersion, engineVersion: Tournament.ENGINE_VERSION,
     modelSha256: loaded.modelSha256, model: loaded.model,
     summary: result.summary,
@@ -113,6 +120,63 @@ async function matches(args) {
         interruptedReason: match.interruptedReason, winnerId: match.winnerId,
         winnerColor: match.winnerColor, plies: match.plies };
     })
+  };
+}
+
+async function runTournament(options, workers) {
+  if (workers === 1) return Tournament.run(options);
+  const inputs = Object.assign({
+    isCancelled: function () { return false; },
+    onMove: function () {},
+    onGameStart: function () {},
+    reportMoves: false
+  }, options);
+  const result = await Tuner.runParallelTournament(inputs, workers);
+  if (result.cancelled || result.matches.length !== options.pairs * 2) {
+    throw new Error("Parallel tournament did not return every game.");
+  }
+  return {
+    matches: result.matches, championId: options.championId, challengerId: options.challengerId,
+    summary: Tournament.summarize(result.matches, options.championId, options.challengerId)
+  };
+}
+
+async function benchmark(args) {
+  if (args.length > 4) throw new Error(usage);
+  const width = integer(args[0], 8, "Width", 700, 1);
+  const seed = integer(args[1], 10001, "Seed", 4294967295, 0);
+  const nodes = integer(args[2], 1000, "Candidate nodes", 100000, 1);
+  const server = args[3] || "http://127.0.0.1:4173";
+  const loaded = await loadModel(server);
+  const workerCounts = [1, 2, 4, 6, 8, 12];
+  const results = [];
+  for (const workers of workerCounts) {
+    console.error("Benchmarking " + workers + " workers (12 games, up to 8 plies each)...");
+    const started = performance.now();
+    const result = await runTournament({
+      championId: base + "baseline", challengerId: base + "candidate",
+      pairs: 6, seed: seed, maxPlies: 8,
+      championOptions: { model: loaded.model },
+      challengerOptions: candidate(width, nodes, loaded.model),
+      onMatch: function () {}
+    }, workers);
+    const wallTimeMs = performance.now() - started;
+    if (result.matches.some(function (match) {
+      return match.status !== "completed" && match.interruptedReason !== "ply-limit";
+    })) throw new Error("Benchmark game ended unexpectedly.");
+    results.push({ workers: workers, wallTimeMs: wallTimeMs,
+      plies: result.matches.reduce(function (sum, match) { return sum + match.plies; }, 0),
+      pliesPerSecond: result.matches.reduce(function (sum, match) { return sum + match.plies; }, 0) /
+        (wallTimeMs / 1000) });
+  }
+  const best = results.reduce(function (left, right) {
+    return right.pliesPerSecond > left.pliesPerSecond ? right : left;
+  });
+  return {
+    experiment: "root-ranking-worker-benchmark", width: width, seed: seed, candidateNodes: nodes,
+    modelSha256: loaded.modelSha256, aiCodeVersion: AI.codeVersion,
+    pairs: 6, maxPlies: 8, results: results, fastestWorkers: best.workers,
+    note: "Short opening games; real throughput can differ with longer games, CPU load and thermal throttling."
   };
 }
 
@@ -210,6 +274,7 @@ async function reviews(args) {
 
 async function run(args) {
   if (args[0] === "matches") return matches(args.slice(1));
+  if (args[0] === "benchmark") return benchmark(args.slice(1));
   if (args[0] === "reviews") return reviews(args.slice(1));
   throw new Error(usage);
 }
@@ -224,4 +289,5 @@ if (require.main === module) {
   });
 }
 
-module.exports = { run: run, matches: matches, reviews: reviews, reviewRun: reviewRun, metrics: metrics };
+module.exports = { run: run, runTournament: runTournament, matches: matches, benchmark: benchmark, reviews: reviews,
+  reviewRun: reviewRun, metrics: metrics };
