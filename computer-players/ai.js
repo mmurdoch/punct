@@ -249,9 +249,16 @@
 
   function getSearchParameters(options) {
     options = options || {};
+    for (const [name, maximum] of [["experimentalRootWidth", 700], ["experimentalNodeLimit", 100000]]) {
+      if (options[name] !== undefined &&
+          (!Number.isInteger(options[name]) || options[name] < 1 || options[name] > maximum)) {
+        throw new Error(name + " must be an integer from 1 to " + maximum + ".");
+      }
+    }
     return {
-      rootWidth: 4, searchWidth: options.searchWidth === undefined ? 2 : options.searchWidth,
-      searchDepth: 6, nodeLimit: 1000,
+      rootWidth: options.experimentalRootWidth === undefined ? 4 : options.experimentalRootWidth,
+      searchWidth: options.searchWidth === undefined ? 2 : options.searchWidth,
+      searchDepth: 6, nodeLimit: options.experimentalNodeLimit === undefined ? 1000 : options.experimentalNodeLimit,
       timeBudgetMs: options.timeBudgetMs === undefined ? 1500 : options.timeBudgetMs,
       nodeBudgetOnly: true, checkImmediateWins: true, checkImmediateDefenses: true,
       checkForcingThreats: true, forcedWinLimit: 64, heuristicWidth: 24,

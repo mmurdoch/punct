@@ -276,12 +276,13 @@
         </div>
       </article>
       <article class="phase">
-        <div><div class="kicker">Step 2</div><h3>Consider more moves</h3></div>
+        <div><div class="kicker">Step 2</div><h3>Consider more moves</h3><span class="pill">Experiment ready · results pending</span></div>
         <div>
           <ul>
             <li>Rank every legal move instead of a sample of 700, and search more than the top four. Test these together, because neither helps much alone.</li>
             <li>Compare several shortlist lengths. A top ten would have included 5 of the original 17 preferred moves, against 1 for a top four.</li>
             <li>Watch the thinking time. A longer shortlist leaves less of the search budget for each move.</li>
+            <li>Use the opt-in <code>compare-root-moves.js</code> runner to compare reviewed positions and colour-swapped matches at widths 4, 8 and 10. The README has commands and explains equal-node and approximate equal-time comparisons. Best AI is unchanged.</li>
           </ul>
           <p><b>Done when:</b> matches show whether considering more moves makes the AI stronger, and at what cost in time.</p>
         </div>

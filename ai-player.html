@@ -133,6 +133,7 @@
         <p><strong>Player tuning.</strong> AI comparison tests temporary mutations of this player's model using the same search settings and strategy rules. Tuning does not change the rules' weights. A candidate scoring above 50% against the current tuning baseline automatically becomes Best AI's model and the baseline for later candidates. Tuning can be paused and resumed, including after a server restart. Candidates are not separate playable players. This is not independent validation.</p>
         <p><strong>Rust acceleration.</strong> Gameplay and tuning use Rust compiled to WebAssembly for move generation, tactical checks, neural evaluation and search. JavaScript coordinates the decision and remains the reference implementation used for comparison.</p>
         <p><strong>Defense validation.</strong> The faster defensive check is enabled despite inconclusive match results: 20 colour-swapped pairs all tied, and each version allowed 13 detected forced wins. The comparison does not establish which version is stronger.</p>
+        <p><strong>Root-move experiment.</strong> An opt-in command-line comparison can rank every legal first move and search a wider shortlist. It does not change this player; see the instructions in the README.</p>
         <p><strong>About the model.</strong> Gameplay and the Neural network page use the same Best AI model. Updates apply to subsequent computer moves; a search already in progress uses the model it started with. “Best” is a name, not a guarantee of playing strength.</p>
       </div>
     </section>

@@ -270,9 +270,9 @@ function initialize(bytes) {
   engine();
 }
 
-function rankActions(state, actor, perspective, weights, random, includeFeatures) {
+function rankActions(state, actor, perspective, weights, random, includeFeatures, includeAll) {
   random = random || Math.random;
-  const candidates = Shared.generateCandidates(state, actor, random);
+  const candidates = Shared.generateCandidates(state, actor, random, includeAll);
   if (state.turn !== actor || !candidates.length) return [];
 
   const pieceIds = new Map();
@@ -600,6 +600,9 @@ function chooseAction(state, player, options) {
       typeof options.experimentalFastForcingThreats !== "boolean") {
     throw new Error("experimentalFastForcingThreats must be a boolean.");
   }
+  if (options.experimentalRootAll !== undefined && typeof options.experimentalRootAll !== "boolean") {
+    throw new Error("experimentalRootAll must be a boolean.");
+  }
   active = true;
   const originalRank = Shared.rankActions;
   const originalForcing = Shared.analyzeForcingWinningAction;
@@ -611,7 +614,10 @@ function chooseAction(state, player, options) {
   const predictors = new Map();
   let searchBackend;
   try {
-    Shared.rankActions = rankActions;
+    Shared.rankActions = function (position, actor, perspective, weights, random, includeFeatures) {
+      return rankActions(position, actor, perspective, weights, random, includeFeatures,
+        options.experimentalRootAll === true && position === state);
+    };
     Shared.generateCandidates = generateCandidates;
     Shared.findImmediateWinningAction = findImmediateWinningAction;
     Shared.hasUnavoidableImmediateWin = hasUnavoidableImmediateWin;
