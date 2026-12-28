@@ -29,7 +29,7 @@ async function compare(args) {
     challengerId: base + "candidate",
     pairs: pairs,
     seed: seed,
-    championOptions: { model: model },
+    championOptions: { model: model, experimentalFastForcingThreats: false },
     challengerOptions: { model: model, experimentalFastForcingThreats: true },
     onMatch: function (match, count, total) {
       const outcome = match.status !== "completed" ? match.interruptedReason :

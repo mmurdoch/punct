@@ -166,7 +166,7 @@ test("each decision records the model fetched for that search", async function (
   assert.equal(wasmLoads, 1);
 });
 
-test("the browser Rust search matches the JavaScript reference with an updated model", async function () {
+test("the browser Rust search matches the Node Rust player with an updated model", async function () {
   const model = structuredClone(bestModel);
   model.hiddenWeights[0][7] = -175.17;
   const worker = createWorker(async function () {
@@ -176,7 +176,7 @@ test("the browser Rust search matches the JavaScript reference with an updated m
   const state = worker.context.PunctGame.createInitialState();
   const random = require("../tournament.js").createRandom(123);
   let summary;
-  const reference = require("../computer-players/ai.js").chooseAction(state, "white", {
+  const reference = require("../prototypes/rust-forcing/player.js").chooseAction(state, "white", {
     model: model, random: random, onDecision: function (value) { summary = value; }
   });
   await worker.context.onmessage({ data: { state: state, player: "white" } });
@@ -184,6 +184,55 @@ test("the browser Rust search matches the JavaScript reference with an updated m
   assert.deepEqual(JSON.parse(JSON.stringify(worker.messages[0].action)), reference);
   assert.deepEqual(JSON.parse(JSON.stringify(worker.messages[0].decision.summary)), summary);
   assert.equal(worker.messages[0].decision.random.after, random.getState());
+});
+
+test("promoted Best AI decisions replay in Node and the browser worker", async function () {
+  const Game = require("../game.js");
+  const BestAi = require("../computer-players/ai.js");
+  const Rust = require("../prototypes/rust-forcing/player.js");
+  const before = require("./fixtures/forcing-games.js").FORCED_WIN.slice(0, 28);
+  const state = Game.loadGameState(Game.createGameState(before));
+  const random = require("../tournament.js").createRandom(1);
+  let summary;
+  const action = Rust.chooseAction(state, state.turn, {
+    model: bestModel, random: random, onDecision: function (value) { summary = value; }
+  });
+  assert.equal(summary.forcingThreat.status, "confirmed");
+  const input = {
+    before: before, played: action,
+    decision: {
+      playerId: BestAi.id, aiCodeVersion: BestAi.codeVersion, model: bestModel,
+      searchParameters: BestAi.getSearchParameters(), summary: summary,
+      random: { before: 1, after: random.getState() }
+    }
+  };
+  assert.equal(require("../decision-analysis.js").replayDecision(input).status, "reproduced");
+
+  const root = path.join(__dirname, "..");
+  const messages = [];
+  let wasmLoads = 0;
+  const context = vm.createContext({
+    performance: performance, ArrayBuffer: ArrayBuffer,
+    fetch: async function (url) {
+      assert.equal(url, "/prototypes/rust-forcing/punct_player.wasm");
+      wasmLoads += 1;
+      return { ok: true, arrayBuffer: async function () {
+        return wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength);
+      } };
+    },
+    postMessage: function (message) { messages.push(message); }
+  });
+  context.self = context;
+  context.importScripts = function (...files) {
+    files.forEach(function (file) {
+      vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), context, { filename: file });
+    });
+  };
+  vm.runInContext(fs.readFileSync(path.join(root, "decision-replay-worker.js"), "utf8"), context);
+  await context.onmessage({ data: input });
+  assert.equal(messages[0].error, undefined);
+  assert.equal(messages[0].result.status, "reproduced");
+  assert.equal(wasmLoads, 1);
 });
 
 test("the game search worker takes an immediate win without sampled search", async function () {

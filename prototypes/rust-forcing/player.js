@@ -617,7 +617,7 @@ function chooseAction(state, player, options) {
     Shared.hasUnavoidableImmediateWin = hasUnavoidableImmediateWin;
     Shared.findForcedWin = findForcedWin;
     Shared.analyzeForcingWinningAction = function (position, actor, limit) {
-      return options.experimentalFastForcingThreats
+      return options.experimentalFastForcingThreats !== false
         ? analyzeFastForcingThreat(position, actor)
         : Forcing.analyzeWithRanking(position, actor, limit, rankThreats);
     };

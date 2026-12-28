@@ -8,6 +8,7 @@ const Game = require("../game.js");
 const Search = require("../computer-players/neural-search.js");
 const Shared = require("../computer-players/shared.js");
 const Tournament = require("../tournament.js");
+const Rust = require("../prototypes/rust-forcing/player.js");
 const LosingGame = require("./fixtures/losing-game.js");
 
 const MODEL = require("../computer-players/ai.js").getModel();
@@ -88,6 +89,21 @@ test("a decision that can't be repeated exactly gives no cause", function () {
     ["status", "reason"]);
   assert.equal(Analysis.replayDecision(Object.assign({}, input, { decision: changed })).status, "not-reproduced");
   assert.equal(Analysis.replayDecision(Object.assign({}, input, { decision: null })).status, "unavailable");
+});
+
+test("current AI analysis uses the promoted Rust player", function (context) {
+  let calls = 0;
+  context.mock.method(Rust, "chooseAction", function (position, player, options) {
+    calls += 1;
+    options.onTrace({ rootMoves: [] });
+    return Shared.generateCandidates(position, player, null, true)[0];
+  });
+  const played = Shared.generateCandidates(
+    Game.loadGameState(Game.createGameState(BEFORE)), "white", null, true
+  )[0];
+  const result = Analysis.askCurrentAi({ before: BEFORE, played: played, model: MODEL });
+  assert.equal(calls, 3);
+  assert.equal(result.runs.length, 3);
 });
 
 test("a losing move is reported with the reply that wins", function () {

@@ -205,7 +205,7 @@
         <li><b>Counting older copies once.</b> Copies made by loading a full record are now linked to their original. Copies loaded before this change have no link, so a mark on both the copy and the original counts twice. Exported tuning games are not affected.</li>
         <li><b>Decision details for every move.</b> Older games may have no record of how the AI chose a move. These moves can still be reviewed and both moves compared, but the reason the AI missed yours stays unknown.</li>
         <li><b>Replaying every decision on the server.</b> The AI's random sampling depends on the JavaScript engine, so moves played in a browser only repeat exactly in that kind of browser. The page replays them for you. A different browser may not reproduce them.</li>
-        <li><b>Replaying after the AI changes.</b> A replay counts only if it matches the record exactly. The current code still reproduces the previous AI version from its recorded settings, but a later change could end that. Those moves would then show no cause.</li>
+        <li><b>Replaying after the AI changes.</b> A replay counts only if it matches the record exactly. Older decisions use the JavaScript reference; decisions with the newer defensive check use the Rust player. A later change may prevent exact replay, leaving those moves without a cause.</li>
         <li><b>A 10,000-position search for each move.</b> The mockup's budget took far too long. Each move now gets three smaller searches with limits of 1,000, 1,500 and 3,000 positions, which takes about a minute in all.</li>
         <li><b>Scores from −1 to +1.</b> The AI's scores have no fixed range, so the app shows them unscaled, one per search.</li>
       </ul>
@@ -265,15 +265,14 @@
         </div>
       </article>
       <article class="phase">
-        <div><div class="kicker">Step 1b</div><h3>Defend better against forced wins</h3></div>
+        <div><div class="kicker">Step 1b</div><h3>Defend better against forced wins</h3><span class="pill">Built · validation inconclusive</span></div>
         <div>
           <ul>
-            <li>The check for the opponent's forced wins tests only 16 replies, in an order that rarely puts the winning move first. In a sample of 25 forced wins, 3 were in the first 16.</li>
-            <li>Use the new, faster search for the defensive check too.</li>
-            <li><b>Candidate built.</b> An experimental Rust-backed check tests up to 64 actual threats, using the same proof search as the attacking check. It is off in Best AI until match results support replacing the existing check. A check that finds no win remains inconclusive.</li>
-            <li><b>Initial match check.</b> One colour-swapped pair at seed 1 produced two draws. This checks that the comparison runs, not whether the candidate is stronger.</li>
+            <li>The old check tested only 16 opponent replies, in an order that rarely put the winning move first. In a sample of 25 forced wins, 3 were in the first 16.</li>
+            <li><b>Enabled.</b> The Rust-backed defensive check now tests up to 64 actual threats using the same proof search as the attacking check. A check that finds no win remains inconclusive.</li>
+            <li><b>Match results.</b> In 20 colour-swapped pairs, all pairs tied and each version allowed 13 detected forced wins in 897 checks. These results do not establish which version is stronger or whether it allows fewer forced wins.</li>
           </ul>
-          <p><b>Done when:</b> the AI allows fewer forced wins, and matches show it is stronger. Start the server and run <code>node prototypes\rust-forcing\compare-defense.js</code> for 20 colour-swapped pairs starting at seed 1 with the current saved model; increase the sample before drawing conclusions. The report counts forced wins detected by the opponent's own bounded search, excluding positions with an immediate win.</p>
+          <p><b>Validation remains open:</b> show that the AI allows fewer forced wins and is stronger in matches. The check was enabled before meeting those criteria. The comparison runner tests the old and new checks with the same model; its forced-win count uses the opponent's bounded search and excludes positions with an immediate win.</p>
         </div>
       </article>
       <article class="phase">
@@ -298,7 +297,7 @@
           <p><b>Done when:</b> there are enough varied examples to train on some games and test on others.</p>
         </div>
       </article>
-      <div class="note"><strong>Test every change in matches.</strong> Play colour-swapped pairs against the current Best AI, and replace it only when the results show the new version is stronger. Matching your preferred moves more often isn't enough by itself.</div>
+      <div class="note"><strong>Test every change in matches.</strong> Play colour-swapped pairs against the current Best AI. Step 1b was enabled despite inconclusive results; further validation is needed. Matching your preferred moves more often isn't enough to establish stronger play.</div>
     </section>
 
     <section id="dashboard" aria-labelledby="dashboard-title">

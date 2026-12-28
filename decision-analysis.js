@@ -5,15 +5,15 @@
   const api = isNode
     ? factory(require("./game.js"), require("./feedback.js"), require("./computer-players/shared.js"),
       require("./computer-players/neural.js"), require("./computer-players/neural-search.js"),
-      require("./computer-players/ai.js"))
+      require("./computer-players/ai.js"), require("./prototypes/rust-forcing/player.js"))
     : factory(root.PunctGame, root.PunctFeedback, root.PunctComputerPlayerShared,
       root.PunctComputerPlayerModules["connection-neural-1"],
       root.PunctComputerPlayerModules["connection-neural-search-1"],
-      root.PunctComputerPlayerModules["connection-neural-normalized-search-4-6-1000"]);
+      root.PunctComputerPlayerModules["connection-neural-normalized-search-4-6-1000"], root.PunctRustPlayer);
   if (isNode) module.exports = api;
   else root.PunctDecisionAnalysis = api;
 })(typeof globalThis !== "undefined" ? globalThis : this,
-  function (Game, Feedback, Shared, Neural, Search, BestAi) {
+  function (Game, Feedback, Shared, Neural, Search, BestAi, Rust) {
   "use strict";
 
   const REPLAYABLE_PLAYERS = [Search.id, BestAi.id];
@@ -82,10 +82,10 @@
       compared.filter(function (move) { return move.score > value; }).length;
   }
 
-  function runSearch(position, settings, model, random) {
+  function runSearch(position, settings, model, random, player) {
     let summary = null;
     let trace = null;
-    const action = Search.chooseAction(position, position.turn, Object.assign({}, settings, {
+    const action = (player || Search).chooseAction(position, position.turn, Object.assign({}, settings, {
       model: model, random: random,
       onDecision: function (value) { summary = value; },
       onTrace: function (value) { trace = value; }
@@ -128,7 +128,11 @@
     }
     const position = loadPosition(input.before);
     const random = createRandom(decision.random.before);
-    const run = runSearch(position, Object.assign({}, decision.options, settings), decision.model, random);
+    const rustDecision = (decision.implementationId || decision.playerId) === BestAi.id &&
+      decision.aiCodeVersion === "best-ai-implementation-6";
+    if (rustDecision && !Rust) throw new Error("Replaying this Best AI decision requires the Rust player.");
+    const run = runSearch(position, Object.assign({}, decision.options, settings), decision.model, random,
+      rustDecision ? Rust : Search);
     const reproduced = !!run.action &&
       JSON.stringify(Feedback.toAction(run.action)) === JSON.stringify(input.played) &&
       random.getState() === decision.random.after &&
@@ -157,13 +161,14 @@
 
   /** Asks the current Best AI for a move in the same position, using fixed seeds. */
   function askCurrentAi(input) {
+    if (!Rust) throw new Error("Current Best AI analysis requires the Rust player.");
     const position = loadPosition(input.before);
     const settings = BestAi.getSearchParameters();
     const played = Feedback.describePosition(Feedback.resultOf(position, input.played));
     const preferred = input.alternative
       ? Feedback.describePosition(Feedback.resultOf(position, input.alternative)) : null;
     const runs = CURRENT_AI_SEEDS.map(function (seed) {
-      const run = runSearch(position, settings, input.model, createRandom(seed));
+      const run = runSearch(position, settings, input.model, createRandom(seed), Rust);
       const outcome = Feedback.describePosition(Feedback.resultOf(position, run.action));
       const choice = {
         action: Feedback.toAction(run.action),

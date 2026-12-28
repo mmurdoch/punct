@@ -39,7 +39,8 @@ function compareDecision(state, referenceRandom, rustRandom, options, captureTra
   });
   if (captureTrace) referenceOptions.onTrace = function (trace) { referenceTrace = trace; };
   const rustOptions = Object.assign({}, options, {
-    random: rustRandom, onDecision: function (summary) { rustSummary = summary; }
+    random: rustRandom, experimentalFastForcingThreats: false,
+    onDecision: function (summary) { rustSummary = summary; }
   });
   if (captureTrace) rustOptions.onTrace = function (trace) { rustTrace = trace; };
   let reference, actual, referenceMs, rustMs;
@@ -173,7 +174,8 @@ function compareUnseeded(state) {
     });
     Math.random = second;
     actual = Rust.chooseAction(state, state.turn, {
-      searchWidth: 1, onDecision: function (value) { rustSummary = value; },
+      searchWidth: 1, experimentalFastForcingThreats: false,
+      onDecision: function (value) { rustSummary = value; },
       onTrace: function (value) { rustTrace = value; }
     });
   } finally {

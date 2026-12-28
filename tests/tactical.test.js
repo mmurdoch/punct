@@ -184,7 +184,7 @@ test("prioritized forcing checks find a fork missed by the old sample", function
   assert.equal(Shared.hasUnavoidableImmediateWin(position, "white"), true);
 });
 
-test("experimental Rust defense detects a forced win missed by the old check", function (context) {
+test("default Rust defense detects a forced win missed by the old check", function (context) {
   const position = Game.loadGameState(Game.createGameState(ForcingGames.FORCED_WIN.slice(0, 29)));
   const before = JSON.stringify(position);
   let threat;
@@ -197,7 +197,7 @@ test("experimental Rust defense detects a forced win missed by the old check", f
   assert.equal(threat.status, "unknown");
   assert.equal(threat.checked, 16);
 
-  Rust.chooseAction(position, position.turn, { experimentalFastForcingThreats: true });
+  ComputerPlayers.chooseAction(position, position.turn);
   assert.equal(threat.status, "confirmed");
   assert.ok(threat.checked <= 64);
   assert.equal(threat.total, null);
@@ -205,6 +205,9 @@ test("experimental Rust defense detects a forced win missed by the old check", f
   apply(attacked, threat.attack);
   assert.equal(Rust.hasUnavoidableImmediateWin(attacked, position.turn), true);
   assert.equal(JSON.stringify(position), before);
+
+  Rust.chooseAction(position, position.turn, { experimentalFastForcingThreats: true });
+  assert.equal(threat.status, "confirmed");
 });
 
 test("experimental Rust defense reports inconclusive and immediate-win results", function (context) {

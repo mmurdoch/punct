@@ -241,7 +241,7 @@
     "outputBias": 0
   };
 
-  const CODE_VERSION = "best-ai-implementation-5";
+  const CODE_VERSION = "best-ai-implementation-6";
   // Fitted to recorded game outcomes, in units of the model's score.
   const HEURISTIC_WEIGHTS = Object.freeze({
     earlyElevation: -106, coverableElevation: -5.8, lateCenter: 27

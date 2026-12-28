@@ -19,6 +19,7 @@ test("comparison uses the current model for both sides and reports paired result
     assert.equal(options.seed, 42);
     assert.deepEqual(options.championOptions.model, model);
     assert.deepEqual(options.challengerOptions.model, model);
+    assert.equal(options.championOptions.experimentalFastForcingThreats, false);
     assert.equal(options.challengerOptions.experimentalFastForcingThreats, true);
     const action = function (player, status) {
       return { decision: { playerId: base + player, summary: { forcedWin: { status: status } } } };
