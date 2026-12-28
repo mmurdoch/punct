@@ -129,9 +129,18 @@
     const position = loadPosition(input.before);
     const random = createRandom(decision.random.before);
     const rustDecision = (decision.implementationId || decision.playerId) === BestAi.id &&
-      decision.aiCodeVersion === "best-ai-implementation-6";
+      ["best-ai-implementation-6", "best-ai-implementation-7"].includes(decision.aiCodeVersion);
     if (rustDecision && !Rust) throw new Error("Replaying this Best AI decision requires the Rust player.");
-    const run = runSearch(position, Object.assign({}, decision.options, settings), decision.model, random,
+    const replayOptions = Object.assign({}, decision.options, settings);
+    if (rustDecision) {
+      if (replayOptions.experimentalRootAll === undefined) {
+        replayOptions.experimentalRootAll = decision.aiCodeVersion === "best-ai-implementation-7" &&
+          settings.rootAll !== false;
+      }
+      replayOptions.experimentalRootWidth = settings.rootWidth;
+      replayOptions.experimentalNodeLimit = settings.nodeLimit;
+    }
+    const run = runSearch(position, replayOptions, decision.model, random,
       rustDecision ? Rust : Search);
     const reproduced = !!run.action &&
       JSON.stringify(Feedback.toAction(run.action)) === JSON.stringify(input.played) &&

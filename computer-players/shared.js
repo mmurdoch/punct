@@ -762,9 +762,9 @@
     return evaluateFeatures(extractPositionFeatures(state, player), weights);
   }
 
-  function rankActions(state, actor, perspective, weights, random, includeFeatures) {
+  function rankActions(state, actor, perspective, weights, random, includeFeatures, includeAll) {
     random = random || Math.random;
-    const candidates = generateCandidates(state, actor, random);
+    const candidates = generateCandidates(state, actor, random, includeAll);
     if (state.turn !== actor) return [];
     const opponent = opponentOf(perspective);
     const actorCode = codeOf(actor);

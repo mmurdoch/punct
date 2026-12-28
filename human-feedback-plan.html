@@ -205,7 +205,7 @@
         <li><b>Counting older copies once.</b> Copies made by loading a full record are now linked to their original. Copies loaded before this change have no link, so a mark on both the copy and the original counts twice. Exported tuning games are not affected.</li>
         <li><b>Decision details for every move.</b> Older games may have no record of how the AI chose a move. These moves can still be reviewed and both moves compared, but the reason the AI missed yours stays unknown.</li>
         <li><b>Replaying every decision on the server.</b> The AI's random sampling depends on the JavaScript engine, so moves played in a browser only repeat exactly in that kind of browser. The page replays them for you. A different browser may not reproduce them.</li>
-        <li><b>Replaying after the AI changes.</b> A replay counts only if it matches the record exactly. Older decisions use the JavaScript reference; decisions with the newer defensive check use the Rust player. A later change may prevent exact replay, leaving those moves without a cause.</li>
+        <li><b>Replaying after the AI changes.</b> A replay counts only if it matches the record exactly. Older decisions use the JavaScript reference; decisions with the newer defensive check or wider root search use the Rust player. A later change may prevent exact replay, leaving those moves without a cause.</li>
         <li><b>A 10,000-position search for each move.</b> The mockup's budget took far too long. Each move now gets three smaller searches with limits of 1,000, 1,500 and 3,000 positions, which takes about a minute in all.</li>
         <li><b>Scores from −1 to +1.</b> The AI's scores have no fixed range, so the app shows them unscaled, one per search.</li>
       </ul>
@@ -226,7 +226,7 @@
     <section id="findings" aria-labelledby="findings-title">
       <div class="kicker">Findings / 26 December 2026</div>
       <h2 id="findings-title">Ranking is the main problem, not the search</h2>
-      <p class="copy">These come from the first 24 assessed moves: 17 with a preferred move, 6 marked Good and 1 Unsure. All 17 decisions were replayed exactly, 16 on the server and 1 in the browser.</p>
+      <p class="copy">These historical findings predate the wider root search. They come from the first 24 assessed moves: 17 with a preferred move, 6 marked Good and 1 Unsure. All 17 decisions were replayed exactly, 16 on the server and 1 in the browser.</p>
       <div class="scroll" role="region" aria-label="Where preferred moves dropped out" tabindex="0">
         <table>
           <thead><tr><th>Where your move dropped out</th><th>Moves</th><th>What it means</th></tr></thead>
@@ -250,7 +250,7 @@
     <section id="next" aria-labelledby="next-title">
       <div class="kicker">Next steps</div>
       <h2 id="next-title">Smaller changes before training</h2>
-      <p class="copy">Hold off on Phase 4. The findings point to changes that don't need more feedback, and training is easier to judge once they are in place. Make them one at a time, so each result can be traced to one change. The first is done.</p>
+      <p class="copy">Hold off on Phase 4. The findings point to changes that don't need more feedback, and training is easier to judge once they are in place. The forced-win checks and wider root search have been enabled; equal-time validation remains open.</p>
       <article class="phase">
         <div><div class="kicker">Step 1</div><h3>Look for forced wins</h3><span class="pill">✓ Built</span></div>
         <div>
@@ -276,15 +276,15 @@
         </div>
       </article>
       <article class="phase">
-        <div><div class="kicker">Step 2</div><h3>Consider more moves</h3><span class="pill">Experiment ready · results pending</span></div>
+        <div><div class="kicker">Step 2</div><h3>Consider more moves</h3><span class="pill">Promoted · equal-time validation pending</span></div>
         <div>
           <ul>
-            <li>Rank every legal move instead of a sample of 700, and search more than the top four. Test these together, because neither helps much alone.</li>
-            <li>Compare several shortlist lengths. A top ten would have included 5 of the original 17 preferred moves, against 1 for a top four.</li>
-            <li>Watch the thinking time. A longer shortlist leaves less of the search budget for each move.</li>
-            <li>Use the opt-in <code>compare-root-moves.js</code> runner to compare reviewed positions and colour-swapped matches at widths 4, 8 and 10. The README has commands and explains equal-node and approximate equal-time comparisons. Best AI is unchanged.</li>
+            <li>Best AI now ranks all legal first moves and searches up to eight. Later positions remain sampled; the node budget is unchanged.</li>
+            <li>In 200 colour-swapped pairs, the new player scored 59.9%: 181 wins, 102 losses and 117 draws. The fixed-sample sign test favoured it, but the sequential confidence range was 48.9%–70.8%, so remained inconclusive.</li>
+            <li>Average thinking time in the parallel match was about 75% higher for the new player. It was promoted before an equal-time comparison.</li>
+            <li>The <code>compare-root-moves.js</code> runner retains the old sampled four-move baseline and can test equal-time settings. See the README for commands.</li>
           </ul>
-          <p><b>Done when:</b> matches show whether considering more moves makes the AI stronger, and at what cost in time.</p>
+          <p><b>Still to check:</b> whether the new player remains stronger at a comparable thinking time.</p>
         </div>
       </article>
       <article class="phase">
@@ -680,7 +680,7 @@
         <div><div class="kicker">Phase 4</div><h3>Preference training</h3><span class="pill amber">On hold</span></div>
         <div>
           <ul>
-            <li><a href="#next">Two smaller changes come first.</a></li>
+            <li><a href="#next">The smaller search changes are in place.</a> Collect and reanalyse more varied preferences before training.</li>
             <li>If ranking is a recurring problem, snapshot confirmed preference pairs and split by source game.</li>
             <li>Train a copy of the neural network using pairwise preferences. Record model versions, settings and seeds so the run can be reproduced.</li>
             <li>Compare baseline and candidate rankings on training and held-out examples. Allow inspection of individual decisions and model changes.</li>

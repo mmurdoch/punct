@@ -614,9 +614,9 @@ function chooseAction(state, player, options) {
   const predictors = new Map();
   let searchBackend;
   try {
-    Shared.rankActions = function (position, actor, perspective, weights, random, includeFeatures) {
+    Shared.rankActions = function (position, actor, perspective, weights, random, includeFeatures, includeAll) {
       return rankActions(position, actor, perspective, weights, random, includeFeatures,
-        options.experimentalRootAll === true && position === state);
+        includeAll);
     };
     Shared.generateCandidates = generateCandidates;
     Shared.findImmediateWinningAction = findImmediateWinningAction;

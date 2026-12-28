@@ -91,6 +91,33 @@ test("a decision that can't be repeated exactly gives no cause", function () {
   assert.equal(Analysis.replayDecision(Object.assign({}, input, { decision: null })).status, "unavailable");
 });
 
+test("replays both sampled version 6 and promoted full-ranking version 7 decisions", { timeout: 60000 }, function () {
+  const BestAi = require("../computer-players/ai.js");
+  const position = Game.loadGameState(Game.createGameState(BEFORE));
+  for (const [version, options] of [
+    ["best-ai-implementation-6", { experimentalRootAll: false, experimentalRootWidth: 4 }],
+    [BestAi.codeVersion, {}]
+  ]) {
+    const random = Tournament.createRandom(42);
+    let summary;
+    const action = Rust.chooseAction(position, position.turn, Object.assign({}, options, {
+      model: MODEL, random: random, onDecision: function (value) { summary = value; }
+    }));
+    const settings = BestAi.getSearchParameters(options);
+    if (version === "best-ai-implementation-6") delete settings.rootAll;
+    const replay = Analysis.replayDecision({
+      before: BEFORE, played: Feedback.toAction(action),
+      decision: {
+        playerId: BestAi.id, aiCodeVersion: version, model: MODEL, searchParameters: settings,
+        summary: summary, random: { before: 42, after: random.getState() }
+      }
+    });
+    assert.equal(replay.status, "reproduced");
+    assert.equal(replay.rootWidth, version === "best-ai-implementation-6" ? 4 : 8);
+    assert.equal(replay.sampleSize === replay.legal, version !== "best-ai-implementation-6");
+  }
+});
+
 test("current AI analysis uses the promoted Rust player", function (context) {
   let calls = 0;
   context.mock.method(Rust, "chooseAction", function (position, player, options) {

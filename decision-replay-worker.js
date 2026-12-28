@@ -17,7 +17,7 @@ let rustReady;
 self.onmessage = async function (event) {
   try {
     const decision = event.data.decision;
-    if (decision && decision.aiCodeVersion === "best-ai-implementation-6" &&
+    if (decision && ["best-ai-implementation-6", "best-ai-implementation-7"].includes(decision.aiCodeVersion) &&
         (decision.implementationId || decision.playerId) ===
           self.PunctComputerPlayerModules["connection-neural-normalized-search-4-6-1000"].id) {
       if (!rustReady) {

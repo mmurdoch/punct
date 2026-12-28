@@ -111,7 +111,8 @@
 
     function ranked(position, actor, ply) {
       const maximizing = actor === player;
-      const moves = Shared.rankActions(position, actor, player, null, random, true);
+      const moves = Shared.rankActions(position, actor, player, null, random, true,
+        ply === 1 && options.rootAll === true);
       moves.forEach(function (move) {
         // Reading move.state builds the full position, so skip it for unfinished games.
         const score = move.unfinished ? null : terminal(move.state, ply);

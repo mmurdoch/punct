@@ -250,7 +250,7 @@ test("the normalized finalist uses its default model and full search budget", fu
       checkImmediateDefenses: options.checkImmediateDefenses,
       checkForcingThreats: options.checkForcingThreats,
       random: options.random },
-    { rootWidth: 4, searchDepth: 6, nodeLimit: 1000, nodeBudgetOnly: true,
+    { rootWidth: 8, searchDepth: 6, nodeLimit: 1000, nodeBudgetOnly: true,
       checkImmediateWins: true, checkImmediateDefenses: true,
       checkForcingThreats: true, random: random }
   );
@@ -273,7 +273,7 @@ test("Best AI and its tuning players use supplied models", function (context) {
     });
     const options = call.mock.calls.at(-1).arguments[2];
     assert.equal(options.model, model);
-    assert.equal(options.rootWidth, 4);
+    assert.equal(options.rootWidth, 8);
     assert.equal(options.searchDepth, 6);
     assert.equal(options.nodeLimit, 1000);
     assert.equal(options.checkImmediateWins, true);

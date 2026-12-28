@@ -246,7 +246,9 @@
     addDetail(list, "AI model", review.item.model.label);
     if (review.item.role) addDetail(list, "Tuning role", review.item.role === "candidate" ? "Candidate" : "Baseline");
     if (selection) {
-      addDetail(list, "Neural rank", selection.neuralRank === null ? "Not in the sample" : String(selection.neuralRank));
+      const missingRank = selection.inOriginalShortlist === null ? "Not ranked"
+        : decision.searchParameters && decision.searchParameters.rootAll ? "Not in ranked moves" : "Not in the sample";
+      addDetail(list, "Neural rank", selection.neuralRank === null ? missingRank : String(selection.neuralRank));
       addDetail(list, "Original shortlist", selection.inOriginalShortlist === null ? "Not ranked"
         : selection.inOriginalShortlist ? "Yes" : "No");
       addDetail(list, "Tactical override", selection.tacticalOverride || "None");

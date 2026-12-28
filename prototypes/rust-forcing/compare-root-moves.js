@@ -40,6 +40,10 @@ function candidate(width, nodes, model) {
     experimentalNodeLimit: nodes };
 }
 
+function baseline(model) {
+  return { model: model, experimentalRootAll: false, experimentalRootWidth: 4 };
+}
+
 function metrics(matches, playerId) {
   const decisions = matches.flatMap(function (match) {
     return match.actions.map(function (action) { return action.decision; }).filter(function (decision) {
@@ -81,7 +85,7 @@ async function matches(args) {
   const options = {
     championId: base + "baseline", challengerId: base + "candidate",
     pairs: pairs, seed: seed,
-    championOptions: { model: loaded.model },
+    championOptions: baseline(loaded.model),
     challengerOptions: candidate(width, nodes, loaded.model),
     onMatch: function (match, count, total) {
       console.error("Game " + count + "/" + total + ": " +
@@ -156,7 +160,7 @@ async function benchmark(args) {
     const result = await runTournament({
       championId: base + "baseline", challengerId: base + "candidate",
       pairs: 6, seed: seed, maxPlies: 8,
-      championOptions: { model: loaded.model },
+      championOptions: baseline(loaded.model),
       challengerOptions: candidate(width, nodes, loaded.model),
       onMatch: function () {}
     }, workers);
@@ -199,7 +203,7 @@ function findRank(position, moves, alternative) {
 function reviewRun(position, alternative, model, seed, width) {
   let summary = null;
   let trace = null;
-  const options = Object.assign({ model: model }, width === null ? {} : candidate(width, 1000, model), {
+  const options = Object.assign({}, width === null ? baseline(model) : candidate(width, 1000, model), {
     random: Tournament.createRandom(seed),
     onDecision: function (value) { summary = value; },
     onTrace: function (value) { trace = value; }

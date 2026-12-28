@@ -93,7 +93,7 @@ test("decision captures reproducible random state, actual options, model, and un
   assert.equal(decision.summary, summary);
   assert.equal(decision.thinkingTimeMs, 42);
   assert.deepEqual(JSON.parse(JSON.stringify(decision.searchParameters)), {
-    rootWidth: 4, searchWidth: 2, searchDepth: 6, nodeLimit: 1000, timeBudgetMs: 1500,
+    rootWidth: 8, rootAll: true, searchWidth: 2, searchDepth: 6, nodeLimit: 1000, timeBudgetMs: 1500,
     nodeBudgetOnly: true, checkImmediateWins: true, checkImmediateDefenses: true,
     checkForcingThreats: true, forcedWinLimit: 64, heuristicWidth: 24,
     heuristicWeights: { earlyElevation: -106, coverableElevation: -5.8, lateCenter: 27 }
@@ -116,7 +116,7 @@ test("Best AI exposes effective search settings without changing overrides", fun
   const settings = best.getSearchParameters({
     rootWidth: 99, searchWidth: 3, searchDepth: 2, timeBudgetMs: 42, nodeBudgetOnly: false
   });
-  assert.equal(settings.rootWidth, 4);
+  assert.equal(settings.rootWidth, 8);
   assert.equal(settings.searchWidth, 3);
   assert.equal(settings.searchDepth, 6);
   assert.equal(settings.timeBudgetMs, 42);
@@ -232,6 +232,26 @@ test("promoted Best AI decisions replay in Node and the browser worker", async f
   await context.onmessage({ data: input });
   assert.equal(messages[0].error, undefined);
   assert.equal(messages[0].result.status, "reproduced");
+  assert.equal(wasmLoads, 1);
+  const oldRandom = require("../tournament.js").createRandom(1);
+  let oldSummary;
+  const oldOptions = { experimentalRootAll: false, experimentalRootWidth: 4 };
+  const oldAction = Rust.chooseAction(state, state.turn, Object.assign({}, oldOptions, {
+    model: bestModel, random: oldRandom, onDecision: function (value) { oldSummary = value; }
+  }));
+  const oldSettings = BestAi.getSearchParameters(oldOptions);
+  delete oldSettings.rootAll;
+  const oldInput = {
+    before: before, played: oldAction,
+    decision: {
+      playerId: BestAi.id, aiCodeVersion: "best-ai-implementation-6", model: bestModel,
+      searchParameters: oldSettings, summary: oldSummary,
+      random: { before: 1, after: oldRandom.getState() }
+    }
+  };
+  await context.onmessage({ data: oldInput });
+  assert.equal(messages[1].error, undefined);
+  assert.equal(messages[1].result.status, "reproduced");
   assert.equal(wasmLoads, 1);
 });
 

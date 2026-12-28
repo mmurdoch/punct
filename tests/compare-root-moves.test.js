@@ -9,7 +9,7 @@ const Tournament = require("../tournament.js");
 const Tuner = require("../tune-weights.js");
 const Experiment = require("../prototypes/rust-forcing/compare-root-moves.js");
 
-test("experimental full root ranking includes all legal candidates and leaves defaults sampled", function () {
+test("promoted player ranks all legal root candidates and matches the tested width-8 candidate", function () {
   const position = Game.createInitialState();
   const all = Rust.generateCandidates(position, position.turn, Tournament.createRandom(1), true);
   function decide(extra) {
@@ -23,7 +23,8 @@ test("experimental full root ranking includes all legal candidates and leaves de
     assert.ok(Game.validateAction(position, action, position.turn).valid);
     return { trace: trace, summary: summary };
   }
-  const baseline = decide({});
+  const baseline = decide({ experimentalRootAll: false, experimentalRootWidth: 4 });
+  const promoted = decide({});
   const experimental = decide({ experimentalRootAll: true, experimentalRootWidth: 8 });
   assert.ok(baseline.trace.rootMoves.length <= 700);
   assert.ok(all.length > 700);
@@ -32,8 +33,10 @@ test("experimental full root ranking includes all legal candidates and leaves de
     return JSON.stringify(entry.action);
   })), new Set(all.map(JSON.stringify)));
   assert.equal(experimental.trace.shortlist.length, 8);
+  assert.deepEqual(promoted, experimental);
   assert.ok(experimental.summary.search.nodes <= 1);
-  assert.equal(AI.getSearchParameters().rootWidth, 4);
+  assert.equal(AI.getSearchParameters().rootWidth, 8);
+  assert.equal(AI.getSearchParameters().rootAll, true);
   assert.equal(AI.getSearchParameters().nodeLimit, 1000);
   assert.throws(function () { AI.getSearchParameters({ experimentalRootWidth: 0 }); }, /experimentalRootWidth/);
   assert.throws(function () { Rust.chooseAction(position, position.turn, { experimentalRootAll: "yes" }); },
@@ -52,6 +55,33 @@ test("review diagnostics rank a real midgame alternative using full root generat
   assert.ok(run.preferredRank >= 1 && run.preferredRank <= all.length);
   assert.equal(typeof run.preferredInShortlist, "boolean");
   assert.ok(Game.validateAction(position, run.action, position.turn).valid);
+  const promoted = Experiment.reviewRun(position, alternative, AI.getModel(), 1, 8);
+  let summary;
+  const random = Tournament.createRandom(1);
+  const action = Rust.chooseAction(position, position.turn, {
+    model: AI.getModel(), random: random, onDecision: function (value) { summary = value; }
+  });
+  assert.deepEqual(action, promoted.action);
+  assert.equal(summary.search.completedDepth, promoted.completedDepth);
+  assert.equal(summary.search.nodes, promoted.nodes);
+});
+
+test("promoted JavaScript reference and Rust player agree on a full-ranking decision", { timeout: 60000 }, function () {
+  const state = Game.createInitialState();
+  const randomReference = Tournament.createRandom(42);
+  const randomRust = Tournament.createRandom(42);
+  let referenceSummary, rustSummary;
+  const reference = AI.chooseAction(state, state.turn, {
+    random: randomReference, experimentalNodeLimit: 1,
+    onDecision: function (summary) { referenceSummary = summary; }
+  });
+  const actual = Rust.chooseAction(state, state.turn, {
+    random: randomRust, experimentalNodeLimit: 1, experimentalFastForcingThreats: false,
+    onDecision: function (summary) { rustSummary = summary; }
+  });
+  assert.deepEqual(actual, reference);
+  assert.deepEqual(rustSummary, referenceSummary);
+  assert.equal(randomRust.getState(), randomReference.getState());
 });
 
 test("matches use one model, report both players' timings, depth and paired scores", async function (context) {
@@ -63,7 +93,9 @@ test("matches use one model, report both players' timings, depth and paired scor
   });
   context.mock.method(console, "error", function () {});
   context.mock.method(Tournament, "run", async function (options) {
-    assert.deepEqual(options.championOptions, { model: model });
+    assert.deepEqual(options.championOptions, {
+      model: model, experimentalRootAll: false, experimentalRootWidth: 4
+    });
     assert.deepEqual(options.challengerOptions, {
       model: model, experimentalRootAll: true, experimentalRootWidth: 8, experimentalNodeLimit: 500
     });
@@ -114,7 +146,7 @@ test("parallel games preserve seed order, colours and seeded actions", { timeout
   const model = AI.getModel();
   const options = {
     championId: base + "baseline", challengerId: base + "candidate",
-    championOptions: { model: model },
+    championOptions: { model: model, experimentalRootAll: false, experimentalRootWidth: 4 },
     challengerOptions: { model: model, experimentalRootAll: true,
       experimentalRootWidth: 8, experimentalNodeLimit: 1 },
     pairs: 2, seed: 3, maxPlies: 1, onMatch: function () {}

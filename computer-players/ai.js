@@ -241,7 +241,7 @@
     "outputBias": 0
   };
 
-  const CODE_VERSION = "best-ai-implementation-6";
+  const CODE_VERSION = "best-ai-implementation-7";
   // Fitted to recorded game outcomes, in units of the model's score.
   const HEURISTIC_WEIGHTS = Object.freeze({
     earlyElevation: -106, coverableElevation: -5.8, lateCenter: 27
@@ -255,8 +255,12 @@
         throw new Error(name + " must be an integer from 1 to " + maximum + ".");
       }
     }
+    if (options.experimentalRootAll !== undefined && typeof options.experimentalRootAll !== "boolean") {
+      throw new Error("experimentalRootAll must be a boolean.");
+    }
     return {
-      rootWidth: options.experimentalRootWidth === undefined ? 4 : options.experimentalRootWidth,
+      rootWidth: options.experimentalRootWidth === undefined ? 8 : options.experimentalRootWidth,
+      rootAll: options.experimentalRootAll !== false,
       searchWidth: options.searchWidth === undefined ? 2 : options.searchWidth,
       searchDepth: 6, nodeLimit: options.experimentalNodeLimit === undefined ? 1000 : options.experimentalNodeLimit,
       timeBudgetMs: options.timeBudgetMs === undefined ? 1500 : options.timeBudgetMs,
@@ -273,7 +277,7 @@
 
   return {
     id: "connection-neural-normalized-search-4-6-1000",
-    name: "Best AI (normalized baseline search 4/6/1000)",
+    name: "Best AI (normalized baseline search 8/6/1000)",
     codeVersion: CODE_VERSION,
     getSearchParameters: getSearchParameters,
     hidden: true,
