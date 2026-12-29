@@ -197,7 +197,7 @@
     <section id="status" aria-labelledby="status-title">
       <div class="kicker">Implementation status</div>
       <h2 id="status-title">Phases 1 to 3 are built</h2>
-      <p class="copy">Open AI comparison, then Human feedback, to use them. Phases 4 and 5 have not been started. See <a href="#findings">what the first analyses found</a> and <a href="#next">what to do next</a>. The mockups below show the original design, so they differ from the app where listed here.</p>
+      <p class="copy">Open AI comparison, then Human feedback, to use them. Phase 4 has an initial command-line experiment; Phase 5 has not been started. See <a href="#findings">what the first analyses found</a> and <a href="#next">what to do next</a>. The mockups below show the original design, so they differ from the app where listed here.</p>
       <p class="copy" style="margin-top:12px"><b>Faster feedback is built.</b> Find suggestions from saved games and completed tuning games, then review them separately from marked moves. The <a href="#suggestions">mockups</a> illustrate the workflow; the app's layout and batch limits differ.</p>
       <h3 class="rule">Not possible as planned</h3>
       <ul class="copy notes">
@@ -252,7 +252,7 @@
     <section id="next" aria-labelledby="next-title">
       <div class="kicker">Next steps</div>
       <h2 id="next-title">Smaller changes before training</h2>
-      <p class="copy">Hold off on Phase 4. The findings point to changes that don't need more feedback, and training is easier to judge once they are in place. The forced-win checks and wider root search have been enabled; equal-time validation remains open.</p>
+      <p class="copy">The forced-win checks and wider root search have been enabled; equal-time validation remains open. An initial preference-training script is available without changing Best AI, but its results do not establish playing strength.</p>
       <article class="phase">
         <div><div class="kicker">Step 1</div><h3>Look for forced wins</h3><span class="pill">✓ Built</span></div>
         <div>
@@ -290,7 +290,7 @@
         </div>
       </article>
       <article class="phase">
-        <div><div class="kicker">Step 3</div><h3>Gather preferences, then train the ranking</h3><span class="pill">Collection built · training on hold</span></div>
+        <div><div class="kicker">Step 3</div><h3>Gather preferences, then train the ranking</h3><span class="pill">Collection built · experiment available</span></div>
         <div>
           <p>Reduce the manual work by finding positions and proposing alternatives for review. See the <a href="#suggestions">screen mockups</a>.</p>
           <ul>
@@ -740,7 +740,7 @@
     <section id="plan" aria-labelledby="plan-title">
       <div class="kicker">05 / Delivery plan</div>
       <h2 id="plan-title">Five phases, with a decision after diagnosis</h2>
-      <p class="copy">Each phase should be useful on its own. The first two deliver the review workflow without changing AI behaviour. Use the third to decide whether preference training is the right next step.</p>
+      <p class="copy">Each phase should be useful on its own. The first two deliver the review workflow without changing AI behaviour. The third informs preference training, which can now be explored with a separate script.</p>
       <article class="phase">
         <div><div class="kicker">Phase 1</div><h3>Feedback collection</h3><span class="pill">✓ Built</span></div>
         <div>
@@ -775,12 +775,12 @@
         </div>
       </article>
       <article class="phase">
-        <div><div class="kicker">Phase 4</div><h3>Preference training</h3><span class="pill amber">On hold</span></div>
+        <div><div class="kicker">Phase 4</div><h3>Preference training</h3><span class="pill amber">Initial script built</span></div>
         <div>
           <ul>
-            <li><a href="#next">The smaller search changes are in place.</a> Use position mining and quick review to collect and reanalyse more varied preferences before training.</li>
+            <li><a href="#next">The smaller search changes are in place.</a> Use position mining and quick review to collect and reanalyse varied preferences. The README describes the initial experiment script and its exclusions.</li>
             <li>If ranking is a recurring problem, snapshot confirmed preference pairs and split by source game.</li>
-            <li>Train a copy of the neural network using pairwise preferences. Record model versions, settings and seeds so the run can be reproduced.</li>
+            <li>Train the copied network's output weights using pairwise preferences. Freeze the model, settings, seed and data so the run can be reproduced.</li>
             <li>Compare baseline and candidate rankings on training and held-out examples. Allow inspection of individual decisions and model changes.</li>
           </ul>
           <p><b>Done when:</b> a repeatable experiment reports unseen results without overwriting Best AI.</p>

@@ -121,7 +121,7 @@ The server runs the batch in the background. It asks current Best AI for alterna
 
 Open an AI suggestion to compare it with the recorded move. **Accept** saves a questionable mark and your preferred move; **Prefer original** records the original move as better than the displayed alternative; **Reject** dismisses the suggestion without a preference; **Skip** leaves it waiting. You can choose a different legal move before accepting or preferring the original. Preferred originals appear separately on the dashboard and can be returned to the suggestion queue, removing the preference. They do not mark the original move and may be recorded even for an earlier Best AI. Acceptance refuses to overwrite an existing mark or a changed source game. The original game's moves and Best AI are not changed. Tactical proofs are distinguished from bounded search and score-only evidence, which may repeat the current model's biases. A proven loss for the recorded move does not prove that an unresolved suggestion avoids the loss.
 
-Preferred-original pairs are stored with their source position and the suggestion's model and code version. `GET /api/suggestions` returns them in `preferences`, with `preferred` and `dispreferred` actions, for future training; they are not currently used by tuning. Returning one to the queue removes the pair and restores the original AI suggestion.
+Preferred-original pairs are stored with their source position and the suggestion's model and code version. `GET /api/suggestions` returns them in `preferences`, with `preferred` and `dispreferred` actions. Returning one to the queue removes the pair and restores the original AI suggestion.
 
 #### Analysis
 
@@ -135,9 +135,23 @@ Results from an earlier Best AI are kept and labelled. Use **Analyze again** to 
 
 Analyses are stored in the `move_analyses` table. `decision-analysis.js` holds the analysis itself, `feedback-analysis.js` the background queue, and `decision-replay.js` the browser replays. `POST /api/feedback/analyze` repeats failed and outdated analyses, `POST /api/feedback/<id>/analyze` repeats one, and `GET` and `PUT /api/feedback/<id>/replay` exchange browser replays.
 
+#### First preference-training experiment
+
+Run the experiment against an existing database; the output file must not already exist:
+
+```powershell
+node train-preferences.js --database C:\path\to\data\punct.sqlite --output C:\path\to\preference-experiment.json
+```
+
+`--database` defaults to this checkout's `data\punct.sqlite`. The script reads a consistent SQLite snapshot without changing it or Best AI. It freezes the current model, reviewed alternatives and preferred originals, excluding missing or outdated analyses, preferred moves proven to lose, and terminal moves handled by the game rules. Duplicate positions with the same preference are counted once; positions with different preference pairs are excluded for inspection. Exclusions and their reasons are in the report. An unresolved tactical check is not proof of safety. Reanalyse outdated reviews before running; outdated preferred-original suggestions need a fresh review.
+
+The fixed-seed split keeps whole games together and holds out roughly 20% of examples. Training adjusts only the copied network's output weights using pairwise logistic loss; hidden layers remain frozen. The report contains the baseline, candidate, examples, split, settings, code fingerprint and counts of correct, incorrect and tied rankings. It measures the neural evaluator alone, not the full search or playing strength. Avoid choosing training settings based on the held-out results; an independent evaluation is still needed before any promotion.
+
+To reproduce a report with the same code and settings, run `node train-preferences.js --snapshot C:\path\to\preference-experiment.json --output C:\path\to\repeated-experiment.json`. The report contains game positions and model weights; keep it private if appropriate. Nothing is promoted automatically.
+
 #### Storage
 
-Reviews are stored in the `move_reviews` table in SQLite with a snapshot of the position, the AI's move and its recorded decision. The API is `GET /api/feedback`, `GET`, `PUT` and `DELETE /api/feedback/<id>`, and `POST /api/feedback/<id>/reopen`. `feedback.js` holds the rules shared by the server and pages, `feedback-store.js` the storage, and `board.js` the board drawing and move selection shared by the Play and review pages. The [design plan](human-feedback-plan.html) records the findings so far and covers the training phases, which are not implemented.
+Reviews are stored in the `move_reviews` table in SQLite with a snapshot of the position, the AI's move and its recorded decision. The API is `GET /api/feedback`, `GET`, `PUT` and `DELETE /api/feedback/<id>`, and `POST /api/feedback/<id>/reopen`. `feedback.js` holds the rules shared by the server and pages, `feedback-store.js` the storage, and `board.js` the board drawing and move selection shared by the Play and review pages. The [design plan](human-feedback-plan.html) records the findings and remaining validation work.
 
 ## Game history
 
