@@ -698,7 +698,7 @@ test("undo and continuing from history create a playable timeline and preserve t
   assert.equal(JSON.parse(app.clipboard()).actions.length, 1);
 });
 
-test("undo cancels an active AI search and keeps the computer paused until resumed", async function () {
+test("undo cancels an active AI search and a human move resumes the computer", async function () {
   const app = createApp();
   app.elements.get("black-player").value = "ai";
   app.elements.get("black-player").events.change();
@@ -719,10 +719,8 @@ test("undo cancels an active AI search and keeps the computer paused until resum
   app.elements.get("reserve-list").children[0].events.click();
   chooseBoardSpace(app, "-5,0");
   app.elements.get("confirm-action").events.click();
-  assert.equal(app.elements.get("ai-thinking").hidden, true);
-  assert.match(app.elements.get("status-message").textContent, /paused/);
-  app.elements.get("ai-control").events.click();
   assert.equal(app.elements.get("ai-thinking").hidden, false);
+  assert.equal(app.elements.get("ai-control").hidden, true);
   const resumed = app.runTimer();
   assert.equal(app.workers[1].message.player, "black");
   app.workers[1].onmessage({ data: {
@@ -734,6 +732,50 @@ test("undo cancels an active AI search and keeps the computer paused until resum
   assert.equal(app.elements.get("turn-title").textContent, "Black to move");
   assert.equal(app.elements.get("ai-thinking").hidden, true);
   assert.equal(app.elements.get("ai-control").textContent, "Resume computers");
+  app.elements.get("ai-control").events.click();
+  assert.equal(app.elements.get("ai-thinking").hidden, false);
+  const replayed = app.runTimer();
+  app.workers[1].onmessage({ data: {
+    action: { type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 }
+  } });
+  await replayed;
+  assert.equal(app.elements.get("history-count").textContent, "2");
+});
+
+test("a replacement human move resumes the computer after undo or continuing from history", async function () {
+  for (const method of ["undo", "history"]) {
+    const app = createApp();
+    app.elements.get("black-player").value = "ai";
+    app.elements.get("black-player").events.change();
+    const actions = [
+      { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
+      { type: "place", pieceId: "B-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 }
+    ];
+    app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState(actions));
+    app.elements.get("load-game-state").events.click();
+    if (method === "undo") {
+      app.elements.get("undo-move").events.click();
+      assert.equal(app.elements.get("ai-thinking").hidden, true);
+      app.elements.get("undo-move").events.click();
+    } else {
+      app.elements.get("history-previous").events.click();
+      app.elements.get("history-previous").events.click();
+      app.elements.get("continue-from-history").events.click();
+    }
+    assert.equal(app.elements.get("ai-control").textContent, "Resume computers");
+    app.elements.get("reserve-list").children[0].events.click();
+    chooseBoardSpace(app, "5,0");
+    app.elements.get("confirm-action").events.click();
+    assert.equal(app.elements.get("ai-thinking").hidden, false, method);
+    const turn = app.runTimer();
+    assert.equal(app.workers[0].message.player, "black");
+    app.workers[0].onmessage({ data: {
+      action: { type: "place", pieceId: "B-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 }
+    } });
+    await turn;
+    assert.equal(app.elements.get("history-count").textContent, "2");
+    assert.equal(app.elements.get("turn-title").textContent, "White to move");
+  }
 });
 
 test("undo restores stacked positions and reopens a completed game", async function () {

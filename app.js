@@ -886,6 +886,7 @@
       render();
       return;
     }
+    aiPaused = false;
     gameStateRandom = null;
     if (currentRecord) delete currentRecord.random;
     if (actionRecord) saveActionRecord(actionRecord);
