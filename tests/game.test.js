@@ -847,22 +847,71 @@ test("shortest connection counts missing visible spaces on both edges and throug
   const state = Game.createInitialState();
   const initial = Game.shortestConnection(state, "white");
   assert.equal(initial.count, 17);
-  assert.equal(initial.cells.length, 17);
-  initial.cells.forEach(function (key, index) {
+  assert.equal(initial.cells.length, Game.BOARD.length);
+  const path = Array.from({ length: 17 }, function (_, index) {
+    const q = index - 8;
+    return Game.keyOf(q, q === -8 ? 1 : q === 8 ? -1 : 0);
+  });
+  path.forEach(function (key, index) {
     state.stacks[key].push({ id: "route-" + index, owner: "white", level: 0 });
   });
   assert.deepEqual(Game.shortestConnection(state, "white"), { count: 0, cells: [] });
 
-  const covered = initial.cells[Math.floor(initial.cells.length / 2)];
+  const covered = path[8];
   state.stacks[covered].push({ id: "cover", owner: "black", level: 1 });
   assert.deepEqual(Game.shortestConnection(state, "white"), { count: 1, cells: [covered] });
 
-  const edge = initial.cells[0];
+  const edge = path[0];
   state.stacks[edge].push({ id: "edge-cover", owner: "black", level: 1 });
   const result = Game.shortestConnection(state, "white");
   assert.equal(result.count, 2);
-  assert.equal(result.cells.length, result.count);
+  assert.ok(result.cells.includes(covered));
   assert.ok(result.cells.every(function (key) { return Game.visibleOwner(state, key) !== "white"; }));
+});
+
+test("placeable routes block opponents and empty center and require a fitting reserve piece", function () {
+  const state = Game.createInitialState();
+  const initial = Game.shortestConnection(state, "white", true);
+  assert.equal(initial.count, 17);
+  assert.ok(initial.cells.length > initial.count);
+  assert.ok(initial.cells.every(function (key) { return !Game.CENTER[key]; }));
+
+  Game.BOARD.forEach(function (cell) {
+    state.stacks[cell.key].push({ id: "opponent", owner: "black", level: 0 });
+  });
+  for (let q = -8; q <= 8; q += 1) {
+    const key = Game.keyOf(q, q === -8 ? 1 : q === 8 ? -1 : 0);
+    state.stacks[key].push({ id: "own", owner: "white", level: 1 });
+  }
+  ["4,0", "4,1", "4,2"].forEach(function (key) { state.stacks[key] = []; });
+  state.inventory.white = ["W-line-middle-0"];
+  assert.deepEqual(Game.shortestConnection(state, "white", true), { count: 1, cells: ["4,0"] });
+  state.inventory.white = ["W-triangle-0"];
+  assert.deepEqual(Game.shortestConnection(state, "white", true), { count: null, cells: [] });
+  state.inventory.white = [];
+  assert.deepEqual(Game.shortestConnection(state, "white", true), { count: null, cells: [] });
+
+  state.stacks["4,0"].push({ id: "own", owner: "white", level: 0 });
+  state.stacks["0,0"] = [];
+  state.inventory.white = ["W-line-middle-0"];
+  assert.deepEqual(Game.shortestConnection(state, "white", true), { count: null, cells: [] });
+});
+
+test("shortest connection highlights both branches of a tied route", function () {
+  const state = Game.createInitialState();
+  for (let q = -8; q <= 0; q += 1) {
+    state.stacks[Game.keyOf(q, q === -8 ? 1 : 0)].push({ id: "own", owner: "white", level: 0 });
+  }
+  for (let q = 1; q <= 7; q += 1) {
+    state.stacks[Game.keyOf(q, 1)].push({ id: "own", owner: "white", level: 0 });
+  }
+  ["7,0", "8,-1"].forEach(function (key) {
+    state.stacks[key].push({ id: "own", owner: "white", level: 0 });
+  });
+  const result = Game.shortestConnection(state, "white");
+  assert.equal(result.count, 1);
+  assert.ok(result.cells.includes("1,0"));
+  assert.ok(result.cells.includes("0,1"));
 });
 
 test("the space-control tiebreaker starts when either player runs out of reserve pieces", function () {

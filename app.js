@@ -295,20 +295,23 @@
     const center = Game.countControlledSpaces(position);
     ["white", "black"].forEach(function (player) {
       keyValues[player + "-connection"] = Game.shortestConnection(position, player);
+      keyValues[player + "-placeable"] = Game.shortestConnection(position, player, true);
       keyValues[player + "-center"] = {
         count: center[player],
         cells: Object.keys(Game.CENTER).filter(function (cellKey) {
           return Game.visibleOwner(position, cellKey) === player;
         })
       };
-      ["connection", "center"].forEach(function (metric) {
+      ["connection", "placeable", "center"].forEach(function (metric) {
         const key = player + "-" + metric;
         const button = document.getElementById(key);
         const count = keyValues[key].count;
-        button.textContent = String(count);
-        button.setAttribute("aria-label", player + (metric === "connection"
-          ? " spaces to connect: " + count + "; highlight one shortest route"
-          : " spaces controlled in the center: " + count + "; highlight spaces"));
+        const value = count === null ? "Unavailable" : String(count);
+        button.textContent = count === null ? "—" : value;
+        const label = metric === "connection" ? " spaces to connect" :
+          metric === "placeable" ? " placeable spaces to connect" : " spaces controlled in the center";
+        button.setAttribute("aria-label", player + label + ": " + value +
+          (metric === "center" ? "; highlight spaces" : "; highlight spaces on all minimum routes"));
       });
     });
   }
@@ -682,7 +685,7 @@
   }
 
   ["white", "black"].forEach(function (player) {
-    ["connection", "center"].forEach(function (metric) {
+    ["connection", "placeable", "center"].forEach(function (metric) {
       const key = player + "-" + metric;
       const button = document.getElementById(key);
       button.addEventListener("mouseenter", function () { hoveredKey = key; activeKey = key; drawBoard(); });

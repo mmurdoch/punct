@@ -486,16 +486,55 @@
     return score;
   }
 
-  function shortestConnection(state, player) {
-    const costs = BOARD.map(function (cell) {
-      return visibleOwner(state, cell.key) === player ? 0 : 1;
+  // PÜNCT position changes the anchor, not the set of possible footprints for a shape.
+  const PLACEMENT_FOOTPRINTS = Object.create(null);
+  DEFINITIONS.forEach(function (definition) {
+    if (PLACEMENT_FOOTPRINTS[definition.shape]) return;
+    const footprints = [];
+    const seen = new Set();
+    BOARD.forEach(function (anchor) {
+      for (let orientation = 0; orientation < 6; orientation += 1) {
+        const cells = translateCells(anchor, definition, orientation);
+        if (cells.some(function (key) { return !BOARD_BY_KEY[key] || CENTER[key]; })) continue;
+        const key = cells.slice().sort().join("|");
+        if (!seen.has(key)) {
+          seen.add(key);
+          footprints.push(cells);
+        }
+      }
     });
-    let best = null;
-    SIDE_INDICES.forEach(function (sides) {
+    PLACEMENT_FOOTPRINTS[definition.shape] = footprints;
+  });
+
+  function placementEligibleSpaces(state, player) {
+    const eligible = new Set();
+    const shapes = new Set(state.inventory[player].map(function (pieceId) {
+      return getDefinition(pieceId).shape;
+    }));
+    shapes.forEach(function (shape) {
+      PLACEMENT_FOOTPRINTS[shape].forEach(function (cells) {
+        if (cells.every(function (key) { return state.stacks[key].length === 0; })) {
+          cells.forEach(function (key) { eligible.add(key); });
+        }
+      });
+    });
+    return eligible;
+  }
+
+  function shortestConnection(state, player, placementOnly) {
+    const eligible = placementOnly ? placementEligibleSpaces(state, player) : null;
+    const costs = BOARD.map(function (cell) {
+      const owner = visibleOwner(state, cell.key);
+      if (owner === player) return 0;
+      if (!placementOnly || (!owner && eligible.has(cell.key))) return 1;
+      return Infinity;
+    });
+
+    function distancesFrom(starts) {
       const distances = new Array(BOARD.length).fill(Infinity);
-      const parents = new Array(BOARD.length).fill(-1);
       const queue = [];
-      sides.starts.forEach(function (index) {
+      starts.forEach(function (index) {
+        if (costs[index] === Infinity) return;
         distances[index] = costs[index];
         const entry = { index: index, distance: costs[index] };
         if (costs[index]) queue.push(entry);
@@ -503,31 +542,40 @@
       });
       while (queue.length) {
         const entry = queue.shift();
-        const current = entry.index;
-        if (entry.distance !== distances[current]) continue;
-        if (sides.targets[current]) {
-          if (!best || distances[current] < best.count) {
-            const missing = [];
-            for (let index = current; index !== -1; index = parents[index]) {
-              if (costs[index]) missing.push(BOARD[index].key);
-            }
-            best = { count: distances[current], cells: missing };
-          }
-          break;
-        }
-        NEIGHBOR_INDICES[current].forEach(function (neighbor) {
-          const distance = distances[current] + costs[neighbor];
+        if (entry.distance !== distances[entry.index]) continue;
+        NEIGHBOR_INDICES[entry.index].forEach(function (neighbor) {
+          const distance = entry.distance + costs[neighbor];
           if (distance < distances[neighbor]) {
             distances[neighbor] = distance;
-            parents[neighbor] = current;
             const next = { index: neighbor, distance: distance };
             if (costs[neighbor]) queue.push(next);
             else queue.unshift(next);
           }
         });
       }
+      return distances;
+    }
+
+    let best = Infinity;
+    const routes = [];
+    SIDE_INDICES.forEach(function (sides) {
+      const ends = [];
+      sides.targets.forEach(function (target, index) { if (target) ends.push(index); });
+      const fromStart = distancesFrom(sides.starts);
+      const fromEnd = distancesFrom(ends);
+      const count = Math.min.apply(null, ends.map(function (index) { return fromStart[index]; }));
+      routes.push({ count: count, fromStart: fromStart, fromEnd: fromEnd });
+      best = Math.min(best, count);
     });
-    return { count: best.count, cells: best.cells };
+    if (best === Infinity) return { count: null, cells: [] };
+    const cells = BOARD.filter(function (cell, index) {
+      return costs[index] === 1 && routes.some(function (route) {
+        return route.count === best && route.fromStart[index] + route.fromEnd[index] - 1 === best;
+      });
+    }).map(function (cell) {
+      return cell.key;
+    });
+    return { count: best, cells: cells };
   }
 
   function getOutcome(state) {

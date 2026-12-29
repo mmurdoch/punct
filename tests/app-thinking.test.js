@@ -172,6 +172,8 @@ test("board key highlights the displayed position and follows replay", function 
   const board = app.elements.get("board");
   const whiteConnection = app.elements.get("white-connection");
   const blackConnection = app.elements.get("black-connection");
+  const whitePlaceable = app.elements.get("white-placeable");
+  const blackPlaceable = app.elements.get("black-placeable");
   const whiteCenter = app.elements.get("white-center");
   const blackCenter = app.elements.get("black-center");
   function highlights() {
@@ -181,12 +183,19 @@ test("board key highlights the displayed position and follows replay", function 
   assert.equal(whiteConnection.textContent, "17");
   assert.equal(whiteCenter.textContent, "0");
   whiteConnection.events.mouseenter();
-  assert.equal(highlights().length, 17);
+  assert.equal(highlights().length, Game.BOARD.length);
   whiteConnection.events.mouseleave();
   assert.equal(highlights(), null);
   blackConnection.events.mouseenter();
-  assert.equal(highlights().length, 17);
+  assert.equal(highlights().length, Game.BOARD.length);
   blackConnection.events.mouseleave();
+  for (const button of [whitePlaceable, blackPlaceable]) {
+    assert.equal(button.textContent, "17");
+    button.events.mouseenter();
+    assert.ok(highlights().length > 17);
+    assert.ok(highlights().every(function (key) { return !Game.CENTER[key]; }));
+    button.events.mouseleave();
+  }
 
   const actions = [
     { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
@@ -199,8 +208,13 @@ test("board key highlights the displayed position and follows replay", function 
   const state = Game.loadGameState(Game.createGameState(actions));
   const center = Object.keys(Game.CENTER).filter(function (key) { return Game.visibleOwner(state, key) === "white"; });
   const blackCells = Object.keys(Game.CENTER).filter(function (key) { return Game.visibleOwner(state, key) === "black"; });
+  const placeable = Game.shortestConnection(state, "white", true);
   assert.ok(center.length > 0);
   assert.ok(blackCells.length > 0);
+  assert.equal(whitePlaceable.textContent, String(placeable.count));
+  whitePlaceable.events.mouseenter();
+  assert.deepEqual(highlights().sort(), placeable.cells.sort());
+  whitePlaceable.events.mouseleave();
   assert.equal(whiteCenter.textContent, String(center.length));
   assert.match(whiteCenter.attributes["aria-label"], new RegExp(": " + center.length));
   whiteCenter.events.focus();
@@ -210,6 +224,8 @@ test("board key highlights the displayed position and follows replay", function 
   app.elements.get("history-previous").events.click();
   assert.equal(whiteCenter.textContent, "0");
   assert.deepEqual(highlights(), []);
+  const replay = Game.loadGameState(Game.createGameState(actions.slice(0, 2)));
+  assert.equal(whitePlaceable.textContent, String(Game.shortestConnection(replay, "white", true).count));
   app.elements.get("history-next").events.click();
   assert.deepEqual(highlights().sort(), center.sort());
   app.elements.get("history-next").events.click();
@@ -219,7 +235,7 @@ test("board key highlights the displayed position and follows replay", function 
   assert.equal(blackCenter.textContent, String(blackCells.length));
   assert.deepEqual(highlights().sort(), blackCells.sort());
   whiteConnection.events.focus();
-  assert.equal(highlights().length, Number(whiteConnection.textContent));
+  assert.ok(highlights().length >= Number(whiteConnection.textContent));
   whiteConnection.events.blur();
   assert.deepEqual(highlights().sort(), blackCells.sort());
   blackCenter.events.mouseleave();

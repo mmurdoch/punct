@@ -272,6 +272,12 @@ h1 em { color: var(--green); font-weight: 500; }
   .ai-thinking-spinner { animation: none; }
 }
 
+@media (max-width: 1400px) {
+  .board-key { position: static; grid-area: 2 / 1; justify-self: end; margin: 8px 8px 0; }
+  .ai-thinking { position: static; grid-area: 1 / 1; justify-self: start; margin: 8px 8px 0; }
+  #board { grid-area: 3 / 1; }
+}
+
 #board {
   display: block;
   width: min(100%, 790px);
@@ -1006,9 +1012,7 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
   .feedback-concerns { grid-template-columns: 1fr; gap: 18px; }
   .board-panel { padding: 13px 10px 12px; }
   .board-wrap { margin-top: 8px; }
-  .board-key { position: static; grid-area: 2 / 1; justify-self: end; margin: 8px 8px 0; }
-  .ai-thinking { position: static; grid-area: 1 / 1; justify-self: start; margin: 8px 8px 0; }
-  #board { grid-area: 3 / 1; width: min(100%, 620px); }
+  #board { width: min(100%, 620px); }
   .control-panel { padding: 17px; }
   .comparison-panel, .records-toolbar, .records-list-section, .neural-network-panel { padding: 16px; }
   .control-summary-metrics { grid-template-columns: 1fr; }
