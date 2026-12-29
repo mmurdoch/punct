@@ -714,13 +714,11 @@ test("undo cancels an active AI search and a human move resumes the computer", a
     action: { type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 }
   } });
   assert.equal(app.elements.get("history-count").textContent, "0");
-  assert.equal(app.elements.get("ai-control").hidden, true);
   assert.equal(app.elements.get("continue-from-history").disabled, false);
   app.elements.get("reserve-list").children[0].events.click();
   chooseBoardSpace(app, "-5,0");
   app.elements.get("confirm-action").events.click();
   assert.equal(app.elements.get("ai-thinking").hidden, false);
-  assert.equal(app.elements.get("ai-control").hidden, true);
   const resumed = app.runTimer();
   assert.equal(app.workers[1].message.player, "black");
   app.workers[1].onmessage({ data: {
@@ -767,7 +765,6 @@ test("a replacement human move resumes the computer after undo or continuing fro
       app.elements.get("history-previous").events.click();
       app.elements.get("continue-from-history").events.click();
     }
-    assert.equal(app.elements.get("ai-control").hidden, true);
     assert.equal(app.elements.get("continue-from-history").disabled, method === "history");
     app.elements.get("reserve-list").children[0].events.click();
     chooseBoardSpace(app, "5,0");
@@ -1692,12 +1689,11 @@ test("a game copied from history loads on the playable board", async function ()
   }));
 });
 
-test("thinking indicator follows pause, resume, and worker errors", async function () {
+test("thinking indicator follows undo, continuation, and worker errors", async function () {
   const app = createApp();
   const white = app.elements.get("white-player");
   const black = app.elements.get("black-player");
   const thinking = app.elements.get("ai-thinking");
-  const control = app.elements.get("ai-control");
   assert.equal(thinking.hidden, true);
   black.value = "ai";
   black.events.change();
@@ -1708,15 +1704,18 @@ test("thinking indicator follows pause, resume, and worker errors", async functi
   const firstTurn = app.runTimer();
   app.advanceClock(2500);
   assert.equal(app.elements.get("ai-thinking-time").textContent, "2s");
-  control.events.click();
+  app.workers[0].onmessage({ data: {
+    action: { type: "place", pieceId: "W-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 }
+  } });
   await firstTurn;
+  const interruptedTurn = app.runTimer();
+  app.elements.get("undo-move").events.click();
+  await interruptedTurn;
   assert.equal(app.workers[0].terminated, true);
   assert.equal(thinking.hidden, true);
   assert.equal(app.activeIntervals(), 0);
-  assert.equal(control.hidden, true);
   assert.equal(app.elements.get("continue-from-history").disabled, false);
   app.elements.get("continue-from-history").events.click();
-  assert.equal(control.hidden, false);
   assert.equal(app.elements.get("continue-from-history").disabled, true);
   assert.equal(thinking.hidden, false);
   assert.equal(app.elements.get("ai-thinking-time").textContent, "0s");
@@ -1762,7 +1761,6 @@ test("game-over message can be dismissed without changing the finished game", as
   app.elements.get("board").events.click({
     target: { closest: function () { return { getAttribute: function () { return "-5,0"; } }; } }
   });
-  app.elements.get("ai-control").events.click();
   assert.equal(overlay.hidden, true);
   assert.equal(app.elements.get("turn-title").textContent, "Game complete");
   assert.equal(app.elements.get("history-count").textContent, "1");
@@ -1771,8 +1769,6 @@ test("game-over message can be dismissed without changing the finished game", as
   await finishGame();
   assert.equal(overlay.hidden, false);
   app.document.events.keydown({ key: "Escape" });
-  assert.equal(overlay.hidden, true);
-  app.elements.get("ai-control").events.click();
   assert.equal(overlay.hidden, true);
   assert.equal(app.elements.get("history-count").textContent, "1");
 });
@@ -1892,7 +1888,6 @@ test("either color can use the saved finalist and records identify the AI side",
     const select = app.elements.get(color + "-player");
     select.value = "ai";
     select.events.change();
-    assert.equal(app.elements.get("ai-control").hidden, true);
     const turn = app.runTimer();
     assert.equal(app.workers[0].message.player, color);
     const position = Game.createInitialState();

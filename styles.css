@@ -189,10 +189,6 @@ h1 em { color: var(--green); font-weight: 500; }
   font-family: "DM Mono", monospace;
   font-size: 10px;
 }
-.board-heading-actions { display: flex; align-items: center; gap: 12px; }
-.ai-control { padding: 6px 9px; font-size: 10px; }
-.ai-control[hidden] { display: none; }
-
 .board-wrap {
   position: relative;
   display: grid;

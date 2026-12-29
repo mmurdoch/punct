@@ -29,7 +29,6 @@
     whiteChip: document.getElementById("white-chip"),
     blackChip: document.getElementById("black-chip"),
     moveCount: document.getElementById("move-count"),
-    aiControl: document.getElementById("ai-control"),
     aiThinking: document.getElementById("ai-thinking"),
     aiThinkingTime: document.getElementById("ai-thinking-time"),
     humanThinking: document.getElementById("human-thinking"),
@@ -273,7 +272,6 @@
     }
     const moveNumber = readOnlyView ? position.moveCount : Math.floor(position.moveCount / 2) + 1;
     elements.moveCount.textContent = "Move " + moveNumber;
-    elements.aiControl.hidden = readOnlyView || isGameOver() || gameMode() !== "ai-ai" || aiPaused;
     if (!isGameOver() && isComputer(state.turn)) {
       updateStatus(aiPaused ? "Computer game paused." :
         "Computer is choosing a move. This search can take several minutes.");
@@ -1268,17 +1266,6 @@
   elements.playAgain.addEventListener("click", newGame);
   elements.whitePlayer.addEventListener("change", changePlayers);
   elements.blackPlayer.addEventListener("change", changePlayers);
-  elements.aiControl.addEventListener("click", function () {
-    if (readOnlyView || isGameOver() || gameMode() !== "ai-ai" || aiPaused) return;
-    aiPaused = true;
-    searchGeneration += 1;
-    if (aiTimer) window.clearTimeout(aiTimer);
-    aiTimer = null;
-    if (cancelSearch) cancelSearch();
-    if (isComputer(state.turn) || isGameOver()) stopThinking();
-    render();
-  });
-
   async function pollLiveTuning() {
     try {
       const job = await Storage.request("/tuning/" + encodeURIComponent(liveTuning.id));
