@@ -167,6 +167,76 @@ function chooseBoardSpace(app, cellKey, keyboard) {
   app.elements.get("board").events[keyboard ? "keydown" : "click"](event);
 }
 
+test("suggestions explain and preview a legal move without playing it", async function () {
+  const app = createApp();
+  const action = { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 };
+  app.elements.get("suggestion-request").events.click();
+  const worker = app.workers[0];
+  assert.equal(worker.message.player, "white");
+  assert.equal(app.elements.get("suggestion-request").disabled, true);
+  worker.onmessage({ data: { action: action, decision: { summary: { selection: {} } } } });
+  assert.equal(worker.terminated, true);
+  assert.match(app.elements.get("suggestion-move").textContent, /straight piece/);
+  assert.match(app.elements.get("suggestion-explanation").textContent, /shortens your estimated connection route/);
+  assert.match(app.elements.get("suggestion-explanation").textContent, /not a count of moves/);
+  assert.equal(app.elements.get("suggestion-show").hidden, false);
+  app.elements.get("suggestion-show").events.click();
+  assert.equal(app.elements.get("confirm-action").disabled, false);
+  assert.equal(app.elements.get("history-count").textContent, "0");
+  app.elements.get("confirm-action").events.click();
+  await app.elements.get("copy-game-state").events.click();
+  assert.deepEqual(JSON.parse(app.clipboard()).actions, [action]);
+  assert.equal(app.elements.get("suggestion-show").hidden, true);
+  assert.equal(app.elements.get("suggestion-move").textContent, "");
+});
+
+test("suggestion searches cancel on position changes and panel close, and report failures", function () {
+  const app = createApp();
+  const request = app.elements.get("suggestion-request");
+  const panel = app.elements.get("suggestion-panel");
+  request.events.click();
+  const stale = app.workers[0];
+  app.elements.get("new-game-top").events.click();
+  assert.equal(stale.terminated, true);
+  stale.onmessage({ data: { action: { type: "bad" } } });
+  assert.equal(app.elements.get("suggestion-move").textContent, "");
+  request.events.click();
+  panel.open = false;
+  panel.events.toggle();
+  assert.equal(app.workers[1].terminated, true);
+  assert.match(app.elements.get("suggestion-status").textContent, /cancelled/);
+  request.events.click();
+  app.workers[2].onmessage({ data: { error: "model unavailable" } });
+  assert.match(app.elements.get("suggestion-status").textContent, /model unavailable/);
+  assert.equal(request.disabled, false);
+  request.events.click();
+  app.workers[3].onmessage({ data: { action: { type: "bad" } } });
+  assert.match(app.elements.get("suggestion-status").textContent, /Suggestion failed/);
+  assert.equal(app.elements.get("suggestion-show").hidden, true);
+});
+
+test("suggestions are disabled in replay, on AI turns and after game over", function () {
+  const app = createApp(null, true);
+  const request = app.elements.get("suggestion-request");
+  request.events.click();
+  chooseBoardSpace(app, "-5,0");
+  app.elements.get("reserve-list").children[0].events.click();
+  app.elements.get("confirm-action").events.click();
+  assert.equal(app.workers[0].terminated, true);
+  assert.equal(request.disabled, true);
+  app.elements.get("history-previous").events.click();
+  assert.equal(request.disabled, true);
+  app.elements.get("new-game-top").events.click();
+  app.elements.get("white-player").value = "ai";
+  app.elements.get("white-player").events.change();
+  assert.equal(request.disabled, true);
+  const archive = createApp(null, false, {
+    search: "?record=missing",
+    request: function () { return Promise.reject(new Error("not found")); }
+  });
+  assert.equal(archive.elements.get("suggestion-panel").hidden, true);
+});
+
 test("board key highlights the displayed position and follows replay", function () {
   const app = createApp();
   const board = app.elements.get("board");
