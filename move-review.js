@@ -733,6 +733,7 @@
   });
 
   if (suggestionMode) {
+    byId("review-actions").setAttribute("data-suggestion", "");
     byId("suggestion-evidence").hidden = false;
     byId("review-assessments").hidden = true;
     byId("review-reason-field").hidden = true;
