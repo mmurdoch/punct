@@ -38,6 +38,12 @@
     turnKicker: document.getElementById("turn-kicker"),
     turnTitle: document.getElementById("turn-title"),
     turnIndicator: document.getElementById("turn-indicator"),
+    suggestionPanel: document.getElementById("suggestion-panel"),
+    suggestionRequest: document.getElementById("suggestion-request"),
+    suggestionStatus: document.getElementById("suggestion-status"),
+    suggestionMove: document.getElementById("suggestion-move"),
+    suggestionExplanation: document.getElementById("suggestion-explanation"),
+    suggestionShow: document.getElementById("suggestion-show"),
     reserveList: document.getElementById("reserve-list"),
     whiteReserve: document.getElementById("white-reserve"),
     whiteReserveList: document.getElementById("white-reserve-list"),
@@ -119,6 +125,11 @@
   let liveSnapshot = null;
   let liveRecord = null;
   let loadedGame = false;
+  let suggestionWorker = null;
+  let suggestionAction = null;
+  let suggestionPosition = null;
+  let suggestionMoveCount = null;
+  let suggestionAvailable = false;
 
   function isGameOver() {
     return !!state.result;
@@ -676,6 +687,7 @@
   }
 
   function render(animation) {
+    renderSuggestion();
     renderTurn();
     renderReserves();
     renderActionTools();
@@ -683,6 +695,129 @@
     renderKey();
     drawBoard(animation);
   }
+
+  function cancelSuggestion() {
+    if (suggestionWorker) suggestionWorker.terminate();
+    suggestionWorker = null;
+  }
+
+  function renderSuggestion() {
+    const available = !readOnlyView && replayPly === null && !isGameOver() && !isComputer(state.turn);
+    if (suggestionPosition !== state || suggestionMoveCount !== state.moveCount || suggestionAvailable !== available) {
+      cancelSuggestion();
+      suggestionAction = null;
+      suggestionPosition = state;
+      suggestionMoveCount = state.moveCount;
+      suggestionAvailable = available;
+      elements.suggestionStatus.textContent = available
+        ? "Find a move for " + (state.turn === "white" ? "White" : "Black") + "."
+        : "Suggestions are available on a human player's live turn.";
+      elements.suggestionMove.textContent = "";
+      elements.suggestionExplanation.textContent = "";
+    }
+    elements.suggestionPanel.hidden = readOnlyView;
+    elements.suggestionRequest.disabled = !available || !!suggestionWorker;
+    elements.suggestionShow.hidden = !available || !suggestionAction;
+  }
+
+  function explainSuggestion(position, action, decision) {
+    const player = position.turn;
+    const beforeConnection = Game.shortestConnection(position, player).count;
+    const beforeCenter = Game.countControlledSpaces(position)[player];
+    const after = Game.cloneState(position);
+    const result = Game.applyAction(after, action, player);
+    if (!result.valid) throw new Error("The suggested move is not legal: " + result.reason);
+    if (after.result) {
+      return after.winner === player ? "This move wins the game immediately." :
+        "This move ends the game: " + after.result;
+    }
+    const connection = Game.shortestConnection(after, player).count;
+    const center = Game.countControlledSpaces(after)[player];
+    const summary = decision && decision.summary;
+    const override = summary && summary.selection && summary.selection.tacticalOverride;
+    const tactical = {
+      "forced-win": "The AI found a forced win against every legal reply. ",
+      "immediate-defense": "The AI selected this as a defense against an immediate threat. ",
+      "avoided-confirmed-fork": "The AI selected this to avoid a confirmed forcing threat. "
+    };
+    const route = connection < beforeConnection
+      ? "It shortens your estimated connection route from " + beforeConnection + " to " + connection +
+        " spaces not yet controlled by you, bringing the sides closer together. "
+      : "Your estimated connection route changes from " + beforeConnection + " to " + connection +
+        " spaces not yet controlled by you. ";
+    const centerChange = center > beforeCenter
+      ? "It also increases your center control from " + beforeCenter + " to " + center +
+        " spaces, useful if the game ends by reserve exhaustion. "
+      : "Your center control changes from " + beforeCenter + " to " + center + " spaces. ";
+    return (tactical[override] || "") +
+      "Best AI favored this move after searching possible replies. " + route + centerChange +
+      "These position measures are not necessarily why the AI chose it, and the route is not a count of moves. The suggestion does not guarantee success.";
+  }
+
+  elements.suggestionRequest.addEventListener("click", function () {
+    if (!suggestionAvailable || suggestionWorker) return;
+    suggestionAction = null;
+    elements.suggestionMove.textContent = "";
+    elements.suggestionExplanation.textContent = "";
+    elements.suggestionShow.hidden = true;
+    elements.suggestionStatus.textContent = "Searching for a move...";
+    try {
+      const worker = new Worker("game-search-worker.js");
+      suggestionWorker = worker;
+      elements.suggestionRequest.disabled = true;
+      worker.onmessage = function (event) {
+        if (suggestionWorker !== worker) return;
+        try {
+          if (!event.data || typeof event.data !== "object") throw new Error("The search worker returned an invalid response.");
+          if (event.data.error) throw new Error(event.data.error);
+          if (!event.data.action) throw new Error("No legal move was found.");
+          const explanation = explainSuggestion(state, event.data.action, event.data.decision);
+          suggestionAction = event.data.action;
+          elements.suggestionMove.textContent = Board.describeAction(suggestionAction, state) + ".";
+          elements.suggestionExplanation.textContent = explanation;
+          elements.suggestionStatus.textContent = "Suggested move";
+        } catch (error) {
+          elements.suggestionStatus.textContent = "Suggestion failed: " + error.message;
+        }
+        cancelSuggestion();
+        renderSuggestion();
+      };
+      worker.onerror = function (event) {
+        event.preventDefault();
+        if (suggestionWorker !== worker) return;
+        elements.suggestionStatus.textContent = "Suggestion failed: " + (event.message || "The search worker failed.");
+        cancelSuggestion();
+        renderSuggestion();
+      };
+      worker.onmessageerror = function () {
+        if (suggestionWorker !== worker) return;
+        elements.suggestionStatus.textContent = "Suggestion failed: The search worker returned an invalid response.";
+        cancelSuggestion();
+        renderSuggestion();
+      };
+      worker.postMessage({ state: state, player: state.turn });
+    } catch (error) {
+      cancelSuggestion();
+      elements.suggestionStatus.textContent = "Suggestion failed: " + error.message;
+      renderSuggestion();
+    }
+  });
+
+  elements.suggestionPanel.addEventListener("toggle", function () {
+    if (!elements.suggestionPanel.open && suggestionWorker) {
+      cancelSuggestion();
+      elements.suggestionStatus.textContent = "Search cancelled. Find a move to try again.";
+      renderSuggestion();
+    }
+  });
+
+  elements.suggestionShow.addEventListener("click", function () {
+    if (!suggestionAvailable || !suggestionAction) return;
+    pendingCellKey = null;
+    activeAction = Object.assign({}, suggestionAction);
+    render();
+    updateStatus("Suggested move shown on the board. Confirm it or choose another move.");
+  });
 
   ["white", "black"].forEach(function (player) {
     ["connection", "placeable", "center"].forEach(function (metric) {

@@ -146,6 +146,18 @@
           <p id="status-message" aria-live="polite">Place a piece or move one already in play.</p>
         </div>
 
+        <details class="suggestion-card" id="suggestion-panel">
+          <summary>Suggested move</summary>
+          <p>Ask Best AI for a suggestion for the current player's turn. Its search may take several minutes.</p>
+          <button class="button button-quiet" id="suggestion-request" type="button">Find a move</button>
+          <div class="suggestion-result" aria-live="polite">
+            <p id="suggestion-status">Suggestions are available on a human player's live turn.</p>
+            <strong id="suggestion-move"></strong>
+            <p id="suggestion-explanation"></p>
+          </div>
+          <button class="button button-quiet" id="suggestion-show" type="button" hidden>Show on board</button>
+        </details>
+
         <div class="panel-section" id="live-game-tools" hidden>
           <button class="button button-quiet" id="copy-live-game-state" type="button" disabled>Copy current state</button>
           <button class="button button-quiet" id="copy-live-full-record" type="button" disabled>Copy full record</button>

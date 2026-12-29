@@ -436,6 +436,11 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .turn-card strong { display: block; margin: 8px 0 4px; font-family: "Playfair Display", Georgia, serif; font-size: 18px; font-weight: 500; }
 .turn-card p { margin: 0; color: #6b7068; font-size: 10px; line-height: 1.55; }
 
+.suggestion-card { padding: 0 0 16px; border-bottom: 1px solid var(--line); }
+.suggestion-card summary { cursor: pointer; font-size: 13px; font-weight: 700; }
+.suggestion-card p { margin: 10px 0; color: var(--muted); font-size: 10px; line-height: 1.55; }
+.suggestion-result strong { display: block; font-size: 11px; line-height: 1.5; }
+
 .action-section { padding-top: 17px; }
 .text-button {
   border: 0;
