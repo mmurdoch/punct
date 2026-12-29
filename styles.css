@@ -435,7 +435,8 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
 .suggestion-card { padding: 0 0 16px; border-bottom: 1px solid var(--line); }
 .suggestion-card summary { cursor: pointer; font-size: 13px; font-weight: 700; }
 .suggestion-card p { margin: 10px 0; color: var(--muted); font-size: 10px; line-height: 1.55; }
-.suggestion-result strong { display: block; font-size: 11px; line-height: 1.5; }
+.suggestion-move { padding: 0; border: 0; background: none; color: var(--green); font-size: 11px; font-weight: 700; line-height: 1.5; text-align: left; text-decoration: underline; cursor: pointer; }
+.suggestion-move[hidden] { display: none; }
 
 .action-section { padding-top: 17px; }
 .text-button {

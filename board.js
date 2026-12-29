@@ -607,12 +607,12 @@
     });
   }
 
-  function describeAction(action, position) {
+  function describeAction(action, position, imperative) {
     const piece = position.pieces[action.pieceId];
     const definition = piece || Game.getDefinition(action.pieceId);
     const type = definition.shape === "straight" ? "straight" : definition.shape === "angle" ? "angular" : "triangular";
     const article = type === "angular" ? "an" : "a";
-    const verb = action.type === "place" ? "placed" : "moved";
+    const verb = action.type === "place" ? (imperative ? "Place" : "placed") : (imperative ? "Move" : "moved");
     const from = action.type === "move" && piece
       ? " from PÜNCT (" + piece.anchor.q + ", " + piece.anchor.r + ")" : "";
     return verb + " " + article + " " + type + " piece" + from + ": " +
