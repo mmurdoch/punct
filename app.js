@@ -62,6 +62,8 @@
     historyNext: document.getElementById("history-next"),
     historyLast: document.getElementById("history-last"),
     historyPosition: document.getElementById("history-position"),
+    undoMove: document.getElementById("undo-move"),
+    continueFromHistory: document.getElementById("continue-from-history"),
     historyAnnotation: document.getElementById("history-annotation"),
     historyNoteLabel: document.getElementById("history-note-label"),
     historyAssessment: document.getElementById("history-assessment"),
@@ -256,7 +258,7 @@
     }
     const moveNumber = readOnlyView ? position.moveCount : Math.floor(position.moveCount / 2) + 1;
     elements.moveCount.textContent = "Move " + moveNumber;
-    elements.aiControl.hidden = gameMode() !== "ai-ai" || isGameOver();
+    elements.aiControl.hidden = readOnlyView || isGameOver() || (gameMode() !== "ai-ai" && !aiPaused);
     elements.aiControl.textContent = aiPaused ? "Resume computers" : "Pause computers";
     if (!isGameOver() && isComputer(state.turn)) {
       updateStatus(aiPaused ? "Computer game paused." :
@@ -294,6 +296,10 @@
     elements.historyLast.disabled = ply === history.length;
     elements.historyPosition.textContent = replayPly === null
       ? (archiveView ? "Latest" : "Live") : "Ply " + ply + " / " + history.length;
+    elements.undoMove.hidden = readOnlyView;
+    elements.continueFromHistory.hidden = readOnlyView;
+    elements.undoMove.disabled = readOnlyView || !history.length || replayPly !== null;
+    elements.continueFromHistory.disabled = readOnlyView || replayPly === null;
     if (!history.length) {
       const empty = document.createElement("li");
       empty.className = "history-empty";
@@ -496,6 +502,43 @@
       if (itemBounds.top < listBounds.top) elements.history.scrollTop += itemBounds.top - listBounds.top;
       else if (itemBounds.bottom > listBounds.bottom) elements.history.scrollTop += itemBounds.bottom - listBounds.bottom;
     }
+  }
+
+  function continueFromPly(ply) {
+    if (readOnlyView || ply < 0 || ply >= history.length) return;
+    const restored = historyState(ply);
+    if (aiTimer) window.clearTimeout(aiTimer);
+    aiTimer = null;
+    searchGeneration += 1;
+    if (cancelSearch) cancelSearch();
+    stopThinking();
+    archiveInterruptedGame();
+    const previousRecord = currentRecord;
+    const newRecord = makeGameRecord();
+    newRecord.originId = previousRecord.originId || previousRecord.id;
+    newRecord.actions = previousRecord.actions.slice(0, ply);
+    currentRecord = newRecord;
+    state = restored;
+    history = history.slice(0, ply);
+    replayPly = null;
+    replayState = null;
+    activeAction = null;
+    pendingCellKey = null;
+    highlightedPieceId = null;
+    annotationIndex = null;
+    elements.historyAnnotation.hidden = true;
+    resultDismissed = false;
+    gameStateRandom = null;
+    aiPaused = isComputer("white") || isComputer("black");
+    try {
+      window.sessionStorage.setItem(CURRENT_RECORD_KEY, currentRecord.id);
+    } catch (error) {
+      storageWarning = "The current game session could not be tracked: " + error.message;
+      elements.recordStorageStatus.textContent = storageWarning;
+    }
+    persistRecords();
+    render();
+    scheduleComputerTurn();
   }
 
   function persistRecords() {
@@ -1014,6 +1057,14 @@
   });
   elements.historyLast.addEventListener("click", function () {
     navigateHistory(history.length);
+  });
+  elements.undoMove.addEventListener("click", function () {
+    if (!readOnlyView && replayPly === null && history.length) continueFromPly(history.length - 1);
+  });
+  elements.continueFromHistory.addEventListener("click", function () {
+    if (readOnlyView || replayPly === null) return;
+    if (!window.confirm("Continue from this position? Later moves will be removed from the current game.")) return;
+    continueFromPly(replayPly);
   });
   elements.historyNoteSave.addEventListener("click", function () {
     if (annotationIndex === null || annotationBusy) return;

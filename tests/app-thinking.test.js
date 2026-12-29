@@ -281,6 +281,8 @@ test("saved game links replay records without creating or changing a game", asyn
   assert.equal(app.elements.get("history-position").textContent, "Latest");
   assert.equal(app.elements.get("record-storage-status").textContent, "Read-only saved game.");
   assert.equal(app.elements.get("move-history").children[0].children[3].disabled, true);
+  assert.equal(app.elements.get("undo-move").hidden, true);
+  assert.equal(app.elements.get("continue-from-history").hidden, true);
   app.elements.get("history-previous").events.click();
   assert.equal(app.elements.get("history-position").textContent, "Ply 2 / 3");
   app.elements.get("history-last").events.click();
@@ -497,6 +499,133 @@ test("replay navigation reveals the current move and jumps to either end", funct
   assert.equal(app.elements.get("history-position").textContent, "Live");
   assert.equal(history.scrollTop, 0);
   assert.equal(last.disabled, true);
+});
+
+test("undo and continuing from history create a playable timeline and preserve the original record", async function () {
+  const app = createApp();
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "place", pieceId: "W-line-middle-1", anchor: { q: 0, r: 5 }, orientation: 0 }
+  ];
+  assert.equal(app.elements.get("undo-move").disabled, true);
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState(actions, 123));
+  app.elements.get("load-game-state").events.click();
+  app.elements.get("move-history").children[2].children[3].events.click();
+  app.elements.get("history-assessment").value = "good";
+  app.elements.get("history-note-save").events.click();
+  await app.elements.get("copy-full-record").events.click();
+  const original = JSON.parse(app.clipboard());
+  app.elements.get("undo-move").events.click();
+  await app.elements.get("copy-full-record").events.click();
+  let branch = JSON.parse(app.clipboard());
+  assert.notEqual(branch.id, original.id);
+  assert.equal(branch.originId, original.id);
+  assert.equal(branch.actions.length, 2);
+  assert.equal(branch.actions[0].annotation.assessment, "good");
+  assert.equal(branch.random, undefined);
+  assert.equal(app.elements.get("turn-title").textContent, "White to move");
+  assert.equal(app.elements.get("history-position").textContent, "Live");
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.ok(app.records.some(function (record) {
+    return record.id === original.id && record.status === "interrupted" && record.actions.length === 3;
+  }));
+  assert.ok(app.records.some(function (record) {
+    return record.id === branch.id && record.status === "in-progress" && record.actions.length === 2;
+  }));
+  app.elements.get("history-previous").events.click();
+  assert.equal(app.elements.get("undo-move").disabled, true);
+  app.window.confirm = function () { return false; };
+  app.elements.get("continue-from-history").events.click();
+  assert.equal(app.elements.get("history-count").textContent, "2");
+  assert.equal(app.elements.get("history-position").textContent, "Ply 1 / 2");
+  app.elements.get("history-previous").events.click();
+  app.window.confirm = function () { return true; };
+  app.elements.get("continue-from-history").events.click();
+  await app.elements.get("copy-full-record").events.click();
+  branch = JSON.parse(app.clipboard());
+  assert.equal(branch.actions.length, 0);
+  assert.equal(app.elements.get("history-position").textContent, "Live");
+  assert.equal(app.elements.get("turn-title").textContent, "White to move");
+  app.elements.get("reserve-list").children[0].events.click();
+  chooseBoardSpace(app, "-5,0");
+  app.elements.get("confirm-action").events.click();
+  await app.elements.get("copy-game-state").events.click();
+  assert.equal(JSON.parse(app.clipboard()).actions.length, 1);
+});
+
+test("undo cancels an active AI search and keeps the computer paused until resumed", async function () {
+  const app = createApp();
+  app.elements.get("black-player").value = "ai";
+  app.elements.get("black-player").events.change();
+  app.elements.get("reserve-list").children[0].events.click();
+  chooseBoardSpace(app, "-5,0");
+  app.elements.get("confirm-action").events.click();
+  const turn = app.runTimer();
+  const worker = app.workers[0];
+  app.elements.get("undo-move").events.click();
+  await turn;
+  assert.equal(worker.terminated, true);
+  worker.onmessage({ data: {
+    action: { type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 }
+  } });
+  assert.equal(app.elements.get("history-count").textContent, "0");
+  assert.equal(app.elements.get("ai-control").hidden, false);
+  assert.equal(app.elements.get("ai-control").textContent, "Resume computers");
+  app.elements.get("reserve-list").children[0].events.click();
+  chooseBoardSpace(app, "-5,0");
+  app.elements.get("confirm-action").events.click();
+  assert.equal(app.elements.get("ai-thinking").hidden, true);
+  assert.match(app.elements.get("status-message").textContent, /paused/);
+  app.elements.get("ai-control").events.click();
+  assert.equal(app.elements.get("ai-thinking").hidden, false);
+  const resumed = app.runTimer();
+  assert.equal(app.workers[1].message.player, "black");
+  app.workers[1].onmessage({ data: {
+    action: { type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 }
+  } });
+  await resumed;
+  assert.equal(app.elements.get("history-count").textContent, "2");
+  app.elements.get("undo-move").events.click();
+  assert.equal(app.elements.get("turn-title").textContent, "Black to move");
+  assert.equal(app.elements.get("ai-thinking").hidden, true);
+  assert.equal(app.elements.get("ai-control").textContent, "Resume computers");
+});
+
+test("undo restores stacked positions and reopens a completed game", async function () {
+  const app = createApp();
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "place", pieceId: "W-line-middle-1", anchor: { q: 0, r: 5 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-1", anchor: { q: -5, r: 2 }, orientation: 0 },
+    { type: "move", pieceId: "W-line-middle-1", anchor: { q: 3, r: 2 }, orientation: 0 }
+  ];
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState(actions));
+  app.elements.get("load-game-state").events.click();
+  app.elements.get("undo-move").events.click();
+  await app.elements.get("copy-game-state").events.click();
+  assert.deepEqual(JSON.parse(app.clipboard()).actions, actions.slice(0, -1));
+  const piece = app.elements.get("board").children.find(function (child) {
+    return child.attributes["data-piece"] === "W-line-middle-1";
+  });
+  assert.ok(piece);
+  assert.equal(app.elements.get("turn-title").textContent, "White to move");
+
+  const finished = createApp("white", true);
+  finished.elements.get("reserve-list").children[0].events.click();
+  chooseBoardSpace(finished, "-5,0");
+  finished.elements.get("confirm-action").events.click();
+  assert.equal(finished.elements.get("board-overlay").hidden, false);
+  finished.elements.get("close-result").events.click();
+  finished.elements.get("undo-move").events.click();
+  await finished.elements.get("copy-full-record").events.click();
+  const record = JSON.parse(finished.clipboard());
+  assert.equal(record.status, "in-progress");
+  assert.equal(record.outcome, null);
+  assert.equal(record.actions.length, 0);
+  assert.equal(finished.elements.get("board-overlay").hidden, true);
+  assert.equal(finished.elements.get("turn-title").textContent, "White to move");
 });
 
 test("moving pieces render above stacked pieces and return to their normal order", function () {
