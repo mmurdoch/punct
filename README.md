@@ -172,6 +172,8 @@ node validate-preferences.js matches --experiment C:\path\to\preference-experime
 
 The runner records an experiment fingerprint identifying the models and snapshot, a runtime fingerprint, outcomes, timings, seeds and settings. Reports may contain game positions; keep them private if appropriate. Neither a tactical pass nor a positive match score automatically promotes a model; independent evidence and explicit approval are still required.
 
+For a comparison of ways to create the next candidate, see [Paths to a stronger AI](candidate-approaches.html).
+
 #### Storage
 
 Reviews are stored in the `move_reviews` table in SQLite with a snapshot of the position, the AI's move and its recorded decision. The API is `GET /api/feedback`, `GET`, `PUT` and `DELETE /api/feedback/<id>`, and `POST /api/feedback/<id>/reopen`. `feedback.js` holds the rules shared by the server and pages, `feedback-store.js` the storage, and `board.js` the board drawing and move selection shared by the Play and review pages. The [design plan](human-feedback-plan.html) records the findings and remaining validation work.

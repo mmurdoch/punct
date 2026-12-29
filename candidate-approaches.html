@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3efe8">
+  <title>PÜNCT — Paths to a stronger AI</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f3efe8;
+      --surface: #fbfaf7;
+      --ink: #232521;
+      --muted: #585c54;
+      --line: #ded9d0;
+      --green: #355848;
+      --soft: #e4ece5;
+      --amber: #f5ead8;
+      --brown: #79501e;
+      font: 16px/1.65 "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: var(--surface);
+    }
+    * { box-sizing: border-box; }
+    body, h1, h2, h3, h4, p, figure, dl, dd { margin: 0; }
+    header, main, footer { width: min(1100px, 92%); margin: auto; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 16px; padding: 24px 0; border-bottom: 1px solid var(--line); }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .2em; }
+    nav { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; }
+    a { color: var(--green); font-weight: 600; text-underline-offset: 4px; }
+    a:focus-visible { outline: 3px solid var(--brown); outline-offset: 3px; }
+    main > section { padding: clamp(32px, 5vw, 58px) 0; border-bottom: 1px solid var(--line); }
+    h1, h2, .number { font-family: Georgia, serif; font-weight: 400; line-height: 1.12; }
+    h1 { font-size: clamp(42px, 7vw, 76px); letter-spacing: -.05em; max-width: 13ch; margin: 12px 0 20px; }
+    h1 em, .number { color: var(--green); }
+    h2 { font-size: clamp(30px, 4vw, 43px); letter-spacing: -.035em; margin: 8px 0 16px; }
+    h3 { font-size: 19px; line-height: 1.3; margin: 24px 0 8px; }
+    h4 { font-size: 15px; margin-bottom: 6px; }
+    p + p { margin-top: 12px; }
+    .kicker { font: 700 11px/1.5 monospace; letter-spacing: .12em; text-transform: uppercase; color: var(--green); }
+    .lead { max-width: 760px; font-size: clamp(17px, 2vw, 20px); }
+    .copy { max-width: 78ch; }
+    .muted, footer { color: var(--muted); }
+    .note, .warning { border-left: 3px solid var(--green); background: var(--soft);
+      padding: 16px 19px; margin-top: 22px; color: #294638; }
+    .warning { background: var(--amber); border-color: #9b6b32; color: #603f1b; }
+    .stats, .cards, .two-col { display: grid; gap: 16px; margin-top: 24px; }
+    .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .two-col { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    .card { background: var(--paper); border: 1px solid var(--line); border-radius: 10px;
+      padding: 19px; min-width: 0; }
+    .card h3 { margin-top: 0; }
+    .card p + p, .card ul { margin-top: 8px; }
+    .number { font-size: 36px; display: block; margin-bottom: 3px; }
+    .stat-label { font-weight: 600; font-size: 14px; }
+    .stat-detail { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .tag { display: inline-block; border-radius: 5px; background: var(--soft); color: var(--green);
+      font-size: 12px; font-weight: 700; padding: 4px 8px; margin-bottom: 12px; }
+    .step { display: grid; grid-template-columns: minmax(180px, 1fr) 3fr; gap: 24px;
+      padding: 24px 0; border-bottom: 1px solid var(--line); }
+    .step h3 { margin: 0; }
+    .step p + p { margin-top: 9px; }
+    .step:last-child { border-bottom: 0; }
+    ul, ol { padding-left: 22px; margin: 9px 0 0; }
+    li + li { margin-top: 7px; }
+    .scroll { overflow-x: auto; margin: 20px 0; }
+    table { width: 100%; min-width: 680px; border-collapse: collapse; text-align: left; font-size: 14px; }
+    th, td { padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+    tbody th { color: var(--ink); font-size: 14px; text-transform: none; letter-spacing: 0; }
+    details { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px; }
+    summary { color: var(--green); font-weight: 700; cursor: pointer; }
+    details p { margin-top: 9px; }
+    .formula { background: var(--paper); border: 1px solid var(--line); border-radius: 7px;
+      padding: 12px 15px; margin: 14px 0; overflow-x: auto; font-size: 14px; }
+    footer { padding: 24px 0 40px; font-size: 13px; }
+    @media (max-width: 680px) {
+      .stats, .cards, .two-col, .step { grid-template-columns: 1fr; }
+      .step { gap: 9px; }
+      .number { font-size: 31px; }
+    }
+    @media print {
+      :root { font-size: 10.5pt; print-color-adjust: exact; }
+      header, main, footer { width: 100%; }
+      nav { display: none; }
+      main > section { padding: 20px 0; }
+      .card, .step, .note, .warning { break-inside: avoid; }
+      .scroll { overflow: visible; }
+      table { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg width="25" height="25" viewBox="0 0 25 25" aria-hidden="true">
+        <g transform="rotate(30 12 12)">
+          <rect x="2" y="6" width="6" height="13" rx="3" fill="#355848"/>
+          <rect x="10" y="3" width="6" height="19" rx="3" fill="#c28d4b"/>
+          <rect x="18" y="6" width="6" height="13" rx="3" fill="#355848"/>
+        </g>
+      </svg>
+      PÜNCT
+    </div>
+    <nav aria-label="Page contents">
+      <a href="#evidence">Evidence</a>
+      <a href="#comparison">Compare</a>
+      <a href="#conservative">Conservative training</a>
+      <a href="#full-player">Full-player training</a>
+      <a href="#outcomes">Game outcomes</a>
+      <a href="#search">Search and heuristics</a>
+      <a href="#plan">Experiment plan</a>
+    </nav>
+  </header>
+
+  <main>
+    <section aria-labelledby="title">
+      <div class="kicker">AI improvement / Decision guide</div>
+      <h1 id="title">Four paths to a <em>stronger player</em></h1>
+      <p class="lead">Different ways to create candidates, what each changes, and how to find out whether it actually improves PÜNCT play.</p>
+      <div class="note"><strong>Suggested first experiment:</strong> make smaller, controlled changes to the current model, then evaluate the whole player. Keep search improvements as a parallel option rather than assuming neural training is the answer.</div>
+      <p class="muted" style="margin-top:16px">This page is a proposal, not a record of completed experiments. Except where identified as an existing result, examples and experiment settings are illustrative.</p>
+    </section>
+
+    <section id="evidence" aria-labelledby="evidence-title">
+      <div class="kicker">Starting point</div>
+      <h2 id="evidence-title">What the first candidate showed</h2>
+      <p class="copy">The initial experiment trained a copy of Best AI on human preferences. It adjusted only the neural network's output weights, without a penalty for moving far from the baseline. Two influential output weights changed sign. That is a substantial change, but it does not by itself explain the later results.</p>
+      <div class="stats">
+        <div class="card"><span class="number">61</span><div class="stat-label">Usable preference examples</div><div class="stat-detail">48 training and 13 held out, from 33 games; one proven losing preference was excluded.</div></div>
+        <div class="card"><span class="number">9 vs 0</span><div class="stat-label">Preferred choices out of 13</div><div class="stat-detail">Baseline versus candidate, using the full player with one fixed seed.</div></div>
+        <div class="card"><span class="number">3 / 3</span><div class="stat-label">Tactical cases passed by each</div><div class="stat-detail">A useful check, but far too small to establish tactical safety.</div></div>
+      </div>
+      <p class="copy muted" style="margin-top:18px">These reviewed positions were chosen for feedback, not sampled to represent every position. The result is a warning, not a measurement of overall strength. No full candidate-versus-baseline matches have been run in this experiment.</p>
+      <div class="warning"><strong>Protect the next test.</strong> We have seen the 13 held-out results. If they influence which candidate or training settings we choose, treat them as development data and reserve new games and positions for final evaluation.</div>
+    </section>
+
+    <section id="comparison" aria-labelledby="comparison-title">
+      <div class="kicker">At a glance</div>
+      <h2 id="comparison-title">What changes between approaches?</h2>
+      <div class="scroll" role="region" aria-label="Comparison of candidate approaches" tabindex="0">
+        <table>
+          <thead><tr><th scope="col">Approach</th><th scope="col">Changes</th><th scope="col">Main benefit</th><th scope="col">Main limitation</th><th scope="col">Relative effort</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="#conservative">1. Conservative training</a></th><td>Model weights, kept close to the baseline</td><td>Small, inspectable next step</td><td>Closeness does not guarantee stronger play</td><td>Lower</td></tr>
+            <tr><th scope="row"><a href="#full-player">2. Full-player training</a></th><td>Model or settings, selected by complete search decisions</td><td>Measures the behavior we actually care about</td><td>Slow and easy to overfit reviewed positions</td><td>Medium to high</td></tr>
+            <tr><th scope="row"><a href="#outcomes">3. Learn from outcomes</a></th><td>Position evaluation learned from game results</td><td>Can use more than manually reviewed moves</td><td>Biased or noisy outcomes can teach bad lessons</td><td>High</td></tr>
+            <tr><th scope="row"><a href="#search">4. Search and heuristics</a></th><td>Move selection, search budget or strategic rules</td><td>May improve play without retraining the network</td><td>More thinking time can masquerade as better search</td><td>Varies</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted">Effort is a rough relative estimate, not a schedule or a prediction of success. All four produce separate candidates; none should automatically replace Best AI.</p>
+    </section>
+
+    <section id="conservative" aria-labelledby="conservative-title">
+      <div class="kicker">Option 01 / Start here</div>
+      <h2 id="conservative-title">Make preference training more conservative</h2>
+      <p class="lead">Still learn from your preferred moves, but discourage the new evaluator from abandoning the current one.</p>
+      <div class="two-col">
+        <div>
+          <h3>How it works</h3>
+          <p>As before, compare the network scores for the positions produced by your preferred move and the alternative. Add a cost when the candidate changes too much from the frozen baseline. The balance between matching preferences and preserving existing behavior becomes an explicit training setting.</p>
+          <p>A simpler first probe is <b>blending</b>: start with the baseline weights and move only partway toward the existing trained weights. For example, a 10% blend takes 10% of each weight change; it is an experiment, not a recommended magic number.</p>
+          <div class="formula">blended weight = baseline weight + fraction × (trained weight − baseline weight)</div>
+        </div>
+        <div class="card">
+          <h3>Why it may help</h3>
+          <p>The first candidate changed important weights sharply. Smaller changes may preserve useful behavior while testing whether part of the preference signal helps.</p>
+          <h3>Why it may not</h3>
+          <p>A small change can still change a search decision, and the baseline itself can be wrong. Strong regularization can also prevent the model from learning anything useful.</p>
+        </div>
+      </div>
+      <h3>Ways to keep the change controlled</h3>
+      <ul class="copy">
+        <li><b>Weight penalty:</b> penalize differences from the baseline's weights. Weight scales differ, so an unscaled penalty is not automatically a good measure of behavioral change.</li>
+        <li><b>Score preservation:</b> penalize large score changes on a separate set of ordinary positions. This protects the evaluator's score scale, which matters because search also adds fixed heuristic scores. It can also preserve baseline mistakes.</li>
+        <li><b>Limit the experiment:</b> compare a few predeclared strengths or blend fractions, starting from the same frozen model and preference snapshot. Keep the existing output-layer-only approach initially; training more layers is a separate, larger experiment.</li>
+      </ul>
+      <h3>What a useful first result looks like</h3>
+      <p class="copy">On development games, the complete player should retain known tactical behavior and improve useful preference decisions without making a large number of new regressions. Then choose one candidate and test it on untouched games and in independent matches. A better preference score alone is not enough.</p>
+      <p class="muted" style="margin-top:12px"><b>Current support:</b> the existing script trains the initial output-layer candidate. Blending, regularization and score-preservation penalties are proposals, not implemented options.</p>
+    </section>
+
+    <section id="full-player" aria-labelledby="full-player-title">
+      <div class="kicker">Option 02 / Optimize the decision</div>
+      <h2 id="full-player-title">Train or select using the complete player</h2>
+      <p class="lead">Ask whether the full search makes better decisions, rather than assuming a better network score produces a better move.</p>
+      <h3>Why the distinction matters</h3>
+      <p class="copy">Best AI uses the network to rank moves and evaluate search positions, but it also searches ahead, applies strategic adjustments and performs tactical checks. A network can rank a preferred position higher while the complete player chooses something else. In the first experiment, the network's held-out pairwise ranking improved slightly, while the full player selected fewer of the reviewed preferences.</p>
+      <div class="cards">
+        <article class="card"><span class="tag">Practical starting point</span><h3>Generate and compare a few candidates</h3><p>Create controlled model variants, replay development positions with the actual player, and compare the resulting moves and tactical outcomes. Select using those development results; use fresh examples and matches afterwards.</p></article>
+        <article class="card"><span class="tag">More ambitious</span><h3>Learn from search</h3><p>Use full-search choices or stronger search analyses as training targets, or optimize candidates through repeated games. This may align training with search, but can also reproduce the current search's errors and costs much more compute.</p></article>
+      </div>
+      <h3>What to measure</h3>
+      <ul class="copy">
+        <li><b>Decision behavior:</b> whether the player selects the preferred move, the compared move, or a third move; inspect third moves rather than assuming they are wrong.</li>
+        <li><b>Tactical behavior:</b> whether known wins and available defenses remain available. A limited or negative threat search is not proof that a move is safe.</li>
+        <li><b>Playing strength and speed:</b> independent games against the frozen baseline, plus thinking times under comparable conditions.</li>
+      </ul>
+      <div class="warning"><strong>Trade-off:</strong> full search can take seconds per move and has discrete choices and tactical overrides. The existing preference gradient does not directly train through that search; selection or a new training method would need to be built. Testing many variants on the same small review set risks fitting those examples.</div>
+      <p class="muted" style="margin-top:12px"><b>Current support:</b> the validation runner can replay the saved held-out positions through both frozen players. It does not generate or select full-player-trained candidates.</p>
+    </section>
+
+    <section id="outcomes" aria-labelledby="outcomes-title">
+      <div class="kicker">Option 03 / Learn from games</div>
+      <h2 id="outcomes-title">Learn position values from game outcomes</h2>
+      <p class="lead">Use wins, draws and losses as additional evidence about positions, rather than relying solely on manually chosen move pairs.</p>
+      <h3>How it works</h3>
+      <ol class="copy">
+        <li>Collect completed games from frozen players, including both colours and a range of opponents or starting seeds.</li>
+        <li>Sample positions from each game and attach its final result from the appropriate player's perspective. Keep all positions from a game together when splitting data.</li>
+        <li>Train a copied evaluator to predict or rank outcomes, optionally mixing in human preferences or a baseline-preservation objective.</li>
+        <li>Measure prediction on unseen games, then test the full player and its actual match results.</li>
+      </ol>
+      <div class="two-col">
+        <div class="card"><h3>Why consider it</h3><p>Completed tuning and self-play games can provide many more positions than manual review. Game results measure the objective more directly than agreement with one player's move preference.</p></div>
+        <div class="card"><h3>What can go wrong</h3><p>The outcome depends on later moves, the opponents and the openings sampled. Many positions from one game share one result and are not independent. An evaluator can learn the weaknesses of its own training opponents.</p></div>
+      </div>
+      <h3>Important safeguards</h3>
+      <ul class="copy">
+        <li>Do not silently label interrupted or move-limited games as draws. Keep actual draws distinct from missing results.</li>
+        <li>Split by source game and keep duplicate positions and related copies out of the final test. Track the players, models, seeds and data used to create each candidate.</li>
+        <li>Check score calibration as well as ranking: the current search combines network scores with fixed strategic adjustments. Changing score scale can change the whole player's behavior.</li>
+        <li>Self-play can generate more data, but repeated learning against the same player may reinforce a narrow style. Evaluate against a frozen baseline and, where useful, other independent opponents.</li>
+      </ul>
+      <p class="muted" style="margin-top:12px"><b>Current support:</b> games and tuning results are stored, and the command-line tuner makes weight variants. Outcome-supervised model training is not implemented. The live Player tuning workflow can promote candidates automatically; it is not an independent validation run.</p>
+    </section>
+
+    <section id="search" aria-labelledby="search-title">
+      <div class="kicker">Option 04 / Change how the player thinks</div>
+      <h2 id="search-title">Improve search or strategic rules</h2>
+      <p class="lead">Keep the same model initially and test whether a different use of computation produces stronger decisions.</p>
+      <div class="cards">
+        <article class="card"><h3>Move selection</h3><p>Change how many moves are ranked or searched, or how the shortlist is assembled. This can prevent a promising move from being overlooked, but searching more moves can leave less work for each one.</p></article>
+        <article class="card"><h3>Search budget and depth</h3><p>Redistribute a fixed budget between the root and later positions. More nodes may help, but a slower player is not necessarily a better algorithm at equal thinking time.</p></article>
+        <article class="card"><h3>Strategic adjustments</h3><p>Experiment with the existing rules for elevated spaces and central control, or propose a specific new feature based on reviewed mistakes. Test one change at a time; intuitive rules can harm other positions.</p></article>
+        <article class="card"><h3>Tactical checks</h3><p>Improve how wins and defensive threats are found or verified. Keep proof distinct from a bounded search that merely failed to find a threat, and check the extra time spent outside the node budget.</p></article>
+      </div>
+      <h3>An existing experiment to finish</h3>
+      <p class="copy">The wider root search was promoted after scoring 59.9% in 200 colour-swapped pairs, but its sequential confidence interval still included 50%. In that parallel match its average thinking time was about 75% higher. An equal-time comparison is still needed before saying whether it is a better use of time.</p>
+      <p class="copy">The newer forced-win defense is also enabled despite an inconclusive comparison. More targeted positions and matches could show whether it prevents threats and improves play.</p>
+      <div class="note"><strong>Fair comparison:</strong> freeze the model and rules for both players, change only the search setting under test, and measure actual thinking time as well as match score. The existing root-comparison runner is a starting point, not evidence that an untested setting is stronger.</div>
+    </section>
+
+    <section id="plan" aria-labelledby="plan-title">
+      <div class="kicker">Recommended sequence</div>
+      <h2 id="plan-title">From ideas to a trustworthy candidate</h2>
+      <div class="step"><div><h3>1. Freeze the baseline</h3></div><div><p>Save the current model, player code, search settings and preference snapshot. Keep all candidates separate from Best AI. Decide in advance which development tests and compute budget to use.</p></div></div>
+      <div class="step"><div><h3>2. Try controlled variants</h3></div><div><p>Start with a small set of blended or regularized preference candidates. In parallel, the existing root-search experiment can answer a different question about search efficiency. Do not mix multiple changes in the first comparison.</p></div></div>
+      <div class="step"><div><h3>3. Select on development data</h3></div><div><p>Inspect neural rankings, full-player choices, tactical cases and timings. Use game-separated development positions; treat the already viewed 13 examples as development data if they influence the choice. A third move is not automatically a mistake.</p></div></div>
+      <div class="step"><div><h3>4. Test one frozen candidate</h3></div><div><p>Use newly reserved games and positions, keeping duplicate positions out of the split. Run independent seeded colour-swapped matches against the same frozen baseline. Report wins, draws, losses, incomplete pairs, thinking time and the confidence interval.</p></div></div>
+      <div class="step"><div><h3>5. Decide, do not auto-promote</h3></div><div><p>An interval entirely above 50% supports an advantage against that baseline, subject to the comparison method's assumptions; an interval containing 50% is inconclusive. Multiple candidate selection and reused tests can invalidate a simple confirmation claim. Preserve Best AI unless evidence and explicit approval justify a change.</p></div></div>
+      <details>
+        <summary>What additional feedback would be most useful?</summary>
+        <p>Seek distinct positions from more games and runs, especially endgames, both colours, attacks and defenses. Continue excluding preferred moves proven to lose, and distinguish proof from a search that simply did not find a problem. More examples help diagnose and train, but no particular count guarantees stronger play.</p>
+      </details>
+      <details>
+        <summary>Can we combine approaches?</summary>
+        <p>Yes. For example, a conservative preference-trained model could later be tested with a better search configuration or with outcome-trained features. Test each component separately first; otherwise a result will be hard to attribute. A combined candidate needs its own fresh validation.</p>
+      </details>
+      <p class="muted" style="margin-top:20px">For the existing workflow and commands, see the <a href="human-feedback-plan.html">human feedback plan</a> and <a href="README.md">project README</a>.</p>
+    </section>
+  </main>
+  <footer>PÜNCT · Candidate approaches · This page does not train, test or promote an AI.</footer>
+</body>
+</html>
