@@ -334,12 +334,14 @@
     }).join(", ") + ".";
   }
 
-  function suggestionMoveText(move, opponent) {
+  function suggestionMoveText(move, player, opponent) {
     const tactics = {
       wins: "Wins immediately.", ends: "Ends the game.", "forced-win": "Forces a win against every legal reply.",
-      loses: opponent + " can win immediately.", "forced-loss": opponent + " can force a win.",
-      safe: "No forced loss found in the replies checked.",
-      unknown: "The bounded threat check was inconclusive."
+      loses: opponent + " can win immediately.",
+      "forced-loss": opponent + " can play a threat that " + player + " can't stop, then win on the next turn.",
+      safe: "No immediate win or short forcing win was found for " + opponent + ". This doesn't prove the move is safe.",
+      unknown: "No immediate win was found for " + opponent + ", but only some threats were checked. " +
+        opponent + " may still have a forcing win."
     };
     return tactics[move.tactics.result];
   }
@@ -471,14 +473,19 @@
     if (suggestionMode) {
       const evidence = review.suggestion.comparison;
       const verdict = evidence.verdict;
+      const player = playerName(item.player);
       const opponent = playerName(item.player === "white" ? "black" : "white");
       byId("suggestion-verdict").textContent = verdict.basis === "proven"
-        ? "A tactical result was proved; the other move may still be unresolved."
+        ? (["loses", "forced-loss"].includes(evidence.played.tactics.result) &&
+          evidence.alternative.tactics.result === "unknown"
+          ? "The recorded move is a proven loss. The suggested move might avoid it, but that hasn't been established."
+          : "A tactical result was proved, but it does not necessarily resolve both moves.")
         : verdict.favors === "neither" ? "Comparison inconclusive."
           : (verdict.basis === "search" ? "A bounded search favors " : "The AI's scoring favors ") +
             (verdict.favors === "preferred" ? "the suggested move." : "the recorded move.");
-      byId("suggestion-played-evidence").textContent = "Recorded move: " + suggestionMoveText(evidence.played, opponent);
-      byId("suggestion-alternative-evidence").textContent = "Suggested move: " + suggestionMoveText(evidence.alternative, opponent);
+      byId("suggestion-played-evidence").textContent = "Recorded move: " + suggestionMoveText(evidence.played, player, opponent);
+      byId("suggestion-alternative-evidence").textContent = "Suggested move: " +
+        suggestionMoveText(evidence.alternative, player, opponent);
       byId("suggestion-version").textContent = review.suggestion.analysisVersion
         ? "Analysis: " + review.suggestion.analysisVersion + " · " + review.suggestion.modelKey : "";
       byId("suggestion-outdated").hidden = !review.suggestion.outdated;
