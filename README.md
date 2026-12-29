@@ -149,6 +149,29 @@ The fixed-seed split keeps whole games together and holds out roughly 20% of exa
 
 To reproduce a report with the same code and settings, run `node train-preferences.js --snapshot C:\path\to\preference-experiment.json --output C:\path\to\repeated-experiment.json`. The report contains game positions and model weights; keep it private if appropriate. Nothing is promoted automatically.
 
+#### Validate a preference candidate
+
+The separate validation runner uses the frozen baseline and candidate from that report. It does not connect to the server or modify the database or Best AI. First check known tactics and replay the held-out reviews through both complete players:
+
+```powershell
+node validate-preferences.js positions --experiment C:\path\to\preference-experiment.json --output C:\path\to\position-results.json
+```
+
+The tactical cases check an immediate win, an immediate defense and a forced win. `tacticalPassed` counts passing cases; `tacticalRegressions` counts cases the baseline passes but the candidate fails. Inspect failures even if both players fail. For each held-out position, `preferred`, `dispreferred` or `other` describes the move actually chosen, comparing resulting positions rather than piece IDs. The individual results include actions, decision reasons and thinking times. These checks use one fixed seed, not every possible decision, and preference agreement does not establish playing strength.
+
+Run fresh seeded, color-swapped matches separately:
+
+```powershell
+node validate-preferences.js matches --experiment C:\path\to\preference-experiment.json --pairs 5 --output C:\path\to\matches-5.json
+node validate-preferences.js matches --experiment C:\path\to\preference-experiment.json --previous C:\path\to\matches-5.json --pairs 25 --output C:\path\to\matches-25.json
+```
+
+`--pairs` is the **total**, not the number to add. The first run generates and records a random master seed; use `--seed N` to specify one. Continuing with `--previous` retains the same seed, models, code, platform and move limit and extends the same pair sequence. Use a new output file each time; existing files are never overwritten. Results are saved at the end of each run, so use batches to avoid losing a long interrupted run. `--workers N` runs up to N pairs concurrently (default 1, maximum 50); it can load multiple CPU cores. `--max-plies N` lowers the 200-ply limit for smoke tests, not strength validation.
+
+`summary.games` counts wins, draws, losses and interrupted games, including a completed game whose partner was interrupted. `summary.sequential` uses only complete pairs: its `challengerScore` is the candidate's average game score, and `lowerBound` and `upperBound` are a 95% anytime-valid confidence sequence. An interval wholly above 0.5 supports an advantage against this baseline; one wholly below supports a disadvantage. An interval containing 0.5 is inconclusive, regardless of the raw score. The method assumes the randomized seed pairs are independent and representative; avoid choosing candidates or discarding runs based on their results. If any pair is incomplete, `assessment` remains inconclusive because exclusions may bias the comparison. `thinkingTime` reports observed mean, median and 95th-percentile decision times under the run's actual CPU load, not an equal-time guarantee.
+
+The runner records an experiment fingerprint identifying the models and snapshot, a runtime fingerprint, outcomes, timings, seeds and settings. Reports may contain game positions; keep them private if appropriate. Neither a tactical pass nor a positive match score automatically promotes a model; independent evidence and explicit approval are still required.
+
 #### Storage
 
 Reviews are stored in the `move_reviews` table in SQLite with a snapshot of the position, the AI's move and its recorded decision. The API is `GET /api/feedback`, `GET`, `PUT` and `DELETE /api/feedback/<id>`, and `POST /api/feedback/<id>/reopen`. `feedback.js` holds the rules shared by the server and pages, `feedback-store.js` the storage, and `board.js` the board drawing and move selection shared by the Play and review pages. The [design plan](human-feedback-plan.html) records the findings and remaining validation work.

@@ -197,7 +197,7 @@
     <section id="status" aria-labelledby="status-title">
       <div class="kicker">Implementation status</div>
       <h2 id="status-title">Phases 1 to 3 are built</h2>
-      <p class="copy">Open AI comparison, then Human feedback, to use them. Phase 4 has an initial command-line experiment; Phase 5 has not been started. See <a href="#findings">what the first analyses found</a> and <a href="#next">what to do next</a>. The mockups below show the original design, so they differ from the app where listed here.</p>
+      <p class="copy">Open AI comparison, then Human feedback, to use them. Phase 4 has an initial command-line experiment and Phase 5 has a separate validation runner. Promotion is not implemented. See <a href="#findings">what the first analyses found</a> and <a href="#next">what to do next</a>. The mockups below show the original design, so they differ from the app where listed here.</p>
       <p class="copy" style="margin-top:12px"><b>Faster feedback is built.</b> Find suggestions from saved games and completed tuning games, then review them separately from marked moves. The <a href="#suggestions">mockups</a> illustrate the workflow; the app's layout and batch limits differ.</p>
       <h3 class="rule">Not possible as planned</h3>
       <ul class="copy notes">
@@ -787,10 +787,10 @@
         </div>
       </article>
       <article class="phase">
-        <div><div class="kicker">Phase 5</div><h3>Validation and promotion</h3></div>
+        <div><div class="kicker">Phase 5</div><h3>Validation and promotion</h3><span class="pill amber">Validation runner built</span></div>
         <div>
           <ul>
-            <li>Run tactical regression tests and independent colour-swapped matches using the existing statistical comparison method.</li>
+            <li>Use the README's validation runner for tactical cases, held-out reviews and colour-swapped matches using the existing statistical comparison method.</li>
             <li>Require improved held-out preferences, preserved tactical behaviour and evidence of stronger play. Keep inconclusive candidates separate.</li>
             <li>Require explicit approval, retain model history and support rollback. Revalidate if the live baseline has changed.</li>
           </ul>
