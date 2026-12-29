@@ -1925,6 +1925,8 @@ async function handleApi(request, response, url) {
       } else if (request.method === "POST" && parts.length === 2 && parts[1] === "decision") {
         const body = await readJson(request);
         sendJson(response, 200, feedbackSuggestions.decide(parts[0], body.decision, body.alternative));
+      } else if (request.method === "POST" && parts.length === 2 && parts[1] === "reopen-preference") {
+        sendJson(response, 200, feedbackSuggestions.reopenPreference(parts[0]));
       } else {
         sendJson(response, 404, { error: "API endpoint not found." });
       }

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="styles.css?v=analysis-1">
   <script defer src="storage.js"></script>
   <script defer src="game.js"></script>
+  <script defer src="board.js"></script>
   <script defer src="feedback.js"></script>
   <script defer src="comparison.js?v=best-ai-tuning-3"></script>
   <script defer src="decision-replay.js"></script>
@@ -88,7 +89,7 @@
         <dl class="feedback-stats">
           <div><dt>Moves assessed</dt><dd id="feedback-total">0</dd><dd class="feedback-stat-note" id="feedback-games"></dd></div>
           <div><dt>Questionable</dt><dd id="feedback-questionable">0</dd><dd class="feedback-stat-note" id="feedback-questionable-note"></dd></div>
-          <div><dt>Preferred moves</dt><dd id="feedback-alternatives">0</dd><dd class="feedback-stat-note">Supplied for questionable moves</dd></div>
+          <div><dt>Preferences</dt><dd id="feedback-alternatives">0</dd><dd class="feedback-stat-note">Including preferred originals</dd></div>
           <div><dt>Good moves</dt><dd id="feedback-good">0</dd><dd class="feedback-stat-note" id="feedback-unsure"></dd></div>
         </dl>
         <label class="feedback-target" for="feedback-progress">
@@ -96,12 +97,12 @@
           <span id="feedback-progress-text"></span>
         </label>
         <progress id="feedback-progress" max="50" value="0"></progress>
-        <p class="feedback-note">50 preferred moves is a suggested starting point, not a minimum.</p>
+        <p class="feedback-note">50 preferences is a suggested starting point, not a minimum. Feedback training is not yet implemented.</p>
       </section>
 
       <section class="comparison-panel" aria-labelledby="suggestions-title">
         <h2 id="suggestions-title">Find moves to review</h2>
-        <p class="feedback-copy">Search saved games for AI decisions where another move may be worth considering. Suggestions are not preferences until you accept them.</p>
+        <p class="feedback-copy">Search saved games for AI decisions where another move may be worth considering. Suggestions become preferences only when you choose a preferred move.</p>
         <div class="feedback-filters">
           <label><span class="field-label">Game source</span>
             <select class="select-input" id="suggestions-source">
@@ -144,6 +145,21 @@
           </table>
         </div>
         <p class="feedback-empty" id="suggestions-empty">No suggestions waiting for review.</p>
+      </section>
+
+      <section class="comparison-panel" aria-labelledby="original-preferences-title">
+        <div class="feedback-queue-heading">
+          <h2 id="original-preferences-title">Preferred originals</h2>
+          <span id="original-preferences-count"></span>
+        </div>
+        <p class="feedback-copy">These preferences compare the recorded move with the displayed alternative; they do not mark the recorded move or change Best AI.</p>
+        <div class="feedback-table-wrap" id="original-preferences-table-wrap" tabindex="0" role="region" aria-label="Preferred originals" hidden>
+          <table class="feedback-table">
+            <thead><tr><th>Game</th><th>Move</th><th>Preferred original</th><th>Compared move</th><th><span class="visually-hidden">Action</span></th></tr></thead>
+            <tbody id="original-preferences-rows"></tbody>
+          </table>
+        </div>
+        <p class="feedback-empty" id="original-preferences-empty">No original moves preferred yet.</p>
       </section>
 
       <section class="comparison-panel" aria-labelledby="feedback-queue-title">

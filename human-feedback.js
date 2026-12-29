@@ -22,6 +22,7 @@
   let suggestionsTimer = null;
   let suggestionsSequence = 0;
   let suggestions = [];
+  let originalPreferences = [];
 
   function selectTab(id, focus) {
     tabs.forEach(function (entry) {
@@ -112,6 +113,7 @@
 
   function renderSummary() {
     const summary = Feedback.summarize(items);
+    const preferences = summary.alternatives + originalPreferences.length;
     byId("feedback-tab-count").textContent = String(summary.needsReview);
     byId("feedback-tab-count").hidden = !summary.needsReview;
     byId("feedback-tab-count").setAttribute("aria-label", plural(summary.needsReview, "move") + " to review");
@@ -120,13 +122,13 @@
     byId("feedback-questionable").textContent = String(summary.questionable);
     byId("feedback-questionable-note").textContent = summary.total
       ? Math.round(summary.questionable / summary.total * 100) + "% of moves assessed" : "";
-    byId("feedback-alternatives").textContent = String(summary.alternatives);
+    byId("feedback-alternatives").textContent = String(preferences);
     byId("feedback-good").textContent = String(summary.good);
     byId("feedback-unsure").textContent = summary.unsure ? "Plus " + summary.unsure + " unsure" : "";
     byId("feedback-progress").max = Feedback.TRAINING_TARGET;
-    byId("feedback-progress").value = Math.min(summary.alternatives, Feedback.TRAINING_TARGET);
-    byId("feedback-progress-text").textContent = summary.alternatives + " of " + Feedback.TRAINING_TARGET +
-      " preferred moves";
+    byId("feedback-progress").value = Math.min(preferences, Feedback.TRAINING_TARGET);
+    byId("feedback-progress-text").textContent = preferences + " of " + Feedback.TRAINING_TARGET +
+      " preferences";
     byId("feedback-concerns").hidden = !summary.questionable;
     renderBars(byId("feedback-reasons"), summary.reasons.map(function (row) {
       return { count: row.count, label: { none: "No reason given", other: "Other" }[row.id] || row.id };
@@ -314,6 +316,44 @@
       ? "No suggestions match these filters." : "No suggestions waiting for review.";
   }
 
+  function renderOriginalPreferences() {
+    const rows = byId("original-preferences-rows");
+    rows.replaceChildren();
+    byId("original-preferences-count").textContent = plural(originalPreferences.length, "preference");
+    byId("original-preferences-table-wrap").hidden = !originalPreferences.length;
+    byId("original-preferences-empty").hidden = !!originalPreferences.length;
+    originalPreferences.forEach(function (item) {
+      const position = window.PunctGame.loadGameState(window.PunctGame.createGameState(item.before));
+      const row = element("tr");
+      const game = element("td");
+      game.appendChild(element("strong", "", Feedback.gameLabel(item.game)));
+      game.appendChild(element("small", "", Feedback.gameDetail(item.game)));
+      row.appendChild(game);
+      row.appendChild(element("td", "", (item.before.length % 2 ? "Black " : "White ") + (item.before.length + 1)));
+      row.appendChild(element("td", "", window.PunctBoard.describeAction(item.preferred, position)));
+      row.appendChild(element("td", "", window.PunctBoard.describeAction(item.dispreferred, position)));
+      const action = element("td");
+      const button = element("button", "button button-quiet", "Return to suggestions");
+      button.type = "button";
+      button.setAttribute("aria-label", "Remove preference and return move " + (item.before.length + 1) + " to suggestions");
+      button.addEventListener("click", async function () {
+        if (!window.confirm("Remove this preference and return the original AI suggestion to the queue?")) return;
+        button.disabled = true;
+        try {
+          await Storage.request("/suggestions/" + encodeURIComponent(item.id) + "/reopen-preference", { method: "POST" });
+          await loadSuggestions();
+        } catch (error) {
+          byId("suggestions-status").textContent = "The preference could not be removed: " + error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+      action.appendChild(button);
+      row.appendChild(action);
+      rows.appendChild(row);
+    });
+  }
+
   async function loadSuggestions() {
     const sequence = ++suggestionsSequence;
     window.clearTimeout(suggestionsTimer);
@@ -338,6 +378,9 @@
             ". Start another batch to retry." : "") +
           (batch.outdated ? " Best AI has changed; start a new batch." : "");
       suggestions = response.items;
+      originalPreferences = response.preferences;
+      renderSummary();
+      renderOriginalPreferences();
       const gameFilter = byId("suggestions-filter-game");
       const selectedGame = gameFilter.value;
       gameFilter.replaceChildren();

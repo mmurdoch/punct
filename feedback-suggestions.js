@@ -34,6 +34,9 @@ function createFeedbackSuggestions(dependencies) {
   if (!database.prepare("PRAGMA table_info(suggestion_batches)").all().some(function (column) {
     return column.name === "code_version";
   })) database.exec("ALTER TABLE suggestion_batches ADD COLUMN code_version TEXT NOT NULL DEFAULT ''");
+  if (!database.prepare("PRAGMA table_info(suggestion_tasks)").all().some(function (column) {
+    return column.name === "preference_json";
+  })) database.exec("ALTER TABLE suggestion_tasks ADD COLUMN preference_json TEXT");
 
   function aiKey() { return hash([getCurrentModel(), codeVersion]).slice(0, 16); }
 
@@ -109,7 +112,19 @@ function createFeedbackSuggestions(dependencies) {
     items.sort(function (a, b) {
       return Number(b.verdict.basis === "proven") - Number(a.verdict.basis === "proven");
     });
-    return { batch: batch(), items: items };
+    const preferences = database.prepare(`
+      SELECT t.id, t.source_json, t.game_json, t.preference_json, b.ai_key, b.code_version
+      FROM suggestion_tasks t JOIN suggestion_batches b ON b.id = t.batch_id
+      WHERE t.status = 'preferred-original' ORDER BY t.rowid
+    `).all().map(function (row) {
+      const source = JSON.parse(row.source_json);
+      const preference = JSON.parse(row.preference_json);
+      return { id: row.id, game: JSON.parse(row.game_json), source: source,
+        before: source.actions.slice(0, -1), preferred: source.actions[source.actions.length - 1],
+        dispreferred: preference.alternative, createdAt: preference.createdAt,
+        modelKey: row.ai_key, analysisVersion: row.code_version };
+    });
+    return { batch: batch(), items: items, preferences: preferences };
   }
 
   function detail(id) {
@@ -265,7 +280,15 @@ function createFeedbackSuggestions(dependencies) {
       database.prepare("UPDATE suggestion_tasks SET status = 'rejected' WHERE id = ?").run(id);
       return { rejected: true };
     }
-    if (decision !== "accept") throw new Error("Choose whether to accept or reject the suggestion.");
+    if (decision === "prefer-original") {
+      if (!alternative) throw new Error("Choose a move to compare with the original.");
+      const position = Game.loadGameState(Game.createGameState(item.before));
+      const compared = Feedback.validateAlternative(position, item.played, alternative);
+      database.prepare("UPDATE suggestion_tasks SET status = 'preferred-original', preference_json = ? WHERE id = ?")
+        .run(JSON.stringify({ alternative: compared, createdAt: new Date().toISOString() }), id);
+      return { saved: true };
+    }
+    if (decision !== "accept") throw new Error("Choose whether to accept, reject, or prefer the original.");
     if (item.outdated) throw new Error("Best AI has changed. Find new suggestions before accepting this one.");
     if (!alternative) throw new Error("Choose an alternative before accepting.");
     const row = database.prepare("SELECT source_json FROM suggestion_tasks WHERE id = ?").get(id);
@@ -276,7 +299,21 @@ function createFeedbackSuggestions(dependencies) {
     return { saved: true, reviewId: saved.item.id };
   }
 
-  return { list: list, detail: detail, start: start, resume: resume, decide: decide };
+  function reopenPreference(id) {
+    const result = database.prepare(`
+      UPDATE suggestion_tasks SET status = 'ready', preference_json = NULL
+      WHERE id = ? AND status = 'preferred-original'
+    `).run(id);
+    if (!result.changes) {
+      const error = new Error("This preference no longer exists.");
+      error.status = 404;
+      throw error;
+    }
+    return { reopened: true };
+  }
+
+  return { list: list, detail: detail, start: start, resume: resume, decide: decide,
+    reopenPreference: reopenPreference };
 }
 
 module.exports = { createFeedbackSuggestions: createFeedbackSuggestions };

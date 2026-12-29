@@ -8,10 +8,12 @@ const vm = require("node:vm");
 
 async function suggestionPage(played, alternative, player, verdict) {
   const elements = new Map();
+  const requests = [];
   function element() {
     return {
       value: "", textContent: "", hidden: false,
-      addEventListener: function () {},
+      listeners: {},
+      addEventListener: function (name, handler) { this.listeners[name] = handler; },
       appendChild: function () {},
       replaceChildren: function () {},
       setAttribute: function () {}
@@ -37,18 +39,29 @@ async function suggestionPage(played, alternative, player, verdict) {
     }
   };
   const window = {
-    PunctGame: { createGameState: function () {}, loadGameState: function () { return { turn: player }; } },
+    PunctGame: { createGameState: function () {}, loadGameState: function () { return { turn: player }; },
+      validateAction: function () { return { valid: true }; } },
     PunctBoard: {
       describeAction: function () { return "a move"; },
       draw: function () {},
+      nextLegalOrientation: function () { return 0; },
+      positionAction: function (position, draft) {
+        return { action: Object.assign({}, draft, { anchor: { q: 3, r: -5 } }) };
+      },
       groupInventory: function () { return []; },
       renderReadOnlyReserve: function () {}
     },
     PunctFeedback: {
       REASONS: [], readFilters: function () { return {}; },
-      gameLabel: function () { return "Game"; }, gameDetail: function () { return "Details"; }
+      gameLabel: function () { return "Game"; }, gameDetail: function () { return "Details"; },
+      toAction: function (action) { return action; },
+      validateAlternative: function (position, played, action) { return action; }
     },
-    PunctStorage: { request: async function (url) {
+    PunctStorage: { request: async function (url, options) {
+      if (options) {
+        requests.push({ url: url, options: options });
+        return { saved: true };
+      }
       return url === "/suggestions" ? { items: [{ id: "1" }] } : suggestion;
     } },
     location: { search: "?suggestion=1" },
@@ -60,6 +73,8 @@ async function suggestionPage(played, alternative, player, verdict) {
     { document: document, window: window, URLSearchParams: URLSearchParams });
   await new Promise(function (resolve) { setImmediate(resolve); });
   assert.equal(elements.get("review-message").textContent, "");
+  elements.requests = requests;
+  elements.suggestion = suggestion;
   return elements;
 }
 
@@ -81,4 +96,28 @@ test("other tactical results do not claim a recorded loss or proven safety", asy
   const safe = await suggestionPage("loses", "safe", "black");
   assert.match(safe.get("suggestion-alternative-evidence").textContent, /doesn't prove the move is safe/);
   assert.doesNotMatch(safe.get("suggestion-verdict").textContent, /might avoid it/);
+});
+
+test("prefer original submits the displayed alternative as the dispreferred move", async function () {
+  const elements = await suggestionPage("loses", "safe", "black");
+  const button = elements.get("suggestion-prefer-original");
+  assert.equal(button.hidden, false);
+  assert.equal(button.disabled, false);
+  elements.get("change-move").listeners.click();
+  button.listeners.click();
+  assert.match(elements.get("review-save-status").textContent, /Use or cancel/);
+  assert.equal(elements.requests.length, 0);
+  elements.get("board").listeners.click({
+    target: { closest: function () { return { getAttribute: function () { return "3,-5"; } }; } }
+  });
+  elements.get("use-move").listeners.click();
+  button.listeners.click();
+  await new Promise(function (resolve) { setImmediate(resolve); });
+  assert.equal(elements.requests.length, 1);
+  assert.equal(elements.requests[0].url, "/suggestions/1/decision");
+  assert.deepEqual(JSON.parse(elements.requests[0].options.body), {
+    decision: "prefer-original", alternative: Object.assign({}, elements.suggestion.alternative, {
+      anchor: { q: 3, r: -5 }
+    })
+  });
 });

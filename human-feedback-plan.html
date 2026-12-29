@@ -296,7 +296,7 @@
           <ul>
             <li><b>Find positions.</b> Scan saved games and completed tuning games in batches of up to 120 positions, with at most three per game. Current Best AI proposes different moves; the source game and original decision are retained.</li>
             <li><b>Compare alternatives.</b> Search each proposal and the recorded move more deeply. Omit suggestions proved to lose, show proven tactical differences first, distinguish proof from bounded search, and label score-only evidence as weak.</li>
-            <li><b>Make review quick.</b> Show the position, original move, suggested move and evidence together. Let the reviewer accept, reject or skip the suggestion; only an accepted alternative becomes a human preference. Keep manual alternatives available.</li>
+            <li><b>Make review quick.</b> Show the position, original move, suggested move and evidence together. Let the reviewer accept, prefer the original, reject or skip the suggestion; either preference records an explicit choice. Keep manual alternatives available.</li>
             <li><b>Keep the examples varied.</b> Limit examples per game and remove duplicate positions. Reviewers should seek both colours, stages, attacks and defences, more games and more than one tuning run; the <a href="#training">initial benchmark</a> aims for at least 20 games.</li>
             <li><b>Prepare training.</b> Reanalyse existing reviews against the current AI, since earlier steps may have fixed some decisions, and leave out preferred moves proven to lose. Aim for about 50 confirmed preferences before Phase 4; this is a guide, not a hard minimum. The initial findings recorded 15.</li>
           </ul>
@@ -346,7 +346,7 @@
               </tbody>
             </table>
           </div>
-          <p class="muted">15 confirmed preferences · AI suggestions do not count until you accept one.</p>
+          <p class="muted">15 confirmed preferences · AI suggestions do not count until you choose a preferred move.</p>
         </div>
         <figcaption>Proposed dashboard additions · Start a batch, see its progress and open the suggestion queue.</figcaption>
       </figure>
@@ -394,7 +394,7 @@
         <figcaption>Proposed review additions · Use the existing board to compare, decide or choose a different move.</figcaption>
       </figure>
       <div class="cols">
-        <p><b>Accept, reject or skip.</b> Accept saves a confirmed preference; reject removes the suggestion from the waiting queue without creating a preference; skip leaves it for later. Choosing your own move returns to the existing manual review controls.</p>
+        <p><b>Accept, prefer the original, reject or skip.</b> Accept saves the displayed alternative as preferred; prefer original records the original as better than the displayed alternative. Reject removes the suggestion from the waiting queue without creating a preference; skip leaves it for later.</p>
         <p><b>Keep the evidence clear.</b> Store the source and analysis version with each suggestion. Show failed or unfinished batch work and allow it to be retried; reanalyse stale results before relying on them. A different move or an inconclusive search is not proof of an error.</p>
       </div>
     </section>

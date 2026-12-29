@@ -228,6 +228,56 @@ test("suggestions require explicit acceptance and never overwrite existing feedb
     LEGAL_ALTERNATIVE);
 });
 
+test("preferring the original saves and can undo the displayed comparison without changing feedback", {
+  timeout: 60000
+}, async function (context) {
+  const server = await createServer(context);
+  const original = gameRecord("prefer-original");
+  await server.request("POST", "/records", { record: original });
+  const source = { recordId: original.id, originId: original.id, actions: PLACEMENTS };
+  const game = { key: "game:" + original.id, type: "game", recordId: original.id,
+    startedAt: original.startedAt, description: "Human vs AI" };
+  const comparison = { verdict: { favors: "preferred", basis: "proven" },
+    played: { tactics: { result: "loses" }, scores: [], line: [] },
+    alternative: { tactics: { result: "forced-win" }, scores: [], line: [] } };
+  const db = new DatabaseSync(server.databasePath);
+  db.prepare(`INSERT INTO suggestion_batches
+    (id, ai_key, model_json, source, status, games, duplicates, unreadable, created_at, code_version)
+    VALUES ('old', 'old-model', '{}', 'games', 'complete', 1, 0, 0, ?, 'old-code')`).run(original.startedAt);
+  db.prepare(`INSERT INTO suggestion_tasks
+    (id, batch_id, source_json, game_json, status, result_json) VALUES ('pair', 'old', ?, ?, 'ready', ?)`)
+    .run(JSON.stringify(source), JSON.stringify(game), JSON.stringify({ alternative: LEGAL_ALTERNATIVE, comparison }));
+  db.close();
+  const route = "/suggestions/pair/decision";
+  for (const alternative of [null, PLACEMENTS[3], Object.assign({}, LEGAL_ALTERNATIVE, { anchor: { q: 3, r: 2 } })]) {
+    assert.equal((await server.request("POST", route, { decision: "prefer-original", alternative })).status, 400);
+  }
+  assert.equal((await server.request("GET", "/suggestions")).body.preferences.length, 0);
+  const displayed = Object.assign({}, LEGAL_ALTERNATIVE, { anchor: { q: 3, r: -5 } });
+  assert.equal((await server.request("POST", route, { decision: "prefer-original", alternative: displayed })).status, 200);
+  assert.equal((await server.request("POST", route, { decision: "prefer-original", alternative: displayed })).status, 404);
+  assert.equal((await server.items()).items.length, 0);
+  assert.deepEqual((await server.request("GET", "/records/" + original.id)).body, original);
+  await server.start();
+  let suggestions = (await server.request("GET", "/suggestions")).body;
+  assert.equal(suggestions.items.length, 0);
+  assert.equal(suggestions.preferences.length, 1);
+  const pair = suggestions.preferences[0];
+  assert.deepEqual(pair.before, PLACEMENTS.slice(0, -1));
+  assert.deepEqual(pair.preferred, PLACEMENTS[3]);
+  assert.deepEqual(pair.dispreferred, displayed);
+  assert.deepEqual(pair.source, source);
+  assert.equal(pair.modelKey, "old-model");
+  assert.equal(pair.analysisVersion, "old-code");
+  assert.ok(Number.isFinite(Date.parse(pair.createdAt)));
+  assert.equal((await server.request("POST", "/suggestions/pair/reopen-preference")).status, 200);
+  assert.equal((await server.request("POST", "/suggestions/pair/reopen-preference")).status, 404);
+  suggestions = (await server.request("GET", "/suggestions")).body;
+  assert.equal(suggestions.preferences.length, 0);
+  assert.equal(suggestions.items.length, 1);
+  assert.deepEqual((await server.request("GET", "/suggestions/pair")).body.alternative, LEGAL_ALTERNATIVE);
+});
+
 test("suggestion batches report empty and interrupted work without creating feedback", {
   timeout: 60000
 }, async function (context) {

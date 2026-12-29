@@ -180,6 +180,7 @@
     byId("review-explanation-label").textContent = alternative && questionable
       ? "Why is your move better? (optional)" : "Explanation (optional)";
     byId("review-save").disabled = busy || suggestionMode && (!alternative || review && review.suggestion.outdated);
+    byId("suggestion-prefer-original").disabled = busy || !alternative;
     if (suggestionMode && review) {
       byId("suggestion-evidence-note").textContent =
         JSON.stringify(alternative) === JSON.stringify(review.suggestion.alternative)
@@ -678,6 +679,18 @@
       });
     }, "Rejecting…", openAfter);
   });
+  byId("suggestion-prefer-original").addEventListener("click", function () {
+    if (draft && draft.anchor) {
+      byId("review-save-status").textContent = "Use or cancel the move you're trying first.";
+      return;
+    }
+    change(function (id) {
+      return Storage.request("/suggestions/" + encodeURIComponent(id) + "/decision", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision: "prefer-original", alternative: alternative })
+      });
+    }, "Saving…", openAfter);
+  });
   byId("review-previous").addEventListener("click", function () { step(-1); });
   byId("review-next").addEventListener("click", function () { step(1); });
   byId("review-reopen").addEventListener("click", function () {
@@ -729,6 +742,7 @@
     byId("review-alternative-title").textContent = "Suggested move";
     byId("review-save").textContent = "Accept and review next";
     byId("suggestion-reject").hidden = false;
+    byId("suggestion-prefer-original").hidden = false;
     byId("suggestion-accept-note").hidden = false;
     document.querySelector('[data-view="yours"]').textContent = "Suggested move";
   }
