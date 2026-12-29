@@ -714,8 +714,8 @@ test("undo cancels an active AI search and a human move resumes the computer", a
     action: { type: "place", pieceId: "B-line-middle-0", anchor: { q: 5, r: 0 }, orientation: 0 }
   } });
   assert.equal(app.elements.get("history-count").textContent, "0");
-  assert.equal(app.elements.get("ai-control").hidden, false);
-  assert.equal(app.elements.get("ai-control").textContent, "Resume computers");
+  assert.equal(app.elements.get("ai-control").hidden, true);
+  assert.equal(app.elements.get("continue-from-history").disabled, false);
   app.elements.get("reserve-list").children[0].events.click();
   chooseBoardSpace(app, "-5,0");
   app.elements.get("confirm-action").events.click();
@@ -731,8 +731,13 @@ test("undo cancels an active AI search and a human move resumes the computer", a
   app.elements.get("undo-move").events.click();
   assert.equal(app.elements.get("turn-title").textContent, "Black to move");
   assert.equal(app.elements.get("ai-thinking").hidden, true);
-  assert.equal(app.elements.get("ai-control").textContent, "Resume computers");
-  app.elements.get("ai-control").events.click();
+  assert.equal(app.elements.get("continue-from-history").disabled, false);
+  await app.elements.get("copy-full-record").events.click();
+  const recordId = JSON.parse(app.clipboard()).id;
+  app.elements.get("continue-from-history").events.click();
+  await app.elements.get("copy-full-record").events.click();
+  assert.equal(JSON.parse(app.clipboard()).id, recordId);
+  assert.equal(app.elements.get("continue-from-history").disabled, true);
   assert.equal(app.elements.get("ai-thinking").hidden, false);
   const replayed = app.runTimer();
   app.workers[1].onmessage({ data: {
@@ -762,7 +767,8 @@ test("a replacement human move resumes the computer after undo or continuing fro
       app.elements.get("history-previous").events.click();
       app.elements.get("continue-from-history").events.click();
     }
-    assert.equal(app.elements.get("ai-control").textContent, "Resume computers");
+    assert.equal(app.elements.get("ai-control").hidden, true);
+    assert.equal(app.elements.get("continue-from-history").disabled, method === "history");
     app.elements.get("reserve-list").children[0].events.click();
     chooseBoardSpace(app, "5,0");
     app.elements.get("confirm-action").events.click();
@@ -776,6 +782,40 @@ test("a replacement human move resumes the computer after undo or continuing fro
     assert.equal(app.elements.get("history-count").textContent, "2");
     assert.equal(app.elements.get("turn-title").textContent, "White to move");
   }
+});
+
+test("continuing from history cancels the old search and starts the computer at the selected position", async function () {
+  const app = createApp();
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "place", pieceId: "W-line-middle-1", anchor: { q: 0, r: 5 }, orientation: 0 }
+  ];
+  app.elements.get("black-player").value = "ai";
+  app.elements.get("black-player").events.change();
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState(actions));
+  app.elements.get("load-game-state").events.click();
+  const oldTurn = app.runTimer();
+  const oldWorker = app.workers[0];
+  app.elements.get("history-previous").events.click();
+  app.elements.get("history-previous").events.click();
+  app.window.confirm = function () { return false; };
+  app.elements.get("continue-from-history").events.click();
+  assert.equal(oldWorker.terminated, undefined);
+  assert.equal(app.elements.get("history-position").textContent, "Ply 1 / 3");
+  app.window.confirm = function () { return true; };
+  app.elements.get("continue-from-history").events.click();
+  await oldTurn;
+  assert.equal(oldWorker.terminated, true);
+  assert.equal(app.elements.get("history-position").textContent, "Live");
+  assert.equal(app.elements.get("history-count").textContent, "1");
+  assert.equal(app.elements.get("ai-thinking").hidden, false);
+  assert.equal(app.elements.get("continue-from-history").disabled, true);
+  const newTurn = app.runTimer();
+  assert.equal(app.workers[1].message.player, "black");
+  app.workers[1].onmessage({ data: { action: actions[1] } });
+  await newTurn;
+  assert.equal(app.elements.get("history-count").textContent, "2");
 });
 
 test("undo restores stacked positions and reopens a completed game", async function () {
@@ -1673,7 +1713,11 @@ test("thinking indicator follows pause, resume, and worker errors", async functi
   assert.equal(app.workers[0].terminated, true);
   assert.equal(thinking.hidden, true);
   assert.equal(app.activeIntervals(), 0);
-  control.events.click();
+  assert.equal(control.hidden, true);
+  assert.equal(app.elements.get("continue-from-history").disabled, false);
+  app.elements.get("continue-from-history").events.click();
+  assert.equal(control.hidden, false);
+  assert.equal(app.elements.get("continue-from-history").disabled, true);
   assert.equal(thinking.hidden, false);
   assert.equal(app.elements.get("ai-thinking-time").textContent, "0s");
   const secondTurn = app.runTimer();

@@ -273,8 +273,7 @@
     }
     const moveNumber = readOnlyView ? position.moveCount : Math.floor(position.moveCount / 2) + 1;
     elements.moveCount.textContent = "Move " + moveNumber;
-    elements.aiControl.hidden = readOnlyView || isGameOver() || (gameMode() !== "ai-ai" && !aiPaused);
-    elements.aiControl.textContent = aiPaused ? "Resume computers" : "Pause computers";
+    elements.aiControl.hidden = readOnlyView || isGameOver() || gameMode() !== "ai-ai" || aiPaused;
     if (!isGameOver() && isComputer(state.turn)) {
       updateStatus(aiPaused ? "Computer game paused." :
         "Computer is choosing a move. This search can take several minutes.");
@@ -341,7 +340,7 @@
     elements.undoMove.hidden = readOnlyView;
     elements.continueFromHistory.hidden = readOnlyView;
     elements.undoMove.disabled = readOnlyView || !history.length || replayPly !== null;
-    elements.continueFromHistory.disabled = readOnlyView || replayPly === null;
+    elements.continueFromHistory.disabled = readOnlyView || (replayPly === null && !aiPaused);
     if (!history.length) {
       const empty = document.createElement("li");
       empty.className = "history-empty";
@@ -546,7 +545,7 @@
     }
   }
 
-  function continueFromPly(ply) {
+  function continueFromPly(ply, resumeComputers) {
     if (readOnlyView || ply < 0 || ply >= history.length) return;
     const restored = historyState(ply);
     if (aiTimer) window.clearTimeout(aiTimer);
@@ -571,7 +570,7 @@
     elements.historyAnnotation.hidden = true;
     resultDismissed = false;
     gameStateRandom = null;
-    aiPaused = isComputer("white") || isComputer("black");
+    aiPaused = !resumeComputers && (isComputer("white") || isComputer("black"));
     try {
       window.sessionStorage.setItem(CURRENT_RECORD_KEY, currentRecord.id);
     } catch (error) {
@@ -1241,9 +1240,15 @@
     if (!readOnlyView && replayPly === null && history.length) continueFromPly(history.length - 1);
   });
   elements.continueFromHistory.addEventListener("click", function () {
-    if (readOnlyView || replayPly === null) return;
-    if (!window.confirm("Continue from this position? Later moves will be removed from the current game.")) return;
-    continueFromPly(replayPly);
+    if (readOnlyView) return;
+    if (replayPly !== null) {
+      if (!window.confirm("Continue from this position? Later moves will be removed from the current game.")) return;
+      continueFromPly(replayPly, true);
+    } else if (aiPaused) {
+      aiPaused = false;
+      render();
+      if (isComputer(state.turn)) scheduleComputerTurn();
+    }
   });
   elements.historyNoteSave.addEventListener("click", function () {
     if (annotationIndex === null || annotationBusy) return;
@@ -1264,14 +1269,14 @@
   elements.whitePlayer.addEventListener("change", changePlayers);
   elements.blackPlayer.addEventListener("change", changePlayers);
   elements.aiControl.addEventListener("click", function () {
-    aiPaused = !aiPaused;
+    if (readOnlyView || isGameOver() || gameMode() !== "ai-ai" || aiPaused) return;
+    aiPaused = true;
     searchGeneration += 1;
     if (aiTimer) window.clearTimeout(aiTimer);
     aiTimer = null;
     if (cancelSearch) cancelSearch();
     if (isComputer(state.turn) || isGameOver()) stopThinking();
     render();
-    if (!aiPaused && isComputer(state.turn)) scheduleComputerTurn();
   });
 
   async function pollLiveTuning() {
