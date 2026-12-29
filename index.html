@@ -60,6 +60,19 @@
         </div>
         <div class="board-wrap" id="board-wrap">
           <svg id="board" viewBox="-480 -480 960 960" role="grid" aria-label="PÜNCT board"></svg>
+          <div class="board-key" aria-label="Board key">
+            <div class="board-key-heading"><span>Board key</span><span>White</span><span>Black</span></div>
+            <div class="board-key-row">
+              <span>Spaces to connect</span>
+              <button type="button" id="white-connection" aria-label="White spaces to connect; highlight one shortest route"></button>
+              <button type="button" id="black-connection" aria-label="Black spaces to connect; highlight one shortest route"></button>
+            </div>
+            <div class="board-key-row">
+              <span>Center controlled</span>
+              <button type="button" id="white-center" aria-label="White spaces controlled in the center; highlight spaces"></button>
+              <button type="button" id="black-center" aria-label="Black spaces controlled in the center; highlight spaces"></button>
+            </div>
+          </div>
           <div class="ai-thinking" id="ai-thinking" aria-hidden="true" hidden>
             <span class="ai-thinking-spinner"></span>
             <span>AI thinking… <span id="ai-thinking-time">0s</span></span>

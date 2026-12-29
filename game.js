@@ -486,6 +486,50 @@
     return score;
   }
 
+  function shortestConnection(state, player) {
+    const costs = BOARD.map(function (cell) {
+      return visibleOwner(state, cell.key) === player ? 0 : 1;
+    });
+    let best = null;
+    SIDE_INDICES.forEach(function (sides) {
+      const distances = new Array(BOARD.length).fill(Infinity);
+      const parents = new Array(BOARD.length).fill(-1);
+      const queue = [];
+      sides.starts.forEach(function (index) {
+        distances[index] = costs[index];
+        const entry = { index: index, distance: costs[index] };
+        if (costs[index]) queue.push(entry);
+        else queue.unshift(entry);
+      });
+      while (queue.length) {
+        const entry = queue.shift();
+        const current = entry.index;
+        if (entry.distance !== distances[current]) continue;
+        if (sides.targets[current]) {
+          if (!best || distances[current] < best.count) {
+            const missing = [];
+            for (let index = current; index !== -1; index = parents[index]) {
+              if (costs[index]) missing.push(BOARD[index].key);
+            }
+            best = { count: distances[current], cells: missing };
+          }
+          break;
+        }
+        NEIGHBOR_INDICES[current].forEach(function (neighbor) {
+          const distance = distances[current] + costs[neighbor];
+          if (distance < distances[neighbor]) {
+            distances[neighbor] = distance;
+            parents[neighbor] = current;
+            const next = { index: neighbor, distance: distance };
+            if (costs[neighbor]) queue.push(next);
+            else queue.unshift(next);
+          }
+        });
+      }
+    });
+    return { count: best.count, cells: best.cells };
+  }
+
   function getOutcome(state) {
     for (let playerIndex = 0; playerIndex < 2; playerIndex += 1) {
       const player = playerIndex === 0 ? "white" : "black";
@@ -595,6 +639,7 @@
     applyAction: applyAction,
     getOutcome: getOutcome,
     countControlledSpaces: countControlledSpaces,
+    shortestConnection: shortestConnection,
     cloneState: cloneState,
     chooseComputerAction: chooseComputerAction,
     alignedMove: alignedMove

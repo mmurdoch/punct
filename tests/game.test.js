@@ -843,6 +843,28 @@ test("a visible connection between opposite sides wins", function () {
   assert.equal(Game.getOutcome(state).winner, "white");
 });
 
+test("shortest connection counts missing visible spaces on both edges and through opponents", function () {
+  const state = Game.createInitialState();
+  const initial = Game.shortestConnection(state, "white");
+  assert.equal(initial.count, 17);
+  assert.equal(initial.cells.length, 17);
+  initial.cells.forEach(function (key, index) {
+    state.stacks[key].push({ id: "route-" + index, owner: "white", level: 0 });
+  });
+  assert.deepEqual(Game.shortestConnection(state, "white"), { count: 0, cells: [] });
+
+  const covered = initial.cells[Math.floor(initial.cells.length / 2)];
+  state.stacks[covered].push({ id: "cover", owner: "black", level: 1 });
+  assert.deepEqual(Game.shortestConnection(state, "white"), { count: 1, cells: [covered] });
+
+  const edge = initial.cells[0];
+  state.stacks[edge].push({ id: "edge-cover", owner: "black", level: 1 });
+  const result = Game.shortestConnection(state, "white");
+  assert.equal(result.count, 2);
+  assert.equal(result.cells.length, result.count);
+  assert.ok(result.cells.every(function (key) { return Game.visibleOwner(state, key) !== "white"; }));
+});
+
 test("the space-control tiebreaker starts when either player runs out of reserve pieces", function () {
   for (const player of ["white", "black"]) {
     const state = Game.createInitialState();

@@ -474,6 +474,16 @@
     if (options.preview) drawPreview(board, options.preview);
     if (options.alternatives) drawAlternatives(board, options.alternatives);
     drawHighlight(board, position, options.highlightedPieceId, options.animation);
+    if (options.keyHighlight) {
+      const group = svgElement("g", { class: "key-highlights", "aria-hidden": "true" });
+      options.keyHighlight.forEach(function (cellKey) {
+        const point = pointFor(cellKey);
+        group.appendChild(svgElement("circle", {
+          cx: point.x, cy: point.y, r: "18", class: "key-highlight", "data-cell": cellKey
+        }));
+      });
+      board.appendChild(group);
+    }
     drawCoordinates(board);
     if (options.interactive) drawHitTargets(board);
   }

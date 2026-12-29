@@ -167,6 +167,64 @@ function chooseBoardSpace(app, cellKey, keyboard) {
   app.elements.get("board").events[keyboard ? "keydown" : "click"](event);
 }
 
+test("board key highlights the displayed position and follows replay", function () {
+  const app = createApp();
+  const board = app.elements.get("board");
+  const whiteConnection = app.elements.get("white-connection");
+  const blackConnection = app.elements.get("black-connection");
+  const whiteCenter = app.elements.get("white-center");
+  const blackCenter = app.elements.get("black-center");
+  function highlights() {
+    const group = board.children.find(function (child) { return child.attributes.class === "key-highlights"; });
+    return group ? group.children.map(function (child) { return child.attributes["data-cell"]; }) : null;
+  }
+  assert.equal(whiteConnection.textContent, "17");
+  assert.equal(whiteCenter.textContent, "0");
+  whiteConnection.events.mouseenter();
+  assert.equal(highlights().length, 17);
+  whiteConnection.events.mouseleave();
+  assert.equal(highlights(), null);
+  blackConnection.events.mouseenter();
+  assert.equal(highlights().length, 17);
+  blackConnection.events.mouseleave();
+
+  const actions = [
+    { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
+    { type: "place", pieceId: "B-line-middle-0", anchor: { q: -5, r: 0 }, orientation: 0 },
+    { type: "move", pieceId: "W-line-middle-0", anchor: { q: 0, r: 2 }, orientation: 0 },
+    { type: "move", pieceId: "B-line-middle-0", anchor: { q: -2, r: 0 }, orientation: 0 }
+  ];
+  app.elements.get("game-state-text").value = JSON.stringify(Game.createGameState(actions));
+  app.elements.get("load-game-state").events.click();
+  const state = Game.loadGameState(Game.createGameState(actions));
+  const center = Object.keys(Game.CENTER).filter(function (key) { return Game.visibleOwner(state, key) === "white"; });
+  const blackCells = Object.keys(Game.CENTER).filter(function (key) { return Game.visibleOwner(state, key) === "black"; });
+  assert.ok(center.length > 0);
+  assert.ok(blackCells.length > 0);
+  assert.equal(whiteCenter.textContent, String(center.length));
+  assert.match(whiteCenter.attributes["aria-label"], new RegExp(": " + center.length));
+  whiteCenter.events.focus();
+  assert.deepEqual(highlights().sort(), center.sort());
+  app.elements.get("history-previous").events.click();
+  assert.deepEqual(highlights().sort(), center.sort());
+  app.elements.get("history-previous").events.click();
+  assert.equal(whiteCenter.textContent, "0");
+  assert.deepEqual(highlights(), []);
+  app.elements.get("history-next").events.click();
+  assert.deepEqual(highlights().sort(), center.sort());
+  app.elements.get("history-next").events.click();
+  whiteCenter.events.blur();
+  assert.equal(highlights(), null);
+  blackCenter.events.mouseenter();
+  assert.equal(blackCenter.textContent, String(blackCells.length));
+  assert.deepEqual(highlights().sort(), blackCells.sort());
+  whiteConnection.events.focus();
+  assert.equal(highlights().length, Number(whiteConnection.textContent));
+  whiteConnection.events.blur();
+  assert.deepEqual(highlights().sort(), blackCells.sort());
+  blackCenter.events.mouseleave();
+});
+
 test("reserve placements work in either selection order", async function () {
   for (const boardFirst of [true, false]) {
     const app = createApp();

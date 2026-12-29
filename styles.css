@@ -207,6 +207,41 @@ h1 em { color: var(--green); font-weight: 500; }
   background-size: 9px 9px, auto;
 }
 
+.board-key {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  padding: 8px 10px;
+  border: 1px solid #d3e0d4;
+  border-radius: 6px;
+  background: #f1f5f0;
+  color: #234632;
+  font-size: 10px;
+}
+.board-key-heading, .board-key-row {
+  display: grid;
+  grid-template-columns: 102px 38px 38px;
+  align-items: center;
+  gap: 2px;
+}
+.board-key-heading { font-weight: 700; text-align: center; }
+.board-key-heading span:first-child { text-align: left; }
+.board-key-row button {
+  min-height: 28px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: 700 12px "DM Mono", monospace;
+  cursor: pointer;
+}
+.board-key-row button:hover, .board-key-row button:focus-visible {
+  background: #d3e0d4;
+  outline: 2px solid #315e42;
+}
+.key-highlight { fill: #ffd35a; fill-opacity: .3; stroke: #ffd35a; stroke-width: 3; pointer-events: none; }
+
 .ai-thinking {
   position: absolute;
   top: 12px;
@@ -971,7 +1006,9 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
   .feedback-concerns { grid-template-columns: 1fr; gap: 18px; }
   .board-panel { padding: 13px 10px 12px; }
   .board-wrap { margin-top: 8px; }
-  #board { width: min(100%, 620px); }
+  .board-key { position: static; grid-area: 2 / 1; justify-self: end; margin: 8px 8px 0; }
+  .ai-thinking { position: static; grid-area: 1 / 1; justify-self: start; margin: 8px 8px 0; }
+  #board { grid-area: 3 / 1; width: min(100%, 620px); }
   .control-panel { padding: 17px; }
   .comparison-panel, .records-toolbar, .records-list-section, .neural-network-panel { padding: 16px; }
   .control-summary-metrics { grid-template-columns: 1fr; }

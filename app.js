@@ -101,6 +101,10 @@
   let liveAnnotations = [];
   let liveAnnotationsLoaded = false;
   let highlightedPieceId = null;
+  let hoveredKey = null;
+  let focusedKey = null;
+  let activeKey = null;
+  let keyValues = {};
   let currentRecord = null;
   let storageWarning = "";
   let recordSaveQueue = Promise.resolve();
@@ -281,7 +285,31 @@
       fadedPieceIds: activeAction && activeAction.type === "move" ? [activeAction.pieceId] : [],
       preview: action ? { action: action, valid: currentValidation().valid } : null,
       highlightedPieceId: highlightedPieceId,
+      keyHighlight: activeKey ? keyValues[activeKey].cells : null,
       interactive: !readOnlyView
+    });
+  }
+
+  function renderKey() {
+    const position = displayedState();
+    const center = Game.countControlledSpaces(position);
+    ["white", "black"].forEach(function (player) {
+      keyValues[player + "-connection"] = Game.shortestConnection(position, player);
+      keyValues[player + "-center"] = {
+        count: center[player],
+        cells: Object.keys(Game.CENTER).filter(function (cellKey) {
+          return Game.visibleOwner(position, cellKey) === player;
+        })
+      };
+      ["connection", "center"].forEach(function (metric) {
+        const key = player + "-" + metric;
+        const button = document.getElementById(key);
+        const count = keyValues[key].count;
+        button.textContent = String(count);
+        button.setAttribute("aria-label", player + (metric === "connection"
+          ? " spaces to connect: " + count + "; highlight one shortest route"
+          : " spaces controlled in the center: " + count + "; highlight spaces"));
+      });
     });
   }
 
@@ -649,8 +677,20 @@
     renderReserves();
     renderActionTools();
     renderHistory();
+    renderKey();
     drawBoard(animation);
   }
+
+  ["white", "black"].forEach(function (player) {
+    ["connection", "center"].forEach(function (metric) {
+      const key = player + "-" + metric;
+      const button = document.getElementById(key);
+      button.addEventListener("mouseenter", function () { hoveredKey = key; activeKey = key; drawBoard(); });
+      button.addEventListener("mouseleave", function () { hoveredKey = null; activeKey = focusedKey; drawBoard(); });
+      button.addEventListener("focus", function () { focusedKey = key; activeKey = key; drawBoard(); });
+      button.addEventListener("blur", function () { focusedKey = null; activeKey = hoveredKey; drawBoard(); });
+    });
+  });
 
   function selectAction(action, message) {
     let rejection = null;
