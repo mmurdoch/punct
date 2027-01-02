@@ -128,6 +128,86 @@
     };
   }
 
+  const FRAME_INNER = 7.45 * PIXELS_PER_STEP;
+  const FRAME_OUTER = 8.35 * PIXELS_PER_STEP;
+  const FRAME_NORMALS = [0, 1, 2].map(function (index) {
+    const angle = index * Math.PI / 3;
+    return [Math.cos(angle), Math.sin(angle)];
+  });
+
+  function frameHexPath(apothem) {
+    const radius = apothem / (Math.sqrt(3) / 2);
+    return [0, 1, 2, 3, 4, 5].map(function (index) {
+      const angle = Math.PI / 2 + index * Math.PI / 3;
+      return (index === 0 ? "M " : "L ") + radius * Math.cos(angle) + " " + radius * Math.sin(angle);
+    }).join(" ") + " Z";
+  }
+
+  function frameExit(point, direction, apothem) {
+    let distance = Infinity;
+    FRAME_NORMALS.forEach(function (normal) {
+      [1, -1].forEach(function (sign) {
+        const along = sign * (normal[0] * direction.x + normal[1] * direction.y);
+        if (along <= 1e-9) return;
+        const reach = (apothem - sign * (normal[0] * point.x + normal[1] * point.y)) / along;
+        if (reach < distance) distance = reach;
+      });
+    });
+    return { x: point.x + direction.x * distance, y: point.y + direction.y * distance };
+  }
+
+  // Each board line extended outwards through both ends; "backward" is towards the first cell.
+  function frameLines() {
+    const families = [
+      { step: [1, 0], group: function (cell) { return cell.r; }, order: function (cell) { return cell.q; } },
+      { step: [0, 1], group: function (cell) { return cell.q; }, order: function (cell) { return cell.r; } },
+      { step: [-1, 1], group: function (cell) { return cell.q + cell.r; }, order: function (cell) { return cell.r; } }
+    ];
+    return families.map(function (family) {
+      const groups = new Map();
+      Game.BOARD.forEach(function (cell) {
+        const key = family.group(cell);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(cell);
+      });
+      const origin = pointFor("0,0");
+      const next = pointFor(family.step[0] + "," + family.step[1]);
+      const direction = { x: next.x - origin.x, y: next.y - origin.y };
+      return Array.from(groups.keys()).sort(function (a, b) { return a - b; }).map(function (key) {
+        const cells = groups.get(key).sort(function (a, b) { return family.order(a) - family.order(b); });
+        return {
+          key: key,
+          first: pointFor(cells[0].key),
+          last: pointFor(cells[cells.length - 1].key),
+          forward: direction,
+          backward: { x: -direction.x, y: -direction.y }
+        };
+      });
+    });
+  }
+
+  function drawFrame(board) {
+    board.appendChild(svgElement("path", {
+      d: frameHexPath(FRAME_OUTER) + " " + frameHexPath(FRAME_INNER),
+      "fill-rule": "evenodd",
+      class: "board-frame",
+      "aria-hidden": "true"
+    }));
+    const extensions = svgElement("g", { "aria-hidden": "true" });
+    frameLines().forEach(function (lines) {
+      lines.forEach(function (line) {
+        [[line.first, line.backward], [line.last, line.forward]].forEach(function (end) {
+          const exit = frameExit(end[0], end[1], FRAME_INNER);
+          extensions.appendChild(svgElement("line", {
+            x1: end[0].x, y1: end[0].y, x2: exit.x, y2: exit.y,
+            stroke: "#5a7861", "stroke-width": "1.15", opacity: "0.78"
+          }));
+        });
+      });
+    });
+    board.appendChild(extensions);
+  }
+
   function drawCellGrid(board) {
     const defs = svgElement("defs");
     [
@@ -168,11 +248,12 @@
     });
     board.appendChild(defs);
 
-    const zoneVertices = [[2.5, 0], [2.5, -2.5], [0, -2.5], [-2.5, 0], [-2.5, 2.5], [0, 2.5]];
+    drawFrame(board);
+
+    const zoneVertices = [[2.5, 0], [0, 2.5], [-2.5, 2.5], [-2.5, 0], [0, -2.5], [2.5, -2.5]];
     const zonePath = zoneVertices.map(function (point, index) {
-      const x = (point[0] + point[1] / 2) * PIXELS_PER_STEP;
-      const y = point[1] * Math.sqrt(3) / 2 * PIXELS_PER_STEP;
-      return (index === 0 ? "M " : "L ") + x + " " + y;
+      const position = pointFor(point[0] + "," + point[1]);
+      return (index === 0 ? "M " : "L ") + position.x + " " + position.y;
     }).join(" ") + " Z";
     board.appendChild(svgElement("path", {
       d: zonePath,
@@ -442,27 +523,18 @@
 
   function drawCoordinates(board) {
     const group = svgElement("g", { class: "board-coordinates", "aria-hidden": "true" });
-    const columns = Array.from(new Set(Game.BOARD.map(function (cell) { return cell.r; })));
-    columns.forEach(function (r) {
-      const bottom = Game.BOARD.filter(function (cell) { return cell.r === r; })
-        .reduce(function (first, cell) { return cell.q < first.q ? cell : first; });
-      const point = pointFor(bottom.key);
-      const letter = svgElement("text", {
-        x: point.x, y: point.y + PIXELS_PER_STEP * 0.75, "data-axis": "column"
-      });
-      letter.textContent = Game.labelOf(bottom.q, bottom.r).charAt(0);
+    const lines = frameLines();
+    const middle = (FRAME_INNER + FRAME_OUTER) / 2;
+    lines[0].forEach(function (line) {
+      const point = frameExit(line.first, line.backward, middle);
+      const letter = svgElement("text", { x: point.x, y: point.y, "data-axis": "column" });
+      letter.textContent = String.fromCharCode(65 + line.key + 8);
       group.appendChild(letter);
     });
-
-    const sums = Array.from(new Set(Game.BOARD.map(function (cell) { return cell.q + cell.r; })));
-    sums.sort(function (a, b) { return a - b; }).forEach(function (sum) {
-      const first = Game.BOARD.filter(function (cell) { return cell.q + cell.r === sum; })
-        .reduce(function (lowest, cell) { return cell.r < lowest.r ? cell : lowest; });
-      const point = pointFor(first.key);
-      const number = svgElement("text", {
-        x: point.x - PIXELS_PER_STEP * 0.78, y: point.y - PIXELS_PER_STEP * 0.45, "data-axis": "row"
-      });
-      number.textContent = String(sum + 9);
+    lines[2].forEach(function (line) {
+      const point = frameExit(line.first, line.backward, middle);
+      const number = svgElement("text", { x: point.x, y: point.y, "data-axis": "row" });
+      number.textContent = String(line.key + 9);
       group.appendChild(number);
     });
     board.appendChild(group);

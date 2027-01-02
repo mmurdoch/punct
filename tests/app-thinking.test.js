@@ -1376,7 +1376,7 @@ test("live board labels axes outside the playing spaces and describes angular pl
   letters.concat(numbers).forEach(function (label) {
     const x = Number(label.attributes.x);
     const y = Number(label.attributes.y);
-    assert.ok(Math.abs(x) < 475 && Math.abs(y) < 475);
+    assert.ok(Math.abs(x) < 545 && Math.abs(y) < 545);
     Game.BOARD.forEach(function (cell) {
       const cellX = cell.r * Math.sqrt(3) / 2 * 56;
       const cellY = -(cell.q + cell.r / 2) * 56;
