@@ -613,7 +613,7 @@ test("replay highlights previous positions and animates moves in both directions
   assert.equal(app.elements.get("turn-title").textContent, "White to move (replay)");
   assert.equal(app.animations.length, 1);
   assert.equal(app.animations[0].element.attributes["data-piece"], "W-line-middle-1");
-  assert.match(app.animations[0].frames[0].transform, /translate\(84px, -145\.492/);
+  assert.match(app.animations[0].frames[0].transform, /translate\(-145\.492[0-9]*px, -84px\)/);
   assert.equal(board.children.find(function (child) {
     return child.attributes.class === "history-highlight";
   }).attributes["data-highlighted-piece"], "B-line-middle-1");
@@ -973,14 +973,14 @@ test("history clicks and navigation buttons highlight and animate the same selec
   assert.equal(highlighted().attributes["data-highlighted-piece"], "W-line-middle-1");
   assert.equal(app.animations.length, 1);
   assert.equal(app.animations[0].element.attributes["data-piece"], "B-line-middle-1");
-  assert.match(app.animations[0].frames[0].transform, /translate\(-112px, 0px\)/);
+  assert.match(app.animations[0].frames[0].transform, /translate\(0px, 112px\)/);
   clickPly(6);
   app.animations.length = 0;
   clickPly(5);
   assert.equal(highlighted().attributes["data-highlighted-piece"], "W-line-middle-1");
   assert.equal(app.animations.length, 1);
   assert.equal(app.animations[0].element.attributes["data-piece"], "B-line-middle-1");
-  assert.match(app.animations[0].frames[0].transform, /translate\(-112px, 0px\)/);
+  assert.match(app.animations[0].frames[0].transform, /translate\(0px, 112px\)/);
   app.animations.length = 0;
   clickPly(1);
   assert.equal(highlighted().attributes["data-highlighted-piece"], "W-line-middle-0");
@@ -1022,14 +1022,14 @@ test("replay uses the shortest visible rotation for symmetric pieces", function 
     const forward = app.animations[0];
     assert.equal(forward.element.attributes["data-piece"], example.pieceId);
     assert.match(forward.frames[0].transform, new RegExp("rotate\\(" + example.rotation + "deg\\)"));
-    assert.match(forward.frames[0].transform, /translate\(-112px, 0px\)/);
+    assert.match(forward.frames[0].transform, /translate\(0px, 112px\)/);
     assert.deepEqual(app.animations[1].frames, forward.frames);
     app.elements.get("history-previous").events.click();
     const reverse = app.animations[2];
     assert.equal(reverse.element.attributes["data-piece"], example.pieceId);
     const reverseRotation = example.rotation === 0 ? 0 : -example.rotation;
     assert.match(reverse.frames[0].transform, new RegExp("rotate\\(" + reverseRotation + "deg\\)"));
-    assert.match(reverse.frames[0].transform, /translate\(112px, 0px\)/);
+    assert.match(reverse.frames[0].transform, /translate\(0px, -112px\)/);
     app.elements.get("history-next").events.click();
     assert.deepEqual(app.animations[3].frames, forward.frames);
   });
@@ -1364,27 +1364,26 @@ test("live board labels axes outside the playing spaces and describes angular pl
   await new Promise(function (resolve) { setImmediate(resolve); });
   const history = app.elements.get("move-history").children;
   assert.equal(history[0].children[2].textContent,
-    "Black placed an angular piece: PÜNCT end A (5, -7); bend (6, -7); other end (6, -6); orientation 1/6");
+    "Black placed an angular piece: PÜNCT end A B7; bend B8; other end C9; orientation 1/6");
   const board = app.elements.get("board");
   const labels = board.children.find(function (child) { return child.attributes.class === "board-coordinates"; });
   assert.equal(labels.children.length, 34);
-  ["q", "r"].forEach(function (axis) {
-    const axisLabels = labels.children.filter(function (child) { return child.attributes["data-axis"] === axis; });
-    assert.deepEqual(axisLabels.map(function (child) { return Number(child.textContent); }),
-      Array.from({ length: 17 }, function (_, index) { return index - 8; }));
-    axisLabels.forEach(function (label) {
-      const x = Number(label.attributes.x);
-      const y = Number(label.attributes.y);
-      assert.ok(Math.abs(x) < 475 && Math.abs(y) < 475);
-      Game.BOARD.forEach(function (cell) {
-        const cellX = (cell.q + cell.r / 2) * 56;
-        const cellY = cell.r * Math.sqrt(3) / 2 * 56;
-        assert.ok(Math.hypot(x - cellX, y - cellY) >= 38);
-      });
+  const letters = labels.children.filter(function (child) { return child.attributes["data-axis"] === "column"; });
+  const numbers = labels.children.filter(function (child) { return child.attributes["data-axis"] === "row"; });
+  assert.equal(letters.slice().sort(function (a, b) { return a.attributes.x - b.attributes.x; })
+    .map(function (child) { return child.textContent; }).join(""), "ABCDEFGHIJKLMNOPQ");  assert.deepEqual(numbers.map(function (child) { return Number(child.textContent); }),
+    Array.from({ length: 17 }, function (_, index) { return index + 1; }));
+  letters.concat(numbers).forEach(function (label) {
+    const x = Number(label.attributes.x);
+    const y = Number(label.attributes.y);
+    assert.ok(Math.abs(x) < 475 && Math.abs(y) < 475);
+    Game.BOARD.forEach(function (cell) {
+      const cellX = cell.r * Math.sqrt(3) / 2 * 56;
+      const cellY = -(cell.q + cell.r / 2) * 56;
+      assert.ok(Math.hypot(x - cellX, y - cellY) >= 38);
     });
   });
 });
-
 test("move history identifies the original and destination PÜNCT spaces", async function () {
   const actions = [
     { type: "place", pieceId: "W-line-middle-0", anchor: { q: 3, r: 2 }, orientation: 0 },
@@ -1403,7 +1402,7 @@ test("move history identifies the original and destination PÜNCT spaces", async
   });
   await new Promise(function (resolve) { setImmediate(resolve); });
   assert.equal(app.elements.get("move-history").children[0].children[2].textContent,
-    "White moved a straight piece from PÜNCT (0, 5): PÜNCT (3, 2); other dots (2, 2) and (4, 2); orientation 1/6");
+    "White moved a straight piece from PÜNCT N14: PÜNCT K14; other dots K13 and K15; orientation 1/6");
   const history = app.elements.get("move-history").children;
   const board = app.elements.get("board");
   history[2].children[2].events.click();

@@ -864,7 +864,7 @@
         pendingCellKey = cellKey;
         render();
         const cell = Game.BOARD_BY_KEY[cellKey];
-        updateStatus("Space (" + cell.q + ", " + cell.r + ") selected. Choose a reserve piece or an uncovered piece to move.");
+        updateStatus("Space " + Game.labelOf(cell.q, cell.r) + " selected. Choose a reserve piece or an uncovered piece to move.");
         return;
       }
       const selection = Board.selectPiece(state, cellKey);

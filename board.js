@@ -123,8 +123,8 @@
       return { q: Number(coordinates[0]), r: Number(coordinates[1]) };
     })();
     return {
-      x: (cell.q + cell.r / 2) * PIXELS_PER_STEP,
-      y: cell.r * Math.sqrt(3) / 2 * PIXELS_PER_STEP
+      x: cell.r * Math.sqrt(3) / 2 * PIXELS_PER_STEP,
+      y: -(cell.q + cell.r / 2) * PIXELS_PER_STEP
     };
   }
 
@@ -433,7 +433,7 @@
         "data-cell": cell.key,
         tabindex: "0",
         role: "gridcell",
-        "aria-label": "Space " + cell.q + ", " + cell.r
+        "aria-label": "Space " + Game.labelOf(cell.q, cell.r)
       });
       group.appendChild(hit);
     });
@@ -442,26 +442,28 @@
 
   function drawCoordinates(board) {
     const group = svgElement("g", { class: "board-coordinates", "aria-hidden": "true" });
-    const values = Array.from(new Set(Game.BOARD.map(function (cell) { return cell.q; })));
-    const edge = Math.max.apply(null, values);
-    values.forEach(function (value) {
-      const lower = pointFor(Game.keyOf(value, Math.min(edge, edge - value)));
-      const qLabel = svgElement("text", {
-        x: lower.x + PIXELS_PER_STEP * 0.34,
-        y: lower.y + PIXELS_PER_STEP * Math.sqrt(3) / 2 * 0.68,
-        "data-axis": "q"
-      });
-      qLabel.textContent = String(value);
-      group.appendChild(qLabel);
-
-      const left = Game.BOARD.filter(function (cell) { return cell.r === value; })
+    const columns = Array.from(new Set(Game.BOARD.map(function (cell) { return cell.r; })));
+    columns.forEach(function (r) {
+      const bottom = Game.BOARD.filter(function (cell) { return cell.r === r; })
         .reduce(function (first, cell) { return cell.q < first.q ? cell : first; });
-      const point = pointFor(left.key);
-      const rLabel = svgElement("text", {
-        x: point.x - 45, y: point.y, "data-axis": "r"
+      const point = pointFor(bottom.key);
+      const letter = svgElement("text", {
+        x: point.x, y: point.y + PIXELS_PER_STEP * 0.75, "data-axis": "column"
       });
-      rLabel.textContent = String(value);
-      group.appendChild(rLabel);
+      letter.textContent = Game.labelOf(bottom.q, bottom.r).charAt(0);
+      group.appendChild(letter);
+    });
+
+    const sums = Array.from(new Set(Game.BOARD.map(function (cell) { return cell.q + cell.r; })));
+    sums.sort(function (a, b) { return a - b; }).forEach(function (sum) {
+      const first = Game.BOARD.filter(function (cell) { return cell.q + cell.r === sum; })
+        .reduce(function (lowest, cell) { return cell.r < lowest.r ? cell : lowest; });
+      const point = pointFor(first.key);
+      const number = svgElement("text", {
+        x: point.x - PIXELS_PER_STEP * 0.78, y: point.y - PIXELS_PER_STEP * 0.45, "data-axis": "row"
+      });
+      number.textContent = String(sum + 9);
+      group.appendChild(number);
     });
     board.appendChild(group);
   }
@@ -614,7 +616,7 @@
     const article = type === "angular" ? "an" : "a";
     const verb = action.type === "place" ? (imperative ? "Place" : "placed") : (imperative ? "Move" : "moved");
     const from = action.type === "move" && piece
-      ? " from PÜNCT (" + piece.anchor.q + ", " + piece.anchor.r + ")" : "";
+      ? " from PÜNCT " + Game.labelOf(piece.anchor.q, piece.anchor.r) : "";
     return verb + " " + article + " " + type + " piece" + from + ": " +
       Game.describePieceLocation(definition, action.anchor, action.orientation);
   }

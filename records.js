@@ -72,9 +72,9 @@
       ? action.piece.shape + " piece"
       : "piece";
     const verb = action.type === "place" ? "placed" : "moved";
-    const destination = action.to.anchor.q + ", " + action.to.anchor.r;
+    const destination = Game.labelOf(action.to.anchor.q, action.to.anchor.r);
     const from = action.from
-      ? " from (" + action.from.anchor.q + ", " + action.from.anchor.r + ")"
+      ? " from " + Game.labelOf(action.from.anchor.q, action.from.anchor.r)
       : "";
     const storedPiece = action.piece;
     const definition = (action.pieceId && Game.getDefinition(action.pieceId)) ||

@@ -210,10 +210,21 @@
     });
   }
 
+  // Spaces are labelled like the physical board: a letter for the column (A-Q, left to right)
+  // and a number for the diagonal row (1-17, bottom to top). Stored coordinates stay axial (q, r).
+  const COLUMN_LETTERS = "ABCDEFGHIJKLMNOPQ";
+
+  function labelOf(q, r) {
+    return COLUMN_LETTERS.charAt(r + 8) + (q + r + 9);
+  }
+
+  function labelOfKey(cellKey) {
+    const coordinates = cellKey.split(",");
+    return labelOf(Number(coordinates[0]), Number(coordinates[1]));
+  }
+
   function describePieceLocation(definition, anchor, orientation) {
-    const cells = translateCells(anchor, definition, orientation).map(function (cell) {
-      return "(" + cell.replace(",", ", ") + ")";
-    });
+    const cells = translateCells(anchor, definition, orientation).map(labelOfKey);
     const punct = cells[definition.punctIndex];
     let details;
     if (definition.shape === "angle" && definition.punctIndex !== 1) {
@@ -680,6 +691,7 @@
     translateCells: translateCells,
     describePieceLocation: describePieceLocation,
     keyOf: keyOf,
+    labelOf: labelOf,
     createInitialState: createInitialState,
     createGameState: createGameState,
     loadGameState: loadGameState,
