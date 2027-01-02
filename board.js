@@ -129,7 +129,7 @@
   }
 
   const FRAME_INNER = 7.45 * PIXELS_PER_STEP;
-  const FRAME_OUTER = 8.35 * PIXELS_PER_STEP;
+  const FRAME_OUTER = 7.9 * PIXELS_PER_STEP;
   const FRAME_NORMALS = [0, 1, 2].map(function (index) {
     const angle = index * Math.PI / 3;
     return [Math.cos(angle), Math.sin(angle)];
